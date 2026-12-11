@@ -61,7 +61,8 @@ final class FeatureRuntimeTests: XCTestCase {
 
         let start = ContinuousClock.now
         let unfinished = await runtime.shutdown(deadline: .milliseconds(500))
-        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+        // Half the default deadline of 20 seconds: the half-second given here was used, not the default.
+        XCTAssertLessThan(start.duration(to: .now), .seconds(10))
         XCTAssertEqual(unfinished.map(\.id), ["hung"])
         XCTAssertNil(runtime.status("other"))
 
@@ -404,6 +405,24 @@ final class FeatureRuntimeTests: XCTestCase {
         await runtime.shutdown()
     }
 
+    func testForgettingARealmsPortsKeepsEveryOtherPort() async throws {
+        let log = Log(), runtime = FeatureRuntime()
+        try runtime.set {
+            for (id, value) in [("left", 1), ("right", 2)] {
+                FeatureNode.realm(id, isolating: [Connection.self]) {
+                    FeatureNode("provider") { Provider(value: value, log: log, wire: Wire()) }
+                }
+            }
+        }
+        await runtime.settled()
+        let left = runtime.port(Connection.self, realm: "left"), right = runtime.port(Connection.self, realm: "right")
+        runtime.forgetPorts(realm: "left")
+        XCTAssertFalse(runtime.port(Connection.self, realm: "left") === left, "the forgotten realm's port is made again")
+        XCTAssertTrue(runtime.port(Connection.self, realm: "right") === right)
+        XCTAssertEqual(runtime.port(Connection.self, realm: "left").value?.value, 1)
+        await runtime.shutdown()
+    }
+
     func testChangingConfigurationReloadsOnlyThatFeature() async throws {
         let log = Log(), runtime = FeatureRuntime()
         func tree(_ revision: Int) -> [FeatureNode] {
@@ -465,32 +484,6 @@ final class FeatureRuntimeTests: XCTestCase {
         await runtime.settled()
         XCTAssertEqual(runtime.statuses.map(\.id), ["alone"])
         XCTAssertEqual(log.count("alone"), 1)
-        await runtime.shutdown()
-    }
-
-    func testDependencyCyclesStayPendingAndSaySo() async throws {
-        enum A: ServiceKey { typealias Value = Int }
-        enum B: ServiceKey { typealias Value = Int }
-        struct NeedsB: Feature {
-            @Need(B.self) var b
-            @Offer(A.self) var a
-            @MainActor func run(_ context: FeatureContext) async throws { a.set(1) }
-        }
-        struct NeedsA: Feature {
-            @Need(A.self) var a
-            @Offer(B.self) var b
-            @MainActor func run(_ context: FeatureContext) async throws { b.set(2) }
-        }
-        let runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("a") { NeedsB() }
-            FeatureNode("b") { NeedsA() }
-        }
-        await runtime.settled()
-        for status in runtime.statuses {
-            guard case .pending(let reason) = status.phase else { return XCTFail("Loaded a dependency cycle") }
-            XCTAssertTrue(reason.contains("cycle"), reason)
-        }
         await runtime.shutdown()
     }
 

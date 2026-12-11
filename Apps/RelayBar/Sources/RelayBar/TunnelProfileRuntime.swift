@@ -2,6 +2,7 @@ import AppKit
 import Composition
 import Darwin
 import Foundation
+import os
 
 /// One profile owns its launch generations, retries, controls and retiring children.
 @MainActor
@@ -27,8 +28,10 @@ final class TunnelProfileRuntime {
     private let processEnvironment: [String: String]?
     private let controlOperationTimeout: TimeInterval
     private let processTerminationGracePeriod: TimeInterval
+    private let childOutputWasTaken: ChildOutput.TakeHook?
     private let controlOutputLimit = 64 * 1_024
     private let masterErrorOutputLimit = 16 * 1_024
+    /// A forwarded Unix socket's path, which ssh binds as given.
     private let localSocketPathLimit = 103
     private let work = EffectScope()
     // Reaping stays admitted until every cancelled child has actually exited.
@@ -38,7 +41,7 @@ final class TunnelProfileRuntime {
     private var terminatingSSHProcesses: Set<ObjectIdentifier> = []
     private var forceTerminationTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var errorPipe: Pipe?
-    private var errorBuffer: Data?
+    private var errorBuffer: ChildOutput?
     private var desiredTunnel: Tunnel?
     private var retryAttempt = 0
     private var runningSince: TimeInterval?
@@ -57,13 +60,15 @@ final class TunnelProfileRuntime {
          monotonicNow: @escaping () -> TimeInterval,
          browserOpener: @escaping (URL) -> Void,
          processEnvironment: [String: String]?, controlOperationTimeout: TimeInterval,
-         processTerminationGracePeriod: TimeInterval) {
+         processTerminationGracePeriod: TimeInterval,
+         childOutputWasTaken: ChildOutput.TakeHook? = nil) {
         self.id = id; self.sshExecutableURL = sshExecutableURL
         self.maxRetryAttempts = maxRetryAttempts; self.retryDelayProvider = retryDelayProvider
         self.monotonicNow = monotonicNow; self.browserOpener = browserOpener
         self.processEnvironment = processEnvironment
         self.controlOperationTimeout = controlOperationTimeout
         self.processTerminationGracePeriod = processTerminationGracePeriod
+        self.childOutputWasTaken = childOutputWasTaken
     }
 
     func invalidate() {
@@ -179,7 +184,7 @@ final class TunnelProfileRuntime {
 
         let controlLocations: (directory: URL, socket: URL)
         do {
-            controlLocations = try makeControlLocations(for: id)
+            controlLocations = try makeControlLocations()
         } catch {
             scheduleRetry(for: id, message: error.localizedDescription)
             return
@@ -187,7 +192,8 @@ final class TunnelProfileRuntime {
 
         controlDirectory = controlLocations.directory
         controlSocketURL = controlLocations.socket
-        errorBuffer = Data()
+        let errorOutput = ChildOutput(limit: masterErrorOutputLimit, wasTaken: childOutputWasTaken)
+        errorBuffer = errorOutput
         phase = .starting
 
         let process = Process()
@@ -205,12 +211,9 @@ final class TunnelProfileRuntime {
         let store = self
         let tunnelID = tunnel.id
 
+        // Each launch has its own buffer, so a replaced master's late output cannot reach its successor's.
         errorPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            DispatchQueue.main.async {
-                store.appendMasterError(data, generation: generation)
-            }
+            errorOutput.take(from: handle)
         }
 
         process.terminationHandler = { finishedProcess in
@@ -230,6 +233,7 @@ final class TunnelProfileRuntime {
 
         do {
             try process.run()
+            errorOutput.childDidStart(process.processIdentifier)
             waitForControlSocket(
                 id: id,
                 generation: generation,
@@ -243,30 +247,16 @@ final class TunnelProfileRuntime {
     }
 
     private func masterArguments(tunnel: Tunnel, controlSocket: URL) -> [String] {
-        var arguments = [
-            "-N",
-            "-T",
-            "-M",
-            "-S", controlSocket.path,
-            "-o", "ControlPersist=no",
-            "-o", "ClearAllForwardings=yes",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=10",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=30",
-            "-o", "ServerAliveCountMax=3",
+        var options = [
             "-o", "StreamLocalBindMask=\(tunnel.streamLocalSettings.bindMaskArgument)",
             // RelayBar removes only sockets whose inode it recorded after creation.
             "-o", "StreamLocalBindUnlink=no"
         ]
-
         if tunnel.hasReverseSOCKS, let policy = tunnel.reverseSOCKSPolicy {
-            arguments.append(contentsOf: ["-o", "PermitRemoteOpen=\(policy.sshValue)"])
+            options.append(contentsOf: ["-o", "PermitRemoteOpen=\(policy.sshValue)"])
         }
-
-        arguments.append(contentsOf: tunnel.additionalArguments)
-        arguments.append(tunnel.sshHost)
-        return arguments
+        return SSHMaster.arguments(controlSocket: controlSocket, options: options,
+                                   additionalArguments: tunnel.additionalArguments, host: tunnel.sshHost)
     }
 
     private func waitForControlSocket(
@@ -438,12 +428,16 @@ final class TunnelProfileRuntime {
                 let process = Process()
                 let outputPipe = Pipe()
                 let errorPipe = Pipe()
+                let output = ChildOutput(limit: controlOutputLimit, wasTaken: childOutputWasTaken)
+                let error = ChildOutput(limit: controlOutputLimit, wasTaken: childOutputWasTaken)
                 controlOperations[operationID] = ControlOperation(
                     tunnelID: tunnelID,
                     generation: generation,
                     process: process,
                     outputPipe: outputPipe,
                     errorPipe: errorPipe,
+                    output: output,
+                    error: error,
                     continuation: continuation
                 )
 
@@ -458,10 +452,8 @@ final class TunnelProfileRuntime {
                 process.standardOutput = outputPipe
                 process.standardError = errorPipe
 
-                outputPipe.fileHandleForReading.readabilityHandler =
-                    controlOutputHandler(operationID: operationID, isError: false)
-                errorPipe.fileHandleForReading.readabilityHandler =
-                    controlOutputHandler(operationID: operationID, isError: true)
+                outputPipe.fileHandleForReading.readabilityHandler = { output.take(from: $0) }
+                errorPipe.fileHandleForReading.readabilityHandler = { error.take(from: $0) }
 
                 process.terminationHandler = { finishedProcess in
                     let status = finishedProcess.terminationStatus
@@ -477,6 +469,8 @@ final class TunnelProfileRuntime {
 
                 do {
                     try process.run()
+                    output.childDidStart(process.processIdentifier)
+                    error.childDidStart(process.processIdentifier)
                     scheduleControlTimeout(operationID: operationID, process: process)
                 } catch {
                     finishControlOperation(
@@ -497,25 +491,6 @@ final class TunnelProfileRuntime {
         }
     }
 
-    private func controlOutputHandler(
-        operationID: UUID,
-        isError: Bool
-    ) -> @Sendable (FileHandle) -> Void {
-        // Stays on the main queue rather than hopping through a Task so that
-        // appends keep FIFO order with the termination handler's dispatch.
-        { [self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            DispatchQueue.main.async {
-                self.appendControlOutput(
-                    data,
-                    operationID: operationID,
-                    isError: isError
-                )
-            }
-        }
-    }
-
     private func finishControlOperation(
         operationID: UUID,
         process: Process,
@@ -528,35 +503,26 @@ final class TunnelProfileRuntime {
             return
         }
 
-        // Detach the readability handlers before reading the same descriptors
-        // synchronously, so one reader owns each pipe. Removing the operation
-        // first also makes any handler block still in flight inert.
+        // Detach the readability handlers, then collect what is left in each
+        // pipe. A handler already holding a chunk it took off a pipe finishes
+        // storing it before collection can begin.
         operation.clearPipeHandlers()
         controlOperations.removeValue(forKey: operationID)
         operation.timeoutTask?.cancel()
 
-        var buffers = operation.buffers
         // Only a launched process closes the write ends these reads wait on. If
         // the launch itself failed, no child ever held them, there is nothing to
         // drain, and reading to end of file would block the main queue forever.
-        if launchError == nil {
-            buffers.append(
-                operation.outputPipe.fileHandleForReading.readDataToEndOfFile(),
-                isError: false,
-                limit: controlOutputLimit
-            )
-            buffers.append(
-                operation.errorPipe.fileHandleForReading.readDataToEndOfFile(),
-                isError: true,
-                limit: controlOutputLimit
-            )
-        }
+        let output = operation.output.collect(
+            remainingIn: launchError == nil ? operation.outputPipe.fileHandleForReading : nil)
+        let error = operation.error.collect(
+            remainingIn: launchError == nil ? operation.errorPipe.fileHandleForReading : nil)
 
         operation.continuation.resume(
             returning: ControlResult(
                 status: status,
-                output: buffers.text(isError: false),
-                error: launchError ?? buffers.text(isError: true)
+                output: output,
+                error: launchError ?? error
             )
         )
     }
@@ -591,11 +557,8 @@ final class TunnelProfileRuntime {
         operationID: UUID,
         isError: Bool
     ) {
-        controlOperations[operationID]?.buffers.append(
-            data,
-            isError: isError,
-            limit: controlOutputLimit
-        )
+        guard let operation = controlOperations[operationID] else { return }
+        (isError ? operation.error : operation.output).append(data)
     }
 
     private func parseAllocatedPort(_ output: String) -> Int? {
@@ -681,19 +644,15 @@ final class TunnelProfileRuntime {
         terminatingSSHProcessCount = terminatingSSHProcesses.count
     }
 
-    private func appendMasterError(_ data: Data, generation: UUID) {
-        guard authorized, launchGeneration == generation else { return }
-        errorBuffer = appendingBounded(
-            data,
-            to: errorBuffer ?? Data(),
-            limit: masterErrorOutputLimit
-        )
-    }
-
     private func processDidExit(id: UUID, status: Int32, process: Process) {
         guard masterProcess === process else { return }
         let startupMessage = startupFailureMessage
         startupFailureMessage = nil
+        // The master has exited, so everything it wrote is in the pipe or already stored. Its
+        // handler is detached before the rest is collected; a child it left behind holding the
+        // pipe cannot make this wait, because collection takes only what is already there.
+        errorPipe?.fileHandleForReading.readabilityHandler = nil
+        _ = errorBuffer?.collect(remainingIn: errorPipe?.fileHandleForReading, toEnd: false)
         let message = startupMessage ?? errorMessage(for: id)
         // A brief successful reconnect must not replenish the retry budget.
         if let started = runningSince, monotonicNow() - started >= 60 {
@@ -717,12 +676,7 @@ final class TunnelProfileRuntime {
     }
 
     private func errorMessage(for id: UUID) -> String {
-        guard
-            let data = errorBuffer,
-            let output = String(data: data, encoding: .utf8)
-        else {
-            return ""
-        }
+        guard let output = errorBuffer?.text else { return "" }
         return output
             .split(whereSeparator: \Character.isNewline)
             .suffix(2)
@@ -814,35 +768,30 @@ final class TunnelProfileRuntime {
         cleanupControlDirectory(for: id)
     }
 
-    private func makeControlLocations(
-        for id: UUID
-    ) throws -> (directory: URL, socket: URL) {
-        let profile = id.uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
-        let launch = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6)
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RelayBar-SSH-\(profile)\(launch)", isDirectory: true)
-        if FileManager.default.fileExists(atPath: directory.path) {
-            try FileManager.default.removeItem(at: directory)
-        }
-        try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: false,
-            attributes: [.posixPermissions: 0o700]
-        )
-        let socket = directory.appendingPathComponent("control")
-        guard socket.path.utf8.count <= localSocketPathLimit else {
-            try? FileManager.default.removeItem(at: directory)
+    /// A fresh private folder for the master's control socket, made as the remote-file session makes its own.
+    private func makeControlLocations() throws -> (directory: URL, socket: URL) {
+        do {
+            return try SSHMaster.makeControlFolder(in: FileManager.default.temporaryDirectory)
+        } catch SSHMaster.ControlFolderError.pathTooLong {
             throw TunnelStoreError.controlPathTooLong
+        } catch SSHMaster.ControlFolderError.unavailable(let code, let path) {
+            // Worded as FileManager words a folder it could not make, as the tunnel reported it before.
+            let kind: CocoaError.Code = switch code {
+            case EACCES, EPERM: .fileWriteNoPermission
+            case ENOSPC: .fileWriteOutOfSpace
+            case EROFS: .fileWriteVolumeReadOnly
+            default: .fileWriteUnknown
+            }
+            throw CocoaError(kind, userInfo: [NSFilePathErrorKey: path,
+                                              NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)])
         }
-        return (directory, socket)
     }
 
     private func cleanupControlDirectory(for id: UUID) {
         controlSocketURL = nil
         guard let directory = controlDirectory else { return }
         controlDirectory = nil
-        guard directory.lastPathComponent.hasPrefix("RelayBar-SSH-") else { return }
-        try? FileManager.default.removeItem(at: directory)
+        SSHMaster.removeControlFolder(directory)
     }
 
     private func preflightLocalSockets(for tunnel: Tunnel) -> String? {
@@ -982,29 +931,89 @@ private struct OwnedSocket {
     let inode: UInt64
 }
 
-/// Appends `data` and keeps only the trailing `limit` bytes. Every bounded
-/// process-output buffer in this file trims through here.
-private func appendingBounded(_ data: Data, to buffer: Data, limit: Int) -> Data {
-    guard !data.isEmpty else { return buffer }
-    var result = buffer
-    result.append(data)
-    return result.count > limit ? result.suffix(limit) : result
-}
+/// One child pipe's bounded output. The pipe's readability handler takes a chunk
+/// off the pipe and stores it under one lock, and collection after the child exits
+/// takes the same lock. So a chunk read by the handler can never still be on its
+/// way when the output is collected: it is stored first, or it is still in the pipe.
+final class ChildOutput: @unchecked Sendable {
+    /// Test seam: runs on the handler's thread after a chunk is taken off the pipe
+    /// and before it is stored, with the child's process identifier (0 until known).
+    typealias TakeHook = @Sendable (_ processIdentifier: @Sendable () -> Int32) -> Void
 
-private struct ControlOutputBuffers {
-    private var output = Data()
-    private var error = Data()
+    private let lock = NSLock()
+    private let limit: Int
+    private let wasTaken: TakeHook?
+    private let processIdentifier = OSAllocatedUnfairLock<Int32>(initialState: 0)
+    private var data = Data()
+    private var isCollected = false
 
-    mutating func append(_ data: Data, isError: Bool, limit: Int) {
-        if isError {
-            error = appendingBounded(data, to: error, limit: limit)
-        } else {
-            output = appendingBounded(data, to: output, limit: limit)
+    init(limit: Int, wasTaken: TakeHook? = nil) {
+        self.limit = limit
+        self.wasTaken = wasTaken
+    }
+
+    var text: String {
+        lock.withLock { String(data: data, encoding: .utf8) ?? "" }
+    }
+
+    func childDidStart(_ identifier: Int32) {
+        processIdentifier.withLock { $0 = identifier }
+    }
+
+    /// From the pipe's readability handler. Inert once the output is collected. It takes only what is already in
+    /// the pipe: a read that waited here would hold the lock that collection on the main queue needs.
+    func take(from handle: FileHandle) {
+        lock.withLock {
+            guard !isCollected else { return }
+            let chunk = Self.readWithoutWaiting(handle.fileDescriptor)
+            guard !chunk.isEmpty else { return }
+            if let wasTaken {
+                let identifier = processIdentifier
+                wasTaken { identifier.withLock { $0 } }
+            }
+            store(chunk)
         }
     }
 
-    func text(isError: Bool) -> String {
-        String(data: isError ? error : output, encoding: .utf8) ?? ""
+    func append(_ chunk: Data) {
+        lock.withLock { store(chunk) }
+    }
+
+    /// After the child has exited and the handler is detached: stores what is still in
+    /// the pipe and returns the whole output. `toEnd` waits for end of file; otherwise
+    /// only what is already in the pipe is read, so a process holding the pipe open
+    /// cannot block the caller.
+    func collect(remainingIn handle: FileHandle?, toEnd: Bool = true) -> String {
+        lock.withLock {
+            if !isCollected, let handle {
+                if toEnd {
+                    store(handle.readDataToEndOfFile())
+                } else {
+                    store(Self.readWithoutWaiting(handle.fileDescriptor))
+                }
+            }
+            isCollected = true
+            return String(data: data, encoding: .utf8) ?? ""
+        }
+    }
+
+    private func store(_ chunk: Data) {
+        guard !chunk.isEmpty else { return }
+        data.append(chunk)
+        if data.count > limit { data = data.suffix(limit) }
+    }
+
+    private static func readWithoutWaiting(_ descriptor: Int32) -> Data {
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 4_096)
+        while true {
+            var request = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&request, 1, 0) > 0 else { break }
+            let count = buffer.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
+            guard count > 0 else { break }
+            result.append(contentsOf: buffer[0..<count])
+        }
+        return result
     }
 }
 
@@ -1016,9 +1025,10 @@ private struct ControlOperation {
     let process: Process
     let outputPipe: Pipe
     let errorPipe: Pipe
+    let output: ChildOutput
+    let error: ChildOutput
     let continuation: CheckedContinuation<ControlResult, Never>
     var timeoutTask: Task<Void, Never>?
-    var buffers = ControlOutputBuffers()
 
     func clearPipeHandlers() {
         outputPipe.fileHandleForReading.readabilityHandler = nil

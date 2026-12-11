@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OpenSSHTestServer
 import os
 import NIOCore
 import NIOSSH
@@ -124,7 +125,7 @@ private struct PromptDismissed: Error {}
     await gate.drop()
     // Suspending ends the state loop below if the session never recovers.
     let watchdog = Task {
-        try await Task.sleep(for: .seconds(10))
+        try await Task.sleep(for: .seconds(60))  // only catches a hang
         await session.suspend()
     }
     var interruptions = 0
@@ -159,9 +160,8 @@ private struct PromptDismissed: Error {}
     }
     config.handshakeTimeout = .milliseconds(400)
     let session = SSHSession(config)
-    let start = ContinuousClock.now
     await #expect(throws: TransportError.unreachable) { try await session.resume() }
-    #expect(start.duration(to: .now) < .seconds(3))
+    #expect(await !session.isReconnecting, "A refused first connection leaves no retry behind")
     let server = try await sshServer(allowNone: true, port: Int(port))
     defer { server.close(promise: nil) }
     #expect(try await session.resume() == .none)
@@ -209,7 +209,7 @@ private struct PromptDismissed: Error {}
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(3)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(30)); return false }  // only catches a hang
         let result = await group.next()
         group.cancelAll()
         return result == true
@@ -224,18 +224,26 @@ private struct PromptDismissed: Error {}
     let server = try await sshServer(allowNone: false)
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
+    let time = TestClock()
+    // Time runs past the deadline while the person decides, which must not end the handshake; once trusted, the
+    // rest of the deadline runs out while the password is asked for, which must.
+    let ranDuringTrust = OSAllocatedUnfairLock<Int?>(initialState: nil)
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in
-        try? await Task.sleep(for: .milliseconds(500))
+        let ran = time.advance(by: .milliseconds(500))
+        ranDuringTrust.withLock { $0 = ran }
         return true
     }
-    let requested = OSAllocatedUnfairLock(initialState: false)
+    let ranAfterTrust = OSAllocatedUnfairLock<Int?>(initialState: nil)
     config.handshakeTimeout = .milliseconds(300)
+    config.clock = time.clock
     config.password = {
-        requested.withLock { $0 = true }
-        try await Task.sleep(for: .seconds(1))
+        let ran = time.advance(by: .milliseconds(300))
+        ranAfterTrust.withLock { $0 = ran }
+        try await Task.sleep(for: .seconds(60))
         return "test secret"
     }
     let session = SSHSession(config)
     await #expect(throws: TransportError.unreachable) { try await session.resume() }
-    #expect(requested.withLock { $0 })
+    #expect(ranDuringTrust.withLock { $0 } == 0)
+    #expect(ranAfterTrust.withLock { $0 } == 1)
 }

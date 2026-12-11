@@ -44,7 +44,7 @@ final class HousePaletteTests: XCTestCase {
 
     /// Text on the fill wherever the apps draw text on it: once (a highlighted row, a hovered or selected control, a
     /// field) over paper, panel and card; laid twice behind a pressed popover button, and at 1.6 times under the
-    /// pointer in Frame's details, both over paper. Status text sits on a fill only in a highlighted popover row.
+    /// pointer in the reader's details, both over paper. Status text sits on a fill only in a highlighted popover row.
     func testTextKeepsAtLeastFourAndAHalfToOneOnFills() {
         let P = HousePalette.self
         let layers: [(String, (NSColor) -> NSColor)] = [
@@ -89,7 +89,7 @@ final class HousePaletteTests: XCTestCase {
 
     // MARK: Values
 
-    func testPaperFormKeepsFramesValuesAndTheStandardFormFollowsMacOS() {
+    func testPaperFormKeepsTheReadersValuesAndTheStandardFormFollowsMacOS() {
         let light = NSAppearance(named: .aqua)!, dark = NSAppearance(named: .darkAqua)!
         XCTAssertEqual(HousePalette.paper.css(in: .paper, dark: false), "#f8f8f6")
         XCTAssertEqual(HousePalette.paper.css(in: .paper, dark: true), "#242526")
@@ -181,12 +181,11 @@ final class HousePaletteTests: XCTestCase {
         try checkRedraw { AnyView(Swatches(counter: $0)) }
     }
 
-    /// The macOS 13 path, taken here with Observation switched off: a view with a `HouseTracking` property is drawn
-    /// again in place, keeping its state, including colours read inside a geometry reader and a button style's view.
-    func testWithoutObservationATrackedViewRedrawsInPlace() throws {
-        HouseFormTracking.usesObservation = false
-        defer { HouseFormTracking.usesObservation = true }
-        try checkRedraw { AnyView(TrackedSwatches(counter: $0)) }
+    /// Colours read where the shell reads them outside a plain body expression also redraw in place: a value's
+    /// computed colour inside a `ForEach` (the Plugins map's links) and a button style's default tint, made in the
+    /// parent's body (the popover's icon buttons).
+    func testColoursReadThroughValuesAndDefaultsRedrawInPlace() throws {
+        try checkRedraw { AnyView(ValueSwatches(counter: $0)) }
     }
 
     private func checkRedraw(_ make: (SwatchState) -> AnyView) throws {
@@ -204,10 +203,11 @@ final class HousePaletteTests: XCTestCase {
         window.contentView = container
         window.orderInOffscreen()
         defer { window.orderOut(nil); window.contentView = nil }
-        settle()
-        model.taps = 3
-        settle()
         let dark = NSAppearance(named: .darkAqua)!
+        settle { model.appearances > 0 }
+        model.taps = 3
+        settle { pixel(host, x: 20) == rendered(HousePalette.paper, .paper, dark)
+            && pixel(host, x: 80) == rendered(HousePalette.card, .paper, dark) }
         let appeared = model.appearances
         XCTAssertGreaterThan(appeared, 0)
 
@@ -217,7 +217,9 @@ final class HousePaletteTests: XCTestCase {
         let draws = drawn.draws
 
         HousePalette.apply(.standard)
-        settle()
+        settle { drawn.draws > draws && pixel(host, x: 20) == rendered(HousePalette.paper, .standard, dark)
+            && pixel(host, x: 80) == rendered(HousePalette.card, .standard, dark)
+            && pixel(drawn, x: 20) == rendered(HousePalette.stage, .standard, dark) }
         XCTAssertGreaterThan(drawn.draws, draws, "an AppKit view draws again by itself")
         XCTAssertNotEqual(rendered(HousePalette.paper, .paper, dark), rendered(HousePalette.paper, .standard, dark))
         XCTAssertEqual(pixel(host, x: 20), rendered(HousePalette.paper, .standard, dark), "inside a geometry reader")
@@ -233,16 +235,21 @@ final class HousePaletteTests: XCTestCase {
         let plugin = PaperAppearance.plugin
         XCTAssertEqual(plugin.title, "Paper Appearance")
         XCTAssertEqual(plugin.summary,
-                       "Uses the warm paper colours of RelayBar and Frame in this app. Turn it off for standard macOS colours.")
+                       "Uses warm paper colours in this app. Turn it off for standard system colours.")
         XCTAssertTrue(plugin.isOnByDefault)
         XCTAssertNotNil(NSImage(systemSymbolName: plugin.symbol, accessibilityDescription: nil))
+        // The form is read from where the tree places the plugin, never from the choice itself.
+        func form(_ choices: PluginChoices) -> HouseForm {
+            PaperAppearance.form([Plugin.paperAppearance].place(.site(PluginSites.AppRoot.self), enabled: choices.isEnabled)
+                .pluginPlacements)
+        }
         var choices = PluginChoices()
-        XCTAssertEqual(PaperAppearance.form(choices), .paper)
+        XCTAssertEqual(form(choices), .paper)
         choices.set(plugin, enabled: false)
-        XCTAssertEqual(PaperAppearance.form(choices), .standard)
+        XCTAssertEqual(form(choices), .standard)
         let stored = try JSONEncoder().encode(choices)
         XCTAssertEqual(String(decoding: stored, as: UTF8.self), #"{"paper":false}"#)
-        XCTAssertEqual(PaperAppearance.form(try JSONDecoder().decode(PluginChoices.self, from: stored)), .standard)
+        XCTAssertEqual(form(try JSONDecoder().decode(PluginChoices.self, from: stored)), .standard)
     }
 
     // MARK: Helpers
@@ -300,8 +307,11 @@ final class HousePaletteTests: XCTestCase {
         return Array(components(color.usingColorSpace(.sRGB)!).prefix(3))
     }
 
-    private func settle() {
+    /// Turns the run loop at least six times, then on until `done` holds; the 30 seconds only catch a hang.
+    private func settle(until done: () -> Bool = { true }) {
+        let end = Date().addingTimeInterval(30)
         for _ in 0..<6 { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
     }
 }
 
@@ -332,33 +342,33 @@ private struct CardStyle: ButtonStyle {
     }
 }
 
-/// The same, written for macOS 13: every view that reads a token declares `HouseTracking`.
-private struct TrackedSwatches: View {
+/// The same swatches, their colours read through a value's computed property in a `ForEach` and through a button
+/// style's default tint.
+private struct ValueSwatches: View {
     @ObservedObject var counter: SwatchState
-    @HouseTracking private var house
+
+    private struct Swatch: Identifiable {
+        let id = 0
+        var color: Color { HouseColor.paper }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            // Like the popover's scroll container, the reader's content is built by a closure that captures the view.
-            GeometryReader { _ in paperSwatch }.frame(width: 60)
-            Button("") { counter.taps += 1 }.buttonStyle(TrackedCardStyle()).frame(width: 60)
+            GeometryReader { _ in
+                ForEach([Swatch()]) { swatch in Rectangle().fill(swatch.color) }
+            }.frame(width: 60)
+            Button("") { counter.taps += 1 }.buttonStyle(TintStyle()).frame(width: 60)
         }
         .frame(maxHeight: .infinity)
         .onAppear { counter.appearances += 1 }
     }
 }
 
-private extension TrackedSwatches {
-    var paperSwatch: some View { Rectangle().fill(HouseColor.paper) }
-}
+private struct TintStyle: ButtonStyle {
+    var tint: Color = HouseColor.card
 
-private struct TrackedCardStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face() }
-
-    private struct Face: View {
-        @HouseTracking private var house
-
-        var body: some View { Rectangle().fill(HouseColor.card).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    func makeBody(configuration: Configuration) -> some View {
+        Rectangle().fill(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

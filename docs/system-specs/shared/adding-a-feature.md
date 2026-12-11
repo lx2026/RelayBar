@@ -11,7 +11,7 @@ Make a feature only where something can come or go by itself: a user switch, ava
 1. Name what it exchanges. A service key is a type:
 
    ```swift
-   enum Thumbnails: ServiceKey { typealias Value = FrameThumbnailsFeature }
+   enum Thumbnails: ServiceKey { typealias Value = ReaderThumbnailsFeature }
    ```
 
 2. Write the feature as a struct. Stored properties are the whole contract.
@@ -43,14 +43,14 @@ Make a feature only where something can come or go by itself: a user switch, ava
 
 5. If the user can change it, add a field to the app's preference document and edit it through the preference store. Do not persist feature ids.
 
-6. If the person should be able to switch the whole feature off, declare it as a plugin instead of adding a setting: add a `PluginDescriptor` to the app's catalog (`RelayPlugins` or `FramePlugins`) naming the feature ids it contributes, and return its nodes from the tree function only while `preferences.value.plugins.isEnabled(descriptor)` is true. The Plugins window then lists it, shows what it needs and what depends on it, and switches it; nothing else is required.
+6. If the person should be able to switch the whole feature off, make it a plugin instead of adding a setting: one `Plugin` value with its `PluginDescriptor` in its own file in the app's plugin folder (`ReaderKit/Plugins`, `RelayBar/Plugins` or `MobileCore/Plugins`), bringing its nodes at the sites it names, declaring each thing a person can do through it with the node that needs (`declare(_:_:needs:)`, `PluginEffect` when no code reads the value), and one line in the app's list (`ReaderPlugins.mounted` in ReaderViews, `RelayBarComposition.plugins` or `MobileComposition.plugins`). A plugin with a viewer of its own keeps all its code in folders of its own, as PDF does: `ReaderCore/Plugins/<Name>` for what both apps share, `ReaderKit/Plugins/<Name>` and `ReaderViews/Plugins/<Name>` on the Mac, `MobileCore/Plugins/<Name>` on mobile; its view comes as a `ViewerViewContribution` part, its Settings row from its `ReaderExtension`, and the core asks only its kind's and viewer's definitions. A plugin that declares something also has its own test file, `Tests/<target>/Plugins/<id>.swift`, with what the app does while its node is down. The Plugins screens then list it, show what it needs and what depends on it, and switch it; the tree places it and every check of the list covers it, with nothing else to change (see [Composition](composition.md#plugin-type)).
 
 ## Rules of thumb
 
 - Own background work with `context.task` and calls whose late result must be dropped with `context.perform`. Both are joined before the feature finishes unloading.
 - Availability that changes while the feature runs goes through the slot: `set` when it appears, `clear` when it ends. Do not ask the composition root to add or remove the node.
 - A setting that tunes a live service without restarting it is a tiny feature whose configuration is the setting and whose `run` applies it.
-- A mutation worker records any committed outcome it needs for recovery before it suppresses stale UI callbacks. Frame's Trash feature records its recovery receipt inside the owned operation.
+- A mutation worker records any committed outcome it needs for recovery before it suppresses stale UI callbacks. The reader's Trash feature records its recovery receipt inside the owned operation.
 - Never await `runtime.settled()` from work a feature owns; that work is joined before the feature can unload.
 
 ## Proof that the path works

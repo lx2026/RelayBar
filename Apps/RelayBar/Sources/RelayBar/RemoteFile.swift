@@ -1,30 +1,10 @@
+import DocumentReview
+import RemoteHostContracts
 import PreviewSupport
 import Foundation
 
-struct RemoteServer: Identifiable, Hashable, Sendable {
-    enum Source: Hashable, Sendable, CaseIterable {
-        case recent
-        case saved
-        case forwardingProfile
-        case sshConfig
-
-        static let pickerOrder: [Source] = [
-            .recent,
-            .saved,
-            .forwardingProfile,
-            .sshConfig
-        ]
-
-        var pickerSectionTitle: String {
-            switch self {
-            case .recent: "Recent"
-            case .saved: "Saved Hosts"
-            case .forwardingProfile: "Port Forwarding"
-            case .sshConfig: "SSH Config"
-            }
-        }
-    }
-
+/// Saved as JSON with the keys `id`, `name`, `sshHost` and `additionalArguments`, as every build has saved it.
+struct RemoteServer: Identifiable, Hashable, Sendable, Codable {
     struct ConnectionIdentity: Hashable, Sendable {
         let sshHost: String
         let additionalArguments: [String]
@@ -34,27 +14,23 @@ struct RemoteServer: Identifiable, Hashable, Sendable {
     let name: String
     let sshHost: String
     let additionalArguments: [String]
-    let source: Source
 
     init(
         id: UUID,
         name: String,
         sshHost: String,
-        additionalArguments: [String],
-        source: Source = .saved
+        additionalArguments: [String]
     ) {
         self.id = id
         self.name = name
         self.sshHost = sshHost
         self.additionalArguments = additionalArguments
-        self.source = source
     }
 
     init(tunnel: Tunnel) {
         id = tunnel.id
         sshHost = tunnel.sshHost
         additionalArguments = tunnel.additionalArguments
-        source = .forwardingProfile
 
         let savedName = tunnel.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let generatedSingleRuleName = tunnel.rules.first?.displaySummary
@@ -83,7 +59,9 @@ struct RemoteServer: Identifiable, Hashable, Sendable {
     }
 }
 
-struct RemoteLocation: Identifiable, Hashable, Sendable {
+/// A folder opened on a host, as the catalog saves it: its JSON is what every build has written under
+/// `remoteFiles.recentLocations.v1`, with `openedAt` missing from records written before it was kept.
+struct RemoteLocation: Identifiable, Hashable, Sendable, Codable {
     struct Key: Hashable, Sendable {
         let connection: RemoteServer.ConnectionIdentity
         let path: String
@@ -92,18 +70,23 @@ struct RemoteLocation: Identifiable, Hashable, Sendable {
     let id: UUID
     let server: RemoteServer
     let path: String
+    /// When the folder was last opened; not part of which folder it is.
+    var openedAt: Date?
 
-    var key: Key {
-        Key(connection: server.connectionIdentity, path: RemotePath.normalized(path))
+    init(id: UUID, server: RemoteServer, path: String, openedAt: Date? = nil) {
+        self.id = id; self.server = server; self.path = path; self.openedAt = openedAt
     }
 
-    var displayName: String {
-        guard path != "/" else { return "/" }
-        return (path as NSString).lastPathComponent
+    /// One remembered location per connection and normalised path.
+    var key: Key { Key(connection: server.connectionIdentity, path: RemotePath.normalized(path)) }
+
+    static func == (left: RemoteLocation, right: RemoteLocation) -> Bool {
+        left.id == right.id && left.server == right.server && left.path == right.path
     }
+    func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(server); hasher.combine(path) }
 }
 
-struct RemoteFileEntry: Identifiable, Hashable, Sendable {
+struct RemoteFileEntry: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case directory
         case file
@@ -116,82 +99,28 @@ struct RemoteFileEntry: Identifiable, Hashable, Sendable {
     let size: Int64?
     let modificationText: String
 
-    var extendedImages = true
-
-    var id: String { path }
     var isDirectory: Bool { kind == .directory }
 
-    /// The id of the preview format whose extensions include this file's, or nil when none does.
-    var previewKind: String? {
-        guard kind == .file else { return nil }
-        let pathExtension = URL(fileURLWithPath: name).pathExtension.lowercased()
-        if !extendedImages, PreviewFileTypes.additionalImages.contains(pathExtension) { return nil }
-        return RemotePreviewPlugins.descriptors.first { $0.extensions.contains(pathExtension) }?.id
-    }
-
-    var isPreviewableImage: Bool { previewKind == "image" }
-    var isPreviewableMarkdown: Bool { previewKind == "markdown" }
-    var isPreviewableJSON: Bool { previewKind == "json" }
-    var isPreviewableVideo: Bool { previewKind == "video" }
-    var isPreviewableHTML: Bool { previewKind == "html" }
-    var isPreviewable: Bool { previewKind != nil }
 }
 
-enum RemotePathLoadResult: Equatable, Sendable {
-    case directory([RemoteFileEntry])
-    case file(RemoteFileEntry)
-}
-
-enum RemoteUploadPhase: Equatable, Sendable {
-    case staging
-    case publishing
-    case cleaningUp
-
-    var presentationText: String {
-        switch self {
-        case .staging: "Staging safely…"
-        case .publishing: "Publishing…"
-        case .cleaningUp: "Removing temporary file…"
-        }
-    }
-}
-
+/// How much of an upload's staged copy has reached the host.
 struct RemoteUploadUpdate: Equatable, Sendable {
-    let phase: RemoteUploadPhase
     let completedBytes: Int64
     let totalBytes: Int64
-    let isStagingComplete: Bool
 
-    init(
-        phase: RemoteUploadPhase,
-        completedBytes: Int64,
-        totalBytes: Int64,
-        isStagingComplete: Bool = false
-    ) {
-        self.phase = phase
+    init(completedBytes: Int64, totalBytes: Int64) {
         self.completedBytes = max(0, min(completedBytes, totalBytes))
         self.totalBytes = max(0, totalBytes)
-        self.isStagingComplete = isStagingComplete
     }
 }
 
 enum RemotePath {
     static let maximumUTF8ByteCount = 32 * 1_024
 
-    static func validationMessage(for value: String) -> String? {
-        guard !value.isEmpty else {
-            return "Paste an absolute path from remote pwd."
-        }
-        guard value.hasPrefix("/") else {
-            return "The remote path must start with /."
-        }
-        guard value.utf8.count <= maximumUTF8ByteCount else {
-            return "The remote path is too long."
-        }
-        guard !containsControlCharacters(value) else {
-            return "The remote path cannot contain line breaks or control characters."
-        }
-        return nil
+    /// An absolute path, at most 32 KiB, with no line break or control character.
+    static func isValid(_ value: String) -> Bool {
+        !value.isEmpty && value.hasPathPrefix("/") && value.utf8.count <= maximumUTF8ByteCount
+            && !containsControlCharacters(value)
     }
 
     static func normalized(_ value: String) -> String {
@@ -248,20 +177,15 @@ enum RemoteFileError: LocalizedError, Equatable {
     case invalidConnection
     case invalidPath
     case connectionSessionUnavailable
+    /// Every SSH connection RelayBar keeps is in use by a call or still starting, so no other host can be reached now.
+    case connectionsInUse
     case tooManyEntries
     case responseTooLarge
     case previewTooLarge
-    case markdownTooLarge
-    case invalidMarkdownEncoding
-    case jsonTooLarge
-    case invalidJSONEncoding
-    case malformedJSON
-    case videoTooLarge
-    case unsupportedVideo
-    case imageDimensionsTooLarge
-    case unsupportedImage
     case malformedListing
     case commandFailed(String)
+    /// `ssh` or `sftp` said the path is not there. Callers decide by this case, never by the sentence it reads as.
+    case notFound
     case missingDownload
     case invalidUploadSource
     case uploadConflict
@@ -273,6 +197,9 @@ enum RemoteFileError: LocalizedError, Equatable {
     case deleteRejected(String)
     case deleteOutcomeUnknown
 
+    /// What a person reads when RelayBar cannot take another remote call now.
+    static let busy = "Remote viewer is busy. Retry shortly."
+
     var errorDescription: String? {
         switch self {
         case .invalidConnection:
@@ -281,40 +208,26 @@ enum RemoteFileError: LocalizedError, Equatable {
             return "The remote path is not valid."
         case .connectionSessionUnavailable:
             return "RelayBar could not create a private SSH session."
+        case .connectionsInUse:
+            return Self.busy
         case .tooManyEntries:
             return "This folder contains too many items to show safely."
         case .responseTooLarge:
             return "The remote server returned more data than RelayBar can process safely."
         case .previewTooLarge:
             return "This file is too large to preview. Download it instead."
-        case .markdownTooLarge:
-            return "This Markdown file is too large to preview safely. Download it instead."
-        case .invalidMarkdownEncoding:
-            return "This Markdown file is not valid UTF-8. Download it instead."
-        case .jsonTooLarge:
-            return "This JSON file is too large to preview safely. Download it instead."
-        case .invalidJSONEncoding:
-            return "This JSON file is not valid UTF-8. Download it instead."
-        case .malformedJSON:
-            return "This file does not contain valid JSON. Download it or fix the source file."
-        case .videoTooLarge:
-            return "This video is too large to preview safely. Download it instead."
-        case .unsupportedVideo:
-            return "This video cannot be played on this Mac. Download it to inspect it another way."
-        case .imageDimensionsTooLarge:
-            return "This image’s dimensions are too large to preview safely. Download it instead."
-        case .unsupportedImage:
-            return "This image could not be decoded safely."
         case .malformedListing:
             return "RelayBar could not read this folder listing."
         case .commandFailed(let message):
             return message
+        case .notFound:
+            return SFTPRemoteFileService.SSHFailure.notFound.message
         case .missingDownload:
             return "The transfer finished without creating the requested item."
         case .invalidUploadSource:
             return "Choose one local regular file to upload."
         case .uploadConflict:
-            return "A remote item with this name already exists."
+            return RemoteFileRules.uploadConflict
         case .unsupportedUploadTarget:
             return "RelayBar will not replace a remote folder or symbolic link."
         case .uploadCapabilityUnavailable(let capability):
@@ -453,6 +366,8 @@ enum SFTPCommandBuilder {
     }
 
     static let quitCommand = "quit\n"
+    /// The folder sftp starts in, which is the login's home.
+    static let homeCommand = "pwd\n"
 
     private static func append(option: String, value: String, to result: inout [String]) {
         switch option {
@@ -471,7 +386,19 @@ enum SFTPListingParser {
     static let maximumListingLineUTF8ByteCount = 32 * 1_024
     static let maximumEntryNameUTF8ByteCount = 4 * 1_024
 
-    static func parsePath(_ output: String, path: String) throws -> RemotePathLoadResult {
+    /// The folder `pwd` names in sftp's batch output, which also echoes the command; nil unless it names one absolute
+    /// path.
+    static func home(_ output: String) -> String? {
+        let prefix = "Remote working directory: "
+        let lines = output.split(whereSeparator: \.isNewline).filter { $0.hasPrefix(prefix) }
+        guard lines.count == 1 else { return nil }
+        let path = String(lines[0].dropFirst(prefix.count))
+        return RemoteFileRules.validPath(path) ? path : nil
+    }
+
+    /// The entry `ls -la` printed for `path` itself, or nil when it listed a folder's contents instead. A folder's
+    /// listing is still read, so a listing RelayBar cannot read is refused as a folder's would be.
+    static func parseFile(_ output: String, path: String) throws -> RemoteFileEntry? {
         let normalizedPath = RemotePath.normalized(path)
 
         for rawLine in output.split(whereSeparator: \.isNewline) {
@@ -482,11 +409,12 @@ enum SFTPListingParser {
                 from: String(rawLine),
                 requestedPath: normalizedPath
             ) {
-                return .file(entry)
+                return entry
             }
         }
 
-        return .directory(try parse(output, parentPath: normalizedPath))
+        _ = try parse(output, parentPath: normalizedPath)
+        return nil
     }
 
     static func parse(_ output: String, parentPath: String, now: Date = Date()) throws -> [RemoteFileEntry] {
@@ -497,12 +425,7 @@ enum SFTPListingParser {
             guard rawLine.utf8.count <= maximumListingLineUTF8ByteCount else {
                 throw RemoteFileError.malformedListing
             }
-            let line = String(rawLine)
-            let fields = line.split(
-                maxSplits: 8,
-                omittingEmptySubsequences: true,
-                whereSeparator: \.isWhitespace
-            )
+            let fields = listingFields(String(rawLine))
             guard fields.count == 9 else { continue }
 
             let permissions = String(fields[0])
@@ -527,15 +450,16 @@ enum SFTPListingParser {
             }
 
             let name: String
-            if listedName.hasPrefix("/") {
+            // By byte: a "/" followed by a combining mark is one Character, and the name after it is still a name.
+            if listedName.hasPathPrefix("/") {
                 let normalizedParent = RemotePath.normalized(parentPath)
                 let expectedPrefix = normalizedParent == "/"
                     ? "/"
                     : "\(normalizedParent)/"
-                guard listedName.hasPrefix(expectedPrefix) else {
+                guard listedName.hasPathPrefix(expectedPrefix) else {
                     throw RemoteFileError.malformedListing
                 }
-                name = String(listedName.dropFirst(expectedPrefix.count))
+                name = String(decoding: listedName.utf8.dropFirst(expectedPrefix.utf8.count), as: UTF8.self)
             } else {
                 name = listedName
             }
@@ -545,7 +469,7 @@ enum SFTPListingParser {
             }
             guard name != ".", name != "..", isSafeEntryName(name) else { continue }
             let entryPath = RemotePath.joining(parentPath, name)
-            guard RemotePath.validationMessage(for: entryPath) == nil else {
+            guard RemotePath.isValid(entryPath) else {
                 throw RemoteFileError.malformedListing
             }
             entries.append(
@@ -579,52 +503,69 @@ enum SFTPListingParser {
             }
         }
 
-        // OpenSSH prints a year for older files and a local time for recent ones.
-        func formatter(_ format: String) -> DateFormatter {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = format
-            return formatter
+        let dates = ListingDates(now: now)
+        let dated = entries.map { ($0, dates.date($0.modificationText)?.timeIntervalSince1970) }
+        return dated.sorted { a, b in
+            FolderListing.precedes((a.0.name, a.0.isDirectory, a.1), (b.0.name, b.0.isDirectory, b.1))
+        }.map(\.0)
+    }
+
+    /// Reads the modification time `ls -la` prints. OpenSSH prints a year for older files and a local time for
+    /// recent ones.
+    struct ListingDates {
+        private let now: Date
+        private let year: Int
+        private let calendar = Calendar(identifier: .gregorian)
+        private let recentFormat: DateFormatter
+        private let olderFormat: DateFormatter
+        init(now: Date = Date()) {
+            func formatter(_ format: String) -> DateFormatter {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = format
+                return formatter
+            }
+            self.now = now
+            year = calendar.component(.year, from: now)
+            recentFormat = formatter("MMM d HH:mm yyyy")
+            olderFormat = formatter("MMM d yyyy")
         }
-        let recentFormat = formatter("MMM d HH:mm yyyy")
-        let olderFormat = formatter("MMM d yyyy")
-        let calendar = Calendar(identifier: .gregorian)
-        let year = calendar.component(.year, from: now)
-        let dated = entries.map { entry -> (RemoteFileEntry, TimeInterval?) in
-            let recent = entry.modificationText.contains(":")
+        func date(_ modificationText: String) -> Date? {
+            let recent = modificationText.contains(":")
             let formatter = recent ? recentFormat : olderFormat
-            let text = entry.modificationText + (recent ? " " + String(year) : "")
+            let text = modificationText + (recent ? " " + String(year) : "")
             var date = formatter.date(from: text)
             // The time is the server's local time read in this Mac's zone, so it can appear up to
             // 26 hours ahead. Only a date further ahead than that belongs to last year.
             if recent, let candidate = date, candidate > now.addingTimeInterval(26 * 3600) {
                 date = calendar.date(byAdding: .year, value: -1, to: candidate)
             }
-            return (entry, date?.timeIntervalSince1970)
+            return date
         }
-        return dated.sorted { a, b in
-            FolderListing.precedes((a.0.name, a.0.isDirectory, a.1), (b.0.name, b.0.isDirectory, b.1))
-        }.map(\.0)
     }
 
     private static func isSafeEntryName(_ name: String) -> Bool {
         !name.isEmpty
-            && !name.contains("/")
+            && !name.containsPathByte("/")
             && !name.unicodeScalars.contains {
                 CharacterSet.controlCharacters.contains($0)
                     || CharacterSet.newlines.contains($0)
             }
     }
 
+    /// The nine fields of an `ls -la` line, split at runs of ASCII spaces and tabs, the last holding the rest of the
+    /// line. By byte: as characters a space and a combining mark after it are one, which would join a name that starts
+    /// with the mark to the time before it.
+    private static func listingFields(_ line: String) -> [String] {
+        line.utf8.split(maxSplits: 8, omittingEmptySubsequences: true) { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\t") }
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
     private static func directFileEntry(
         from line: String,
         requestedPath: String
     ) -> RemoteFileEntry? {
-        let fields = line.split(
-            maxSplits: 8,
-            omittingEmptySubsequences: true,
-            whereSeparator: \.isWhitespace
-        )
+        let fields = listingFields(line)
         guard
             fields.count == 9,
             fields[0].count >= 10,
@@ -649,9 +590,9 @@ enum SFTPListingParser {
             listedName = String(listedName[..<separator.lowerBound])
         }
         let requestedName = (requestedPath as NSString).lastPathComponent
-        guard listedName.hasPrefix("/") else { return nil }
+        guard listedName.hasPathPrefix("/") else { return nil }
         let candidatePath = RemotePath.normalized(listedName)
-        guard candidatePath == requestedPath else { return nil }
+        guard candidatePath.isSamePath(requestedPath) else { return nil }
         guard
             requestedName.utf8.count <= maximumEntryNameUTF8ByteCount,
             isSafeEntryName(requestedName)

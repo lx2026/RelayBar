@@ -1,3 +1,4 @@
+import DocumentReview
 import PreviewSupport
 import Combine
 import CompositionFixtures
@@ -27,8 +28,23 @@ private actor SearchFixture: RemoteFiles {
     }
     self.pause = pause
   }
+  private var listedSignals: [String: [CheckedContinuation<Void, Never>]] = [:]
+  /// Returns once `path` has been asked for, or after a long guard that only catches a hang.
+  func waitUntilListed(_ path: String) async {
+    guard !listed.contains(path) else { return }
+    let guardTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(60))
+      await self?.signal(path)
+    }
+    await withCheckedContinuation { listedSignals[path, default: []].append($0) }
+    guardTask.cancel()
+  }
+  private func signal(_ path: String) {
+    for waiter in listedSignals.removeValue(forKey: path) ?? [] { waiter.resume() }
+  }
   func list(_ path: String) async throws -> [FileRow] {
     listed.append(path)
+    signal(path)
     if let interruption { throw interruption }
     if unreadable.contains(path) { throw CocoaError(.fileReadNoPermission) }
     if path == pause { try await Task.sleep(for: .seconds(60)) }
@@ -51,7 +67,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   return (hits, status)
 }
 
-@Test func breadthFirstResumeAndDeferredSearch() async throws {
+/// Waits on what the walker has listed, not on the clock, so a busy machine cannot stop it early.
+@Test(.timeLimit(.minutes(1))) func breadthFirstResumeAndDeferredSearch() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let host = Profile(host: "test.invalid", account: "reader")
@@ -69,11 +86,8 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await initial.prepare(deferred: true)
   #expect(await first.listed.isEmpty)
   _ = await initial.results("md", visits: [], since: nil)
-  let deadline = ContinuousClock.now + .seconds(3)
-  // Folders in one batch are listed together, so their order is not fixed.
-  while await !first.listed.contains("/notes/b"), .now < deadline {
-    try await Task.sleep(for: .milliseconds(5))
-  }
+  // Folders in one batch are listed together, so their order is not fixed; the walk stops at the paused folder.
+  await first.waitUntilListed("/notes/b")
   await initial.stop()
   #expect(await first.listed.sorted() == ["/home", "/notes", "/notes/a", "/notes/b"])
   let second = SearchFixture(tree)
@@ -107,7 +121,7 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   await index.stop()
 }
 
-@Test func cacheIdentityAndOfflineRemoval() async throws {
+@Test @MainActor func cacheIdentityAndOfflineRemoval() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let host = Profile(host: "test.invalid", account: "reader")
@@ -127,16 +141,22 @@ private func finished(_ index: NameIndex, _ query: String) async throws -> ([Nam
   var other = host
   other.account = "another"
   #expect(try await walk(other, "one").count == 2)
+  let coreDirectory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: coreDirectory) }
+  let core = try MobileComposition(
+    directory: coreDirectory, cache: coreDirectory.appending(path: "cache"),
+    plugins: MobileComposition.plugins, keys: DemoKeys())
+  defer { Task { await core.runtime.shutdown() } }
   var prefs = Preferences()
   prefs.hosts = [host]
   prefs.homeFolders = [host.id: "/home"]
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try await walk(host, "one") == ["/notes"])
   prefs.set(fileSearchPlugin, for: host.id, enabled: false)
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try await walk(host, "one").count == 2)
   prefs.hosts = []
-  NameIndex.prune(directory: store, choices: prefs)
+  NameIndex.prune(directory: store, keeping: core.searchRoots(prefs))
   #expect(try FileManager.default.contentsOfDirectory(atPath: store.path).isEmpty)
 }
 
@@ -213,7 +233,7 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
         entry: .init(name: (path as NSString).lastPathComponent, directory: false))
     }
     return NameMatcher.matches(
-      query, candidates: candidates, foldedTitles: ["/read/café.md": "Memo", "/x": "Café society"].mapValues(SearchMatching.fold)
+      query, candidates: candidates, foldedTitles: [PathKey("/read/café.md"): "Memo", PathKey("/x"): "Café society"].mapValues(SearchMatching.fold)
     ).map(\.id)
   }
   #expect(
@@ -224,7 +244,22 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
   #expect(hits("cafe", (1...35).map { "cafe-\($0)" }).count == 30)
 }
 
-/// The shared search rule's cases, which Frame's library search runs too.
+/// Typing "note" lists a name with the letters only scattered through it while fewer than five names contain the text,
+/// after those that do; with five, it is left out. The Mac start page and palette follow the same rule.
+@Test func lettersInOrderGiveWayToNamesThatContainTheText() {
+  func hits(_ names: [String]) -> [String] {
+    let candidates = names.map { name in
+      NameMatcher.Candidate(path: "/" + name, relative: name, rootLabel: nil, entry: .init(name: name, directory: false))
+    }
+    return NameMatcher.matches("note", candidates: candidates, foldedTitles: [:]).map(\.id)
+  }
+  let few = ["Insurance quote estimate.pdf", "notes.md"]
+  #expect(hits(few) == ["/notes.md", "/Insurance quote estimate.pdf"])
+  #expect(hits(few + ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"]).count == 5)
+  #expect(!hits(few + ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"]).contains("/Insurance quote estimate.pdf"))
+}
+
+/// The shared search rule's cases, which the Mac reader's library search runs too.
 @Test func sharedSearchRuleCases() {
   for sample in SearchRuleFixture.allCases {
     let candidates = sample.candidates.map { path in
@@ -239,13 +274,15 @@ func checkingProgressDoesNotRetryAnInterruptedWalk(_ interruption: SFTPError) as
 
 private actor PageTrafficFixture: RemoteFiles {
   var events: [String] = []
+  /// The index whose walk lists here: the page waits until that walk has given way to it.
+  var index: NameIndex?
+  func watch(_ index: NameIndex) { self.index = index }
   func home() -> String { "/" }
   func resolve(_ path: String) -> String { path }
   func stat(_ path: String) -> FileStamp { .init(directory: false) }
   func list(_ path: String) async throws -> [FileRow] {
     events.append("listing began")
-    let deadline = ContinuousClock.now + .seconds(2)
-    while !events.contains("page began"), .now < deadline {
+    while !events.contains("page began") {
       try await Task.sleep(for: .milliseconds(2))
     }
     try await NameIndex.walker?.yieldToPages()
@@ -254,22 +291,24 @@ private actor PageTrafficFixture: RemoteFiles {
   }
   func read(_ path: String, limit: Int) async throws -> Data {
     events.append("page began")
-    try await Task.sleep(for: .milliseconds(30))
+    // The page stays in flight until the listing is waiting for it: a signal from the index, not a pause.
+    while await (index?.yielding ?? 0) == 0 { await Task.yield() }
     events.append("page finished")
     return Data()
   }
 }
 
-@Test func listingYieldsToForegroundPage() async throws {
+/// Waits on the events, not on the clock, so a busy machine cannot reorder them.
+@Test(.timeLimit(.minutes(1))) func listingYieldsToForegroundPage() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
   let base = PageTrafficFixture()
   let index = NameIndex(
     files: base, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
     fingerprint: "pin", home: "/", pins: [])
+  await base.watch(index)
   await index.prepare(deferred: false)
-  let deadline = ContinuousClock.now + .seconds(2)
-  while await base.events.isEmpty, .now < deadline { try await Task.sleep(for: .milliseconds(2)) }
+  while await base.events.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
   let visible = IndexedFiles(base: base, index: index)
   _ = try await visible.read("/note", limit: 32)
   _ = try await finished(index, "note")
@@ -283,11 +322,11 @@ private actor PageTrafficFixture: RemoteFiles {
   defer { try? FileManager.default.removeItem(at: directory) }
   let demo = try DemoHost()
   let cache = directory.appending(path: "cache")
-  let core = try MobileComposition(directory: directory, cache: cache, keys: DemoKeys()) {
+  let core = try MobileComposition(directory: directory, cache: cache, plugins: MobileComposition.plugins, keys: DemoKeys()) {
     _, _, _ in demo
   }
   let profile = try await demo.install(in: core)
-  let demand = try #require(core.runtime.service(Demand.self))
+  let demand = core.demand
   let readers = core.runtime.port(Readers.self, realm: profile.realm)
   demand.show(profile.id, in: UUID())
   for await ready in readers.$value.map({ @Sendable in $0 != nil }).values where ready { break }
@@ -295,7 +334,7 @@ private actor PageTrafficFixture: RemoteFiles {
   let hit = try #require(try await finished(index, "session 18").0.first)
   let reader = try #require(core.runtime.service(Readers.self, realm: profile.realm))
   #expect(try await reader.open(hit.id).title == "Session notes")
-  let prefs = try #require(core.runtime.service(Profiles.self))
+  let prefs = core.profiles
   try prefs.update { $0.set(fileSearchPlugin, for: profile.id, enabled: false) }
   await core.runtime.settled()
   #expect(core.runtime.service(FileSearch.self, realm: profile.realm) == nil)
@@ -321,14 +360,14 @@ private actor PageTrafficFixture: RemoteFiles {
 @Test func reservedFoldersAreAbsentFromListingsCompletionAndIndexedPlaces() async throws {
   let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: store) }
-  let files = SearchFixture(["/home": [".FrAmE/", ".other/"], "/home/.FrAmE": ["secret.md"]])
+  let files = SearchFixture(["/home": [".ReLaYbAr/", ".other/"], "/home/.ReLaYbAr": ["secret.md"]])
   #expect(try await files.listing("/home").rows.map(\.name) == [".other"])
-  #expect(try await completePath(".F", "/home", files).isEmpty)
+  #expect(try await completePath(".R", "/home", files).isEmpty)
   let index = NameIndex(files: files, directory: store, profile: Profile(host: "test.invalid", account: "reader"),
-                        fingerprint: "pin", home: "/home", pins: ["/home/.FrAmE"])
+                        fingerprint: "pin", home: "/home", pins: ["/home/.ReLaYbAr"])
   await index.prepare(deferred: false)
   #expect(try await finished(index, "secret").0.isEmpty)
-  #expect(await !files.listed.contains("/home/.FrAmE"))
+  #expect(await !files.listed.contains("/home/.ReLaYbAr"))
   await index.stop()
 }
 
@@ -397,11 +436,106 @@ private actor TextIndexFixture: RemoteFiles {
   var second = Visit.following("/home/rpmd.md", profile: profile.id, stamp: stamp)
   second.date = first.date.addingTimeInterval(-1)
   let foreign = Visit.following("/other.txt", profile: UUID(), stamp: stamp)
-  let hidden = Visit.following("/home/.frame/notes.json", profile: profile.id, stamp: stamp)
+  let hidden = Visit.following("/home/.relaybar/notes.json", profile: profile.id, stamp: stamp)
   let history = [second, foreign, hidden, first]
   let empty = await index.results("", visits: history, since: nil, waitForIndex: true)
   #expect(empty?.1.map(\.id) == [first.path, second.path])
   let matches = await index.results("rpmd", visits: history, since: nil)
   #expect(matches?.1.map(\.id) == [second.path, first.path])
   await index.stop()
+}
+
+/// A document text file as build 44 saved it beside a place's names: a property list of paths, each with its stamp and
+/// text. The text cache moved into the shared package; the file's shape did not.
+private struct Build44Body: Codable, Equatable {
+  struct Stamp: Codable, Equatable { var size: UInt64?; var modified: UInt32?; var directory: Bool }
+  struct Body: Codable, Equatable { var stamp: Stamp; var text: String }
+  var path: String
+  var body: Body
+}
+
+@Test func documentTextSavedByBuild44StillLoadsAndIsSavedInTheSameShape() async throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let profile = Profile(host: "test.invalid", account: "reader")
+  let files = TextIndexFixture()
+  func index() -> NameIndex {
+    NameIndex(files: files, directory: directory, profile: profile, fingerprint: "key", home: "/", pins: [], documentLimit: 1)
+  }
+  let first = index()
+  await first.prepare(deferred: false)
+  _ = try await finished(first, "token")
+  await first.stop()
+  let saved = try #require(
+    FileManager.default.subpaths(atPath: directory.path)?.first { $0.hasSuffix(".text") }.map { directory.appending(path: $0) })
+  let report = Build44Body(path: "/report.md", body: .init(stamp: .init(size: 16, modified: 2, directory: false), text: "Alpha\nBody token"))
+  #expect(try PropertyListDecoder().decode([Build44Body].self, from: Data(contentsOf: saved)) == [report])
+  // A file written by build 44, with text the host no longer has: it is searched without being read again.
+  var older = report
+  older.body.text = "Alpha\nKept harbour"
+  try PropertyListEncoder().encode([older]).write(to: saved)
+  let next = index()
+  await next.prepare(deferred: false)
+  #expect(try await finished(next, "harbour").0.map(\.id) == ["/report.md"])
+  #expect(await files.reads == ["/report.md"])
+  await next.stop()
+}
+
+@Test func fileStampsRoundTripThroughTheSearchCachesStamp() {
+  for stamp in [FileStamp(size: 16, modified: 2, directory: false), FileStamp(size: nil, modified: nil, directory: true),
+                FileStamp(size: .max, modified: .max, directory: false), FileStamp(size: 0, modified: nil, directory: false)] {
+    #expect(FileStamp(searchStamp: stamp.searchStamp) == stamp)
+  }
+  #expect(FileStamp(size: 1, modified: 2, directory: false).searchStamp != FileStamp(size: 12, modified: nil, directory: false).searchStamp)
+  #expect(FileStamp(searchStamp: "1 2") == nil)
+}
+
+/// Names are saved as short lists; a place saved before, with each name as a keyed object, still loads from its cache
+/// and is not walked again.
+@Test func aPlaceSavedWithKeyedNamesStillLoads() async throws {
+  let store = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: store) }
+  let host = Profile(host: "test.invalid", account: "reader")
+  let tree = ["/notes": ["a/", "first.md"], "/notes/a": ["second.md"]]
+  let first = NameIndex(files: SearchFixture(tree), directory: store, profile: host, fingerprint: "pin", home: "/home",
+                        pins: ["/notes"])
+  await first.prepare(deferred: false)
+  _ = try await finished(first, "md")
+  await first.stop()
+  // Each saved name rewritten in the keyed form the separate list replaced.
+  let saved = try #require(FileManager.default.enumerator(at: store, includingPropertiesForKeys: nil)?
+    .compactMap { $0 as? URL }.filter { !$0.hasDirectoryPath })
+  var rewritten = 0
+  for url in saved {
+    guard var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
+      let folders = object["folderList"] as? [[String: Any]]
+    else { continue }
+    object["folderList"] = try folders.map { folder in
+      var folder = folder
+      let rows = try #require(folder["names"] as? [[Any]])
+      folder["names"] = rows.map { (row: [Any]) -> [String: Any] in
+        var name: [String: Any] = ["name": row[0], "directory": row[1]]
+        func present(_ index: Int) -> Any? { row.count > index && !(row[index] is NSNull) ? row[index] : nil }
+        if let modified = present(2) { name["modified"] = modified }
+        if row.count > 5 {
+          var stamp: [String: Any] = ["directory": row[5]]
+          if let size = present(3) { stamp["size"] = size }
+          if let time = present(4) { stamp["modified"] = time }
+          name["stamp"] = stamp
+        }
+        rewritten += 1
+        return name
+      }
+      return folder
+    }
+    try JSONSerialization.data(withJSONObject: object).write(to: url)
+  }
+  #expect(rewritten == 3)
+  let files = SearchFixture(tree)
+  let restored = NameIndex(files: files, directory: store, profile: host, fingerprint: "pin", home: "/home",
+                           pins: ["/notes"])
+  await restored.prepare(deferred: true)
+  #expect(try await finished(restored, "md").0.map(\.id).sorted() == ["/notes/a/second.md", "/notes/first.md"])
+  #expect(await files.listed.allSatisfy { !$0.hasPrefix("/notes") })
+  await restored.stop()
 }

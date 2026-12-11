@@ -1,13 +1,20 @@
 # Changelog
 
-Notable RelayBar changes are recorded here, with Frame from 2.0.0.
+Notable RelayBar changes are recorded here. Released sections from 2.0.0 Beta 1 to Beta 6 also record the separate reader app that shipped beside RelayBar.
 
 ## Unreleased
 
-- Frame finds every matching document when capitalization or trailing spaces change during a library search.
+- RelayBar now includes the reader, and there is no separate reader app. Remote Files… opens the reader on its start page in a RelayBar window: resume a recently read file across local and remote folders, open an exact path on a saved host, or open a folder. Opening RelayBar again from Finder, Spotlight or Launchpad opens the reader too. While the reader is open RelayBar has a Dock icon and a menu bar; when it closes RelayBar is back in the menu bar only. One Settings window holds RelayBar's settings and the Viewer's, and one Plugins window lists all six plugins. RelayBar now needs macOS 14.
+- RelayBar is not sandboxed, so macOS asks the first time the reader reads a folder in Documents, Desktop, Downloads, a removable volume or a network volume. The reader reaches saved hosts without a separate permission step, and Settings no longer has a viewer access section.
+- The reader is RelayBar's one file window; the Remote Files window is gone. For a remote folder the reader offers Upload… and Download Folder…, and Export Exact Copy… of a remote file has no size limit; transfers show bytes with Cancel and Retry. Deleting remote files waits five seconds with Undo. Add Path… adds an SSH host and removes a saved one. JSON shows pretty-printed with colour. On a host without Python 3 the reader lists, opens, uploads, downloads and deletes over SFTP, with file icons in place of thumbnails and one notice that search covers loaded folder names and that comments and archive are unavailable. Settings' General pane no longer has a Previews section.
+
+- Comments are now kept in `.relaybar/comments/` beside each document, with `format` `relaybar-comments`, and the reader's archive marks itself with `.relaybar-archive` (on a host, `.relaybar-remote`) and `.relaybar-asset.json` records.
+- `RelayBar --check-remote-files <ssh-host> <remote-folder>`, run from a terminal, tests the reader's remote files against a host without starting the app: it uploads, finds, fetches, downloads and deletes one file of its own and prints a line per step.
+
+- The reader finds every matching document when capitalization or trailing spaces change during a library search.
 - File Search prepares names as each folder arrives.
 - On iPhone and iPad, find within an open document, search Markdown and text by content, or open a recent file with Command-O. File Search highlights matching letters and opens body results at the matching passage.
-- Mobile readers can annotate passages on a host and exchange comments with Frame through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
+- Mobile readers can annotate passages on a host and exchange comments with the Mac reader through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
 - File Search drops stale results from unreadable folders and uses space freed by removed folders when indexing replacements.
 - Mobile sorts equal timestamps by name and shows recovery instructions for recognized connection failures.
 

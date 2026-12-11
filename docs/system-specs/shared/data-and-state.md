@@ -32,33 +32,35 @@ deadlines and monotonic connection-start times remain runtime-only.
 - allocated remote ports by profile UUID and rule UUID;
 - private control locations and app-owned local socket identities.
 
-The desired-active state lets a retrying profile remain stoppable while no process exists. A metadata-only group mutation updates both the saved and desired-active profile copies without replacing any runtime state. Remote Files derives saved SSH connections from profile-level host and argument data and continues deduplicating equivalent connections regardless of rule count or group tag.
+The desired-active state lets a retrying profile remain stoppable while no process exists. A metadata-only group mutation updates both the saved and desired-active profile copies without replacing any runtime state. The host catalog derives SSH connections from profile-level host and argument data and continues deduplicating equivalent connections regardless of rule count or group tag.
 
-## Remote Files server catalog
+## Remote host catalog
 
-- Standalone Remote Files hosts are JSON records in `UserDefaults` under `remoteFiles.savedServers.v1`. Each stores a stable UUID, bounded display name, validated SSH host, and safe connection arguments. The collection is capped at 128 records.
-- Successful Remote Files connections are JSON records under `remoteFiles.recentServers.v1`. The newest connection is first, equivalent connections collapse by SSH host and arguments, and the collection is capped at eight records.
-- Successful Remote Files roots are JSON records under
-  `remoteFiles.recentLocations.v1`. Each stores a stable UUID, normalized
-  absolute path, exact SSH connection identity, and bounded host display
-  metadata. Equivalent connection-and-path pairs collapse and move to the
-  front, direct-file opens record their parent, and the collection is capped at
-  16. Failed, cancelled, or superseded opens are not recorded.
+- Hosts saved in RelayBar are JSON records in `UserDefaults` under `remoteFiles.savedServers.v1`. Each stores a stable UUID, bounded display name, validated SSH host, and safe connection arguments. The collection is capped at 128 records.
+- Hosts of successfully opened folders are JSON records under `remoteFiles.recentServers.v1`. The newest connection is first, equivalent connections collapse by SSH host and arguments, and the collection is capped at eight records.
+- Successfully opened remote folders are JSON records under
+  `remoteFiles.recentLocations.v1` (the keys keep the names they had when the Remote Files window wrote them). Each stores a stable UUID, normalized
+  absolute path, exact SSH connection identity, bounded host display
+  metadata, and when the folder was last opened (`openedAt`, absent from
+  records written before Task 111), which the catalog hands the reader so its
+  start page can order host folders with this Mac's. Equivalent connection-and-path pairs collapse and move to the
+  front, and the collection is capped at 16. The reader records a folder once
+  per open, only after RelayBar has listed it; failed opens are not recorded.
 - Location history stores no listing, listed file name, remote bytes,
-  credential, connection state, or upload state. Removing one location, clearing
-  all locations, or removing a standalone host changes only the matching local
-  records; forwarding profiles and OpenSSH config remain unchanged.
+  credential, connection state, or upload state. Removing a saved host removes
+  its recent host and folder records only; forwarding profiles and OpenSSH
+  config remain unchanged. Remove from Recents removes one folder record and
+  Clear Recent Locations removes them all; host records stay.
 - Forwarding profiles and concrete aliases discovered from `~/.ssh/config` remain external inputs to the catalog. Config aliases are read on refresh and are not persisted as standalone RelayBar hosts.
-- Remote Files directory snapshots are session-only. They are keyed by exact connection identity and normalized path, bounded by aggregate entry units, and cleared on session end; no listing or downloaded content enters `UserDefaults`.
-- Image, Markdown, JSON, and MP4 preview content, upload and video-retrieval byte measurements, deletion
-  fingerprints, outcomes, and accessibility announcements are session-only.
-  RelayBar persists no preview body, transfer history, deletion history, remote
-  filename, or deletion telemetry.
+- The broker's listings are session-only and bounded ([Reader bounds](../modules/reader.md#bounds)); no listing or downloaded content enters `UserDefaults`.
+- Fetched originals, transfer byte measurements, deletion fingerprints and
+  outcomes are session-only. RelayBar persists no file content, transfer
+  history, deletion history, remote filename, or deletion telemetry.
 - The pending-deletion deadline and task exist only in memory. Undo invalidates
   the task generation and cancels its five-second wait; it never persists a
   queue or restores a file after server submission.
 - The combined picker order is recent, standalone saved host, forwarding profile, then OpenSSH config. The first connection at each SSH-host-and-arguments identity wins.
 
-## Frame comments
+## Reader comments
 
-Comments on a local or linked document are kept beside it on the machine that holds the document in `.frame/comments/<document name>.json`, written only when the person changes a comment and read by any program; the format is in [Frame viewer](../modules/frame-viewer.md#comments). Frame keeps no copy: the comments shown, where each was found and the document's hash are held in memory for the document on show and dropped when it changes or the plugin is switched off. Nothing about comments is stored in `preferences.json` other than the plugin choice.
+Comments on a local or linked document are kept beside it on the machine that holds the document in `.relaybar/comments/<document name>.json`, written only when the person changes a comment and read by any program; the format is in [Reader](../modules/reader.md#comments). The reader keeps no copy: the comments shown, where each was found and the document's hash are held in memory for the document on show and dropped when it changes or the plugin is switched off. Nothing about comments is stored in `preferences.json` other than the plugin choice.

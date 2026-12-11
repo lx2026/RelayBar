@@ -2,7 +2,6 @@ import HouseStyle
 import SwiftUI
 
 struct TunnelEditorView: View {
-    @HouseTracking private var house
     let tunnel: Tunnel?
     let availableGroups: [String]
     let onCancel: () -> Void
@@ -518,7 +517,6 @@ struct TunnelEditorView: View {
 }
 
 private struct GroupSelectionControl: View {
-    @HouseTracking private var house
     @Binding var selection: String?
     @Binding var hasPendingName: Bool
     let availableGroups: [String]
@@ -646,7 +644,6 @@ private enum GroupPickerChoice: Hashable {
 }
 
 private struct ForwardingRuleEditor: View {
-    @HouseTracking private var house
     @Binding var draft: ForwardingRuleDraft
     let position: Int
     let count: Int
@@ -704,7 +701,7 @@ private struct ForwardingRuleEditor: View {
             .frame(maxWidth: .infinity)
             .font(.callout)
             .accessibilityLabel("Rule \(position) type")
-            .onChange(of: draft.kind) { newKind in
+            .onChange(of: draft.kind) { _, newKind in
                 if newKind.isDynamic {
                     draft.listenKind = .tcp
                 }
@@ -934,7 +931,6 @@ private enum ReversePolicyChoice: String, CaseIterable {
 }
 
 private struct EditorField<Content: View>: View {
-    @HouseTracking private var house
     let label: String
     let hint: String?
     @ViewBuilder let content: Content
@@ -964,7 +960,6 @@ private struct RuleToolbarButtonStyle: ButtonStyle {
     }
 
     private struct StyledLabel: View {
-        @HouseTracking private var house
         let configuration: Configuration
         @Environment(\.isEnabled) private var isEnabled
 

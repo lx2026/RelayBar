@@ -17,9 +17,9 @@
     <key>CFBundleShortVersionString</key>
     <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>35</string>
+    <string>50</string>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>14.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
     <key>LSUIElement</key>
@@ -30,6 +30,16 @@
     <string>AppIcon</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>RelayBar connects to SSH hosts on your local network to create tunnels.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>RelayBar shows the folders you open from Documents.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>RelayBar shows the folders you open from Desktop.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>RelayBar shows the folders you open from Downloads.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>RelayBar shows the folders you open from removable volumes.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>RelayBar shows the folders you open from network volumes.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 RelayBar</string>
     <key>SUFeedURL</key>

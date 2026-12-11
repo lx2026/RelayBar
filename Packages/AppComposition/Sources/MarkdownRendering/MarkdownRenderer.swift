@@ -11,23 +11,11 @@ public struct MarkdownPage: Sendable, Equatable {
     public let plainText: String
     /// The text of each code block in document order, for the Copy links.
     public let codeBlocks: [String]
-    /// With indexed links, each link's destination as the document wrote it. Empty otherwise.
-    public let links: [String]
     /// With source positions, the text whose lines the page's `data-sourcepos` attributes count: the document after
     /// the compatibility pass, with its line endings made "\n". Nil otherwise.
     public var positionedSource: String? = nil
 
-    public static let empty = MarkdownPage(html: "<article class=\"markdown\"></article>", outlineHeadingCount: 0, plainText: "", codeBlocks: [], links: [])
-}
-
-/// What a link's address is in the page.
-public enum MarkdownLinkHandling: Sendable {
-    /// The destination itself, for a host that lets its web view follow links.
-    case direct
-    /// An opaque reference into `MarkdownPage.links`, so the page names no server and no file.
-    /// A web view starts connecting to a link's server as soon as the link is clicked, before
-    /// the host is asked whether to follow it; a reference gives it nothing to connect to.
-    case indexed
+    public static let empty = MarkdownPage(html: "<article class=\"markdown\"></article>", outlineHeadingCount: 0, plainText: "", codeBlocks: [])
 }
 
 public struct MarkdownRenderOptions: Sendable {
@@ -35,7 +23,6 @@ public struct MarkdownRenderOptions: Sendable {
     /// wrote itself can be told apart from one the renderer produced.
     public var referenceToken: String
     public var images: ObsidianMarkdownCompatibility.ImageHandling
-    public var links: MarkdownLinkHandling
     /// Obsidian compatibility, highlighting and math. Off for documents too large for them.
     public var enriched: Bool
     /// Marks each block with `data-sourcepos="line:column-line:column"`, counted in `MarkdownPage.positionedSource`.
@@ -46,13 +33,11 @@ public struct MarkdownRenderOptions: Sendable {
     public init(
         referenceToken: String = UUID().uuidString.lowercased(),
         images: ObsidianMarkdownCompatibility.ImageHandling = .placeholder,
-        links: MarkdownLinkHandling = .direct,
         enriched: Bool = true,
         sourcePositions: Bool = false
     ) {
         self.referenceToken = referenceToken
         self.images = images
-        self.links = links
         self.enriched = enriched
         self.sourcePositions = sourcePositions
     }
@@ -62,7 +47,6 @@ public enum MarkdownRenderer {
     /// Above this size a document is rendered without Obsidian compatibility, highlighting or math.
     public static let maximumEnrichedByteCount = 2 * 1_024 * 1_024
     public static let copyScheme = "relaybar-copy"
-    public static let linkScheme = "relaybar-link"
     public static let mathScheme = "relaybar-math"
     private static let maximumImageLabelLength = 512
 
@@ -96,14 +80,54 @@ public enum MarkdownRenderer {
         defer { cmark_node_free(root) }
 
         let plainText = string(cmark_render_plaintext(root, CMARK_OPT_DEFAULT, 0))
-        let (codeBlocks, links, outlineHeadingCount) = rewrite(root, options: options)
+        let (codeBlocks, outlineHeadingCount) = rewrite(root, options: options)
         guard !Task.isCancelled else { return .empty }
         // Safe mode: any raw HTML or unsafe URL the document still carries is left out.
         let htmlOptions = options.sourcePositions ? CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS : CMARK_OPT_DEFAULT
         let body = string(cmark_render_html(root, htmlOptions, cmark_parser_get_syntax_extensions(parser)))
-        var page = MarkdownPage(html: "<article class=\"markdown\">\(body)</article>", outlineHeadingCount: outlineHeadingCount, plainText: plainText, codeBlocks: codeBlocks, links: links)
+        var page = MarkdownPage(html: "<article class=\"markdown\">\(body)</article>", outlineHeadingCount: outlineHeadingCount, plainText: plainText, codeBlocks: codeBlocks)
         if options.sourcePositions { page.positionedSource = prepared }
         return page
+    }
+
+    /// A JSON file up to this size shows pretty-printed, keys sorted, with syntax colour; above it, as its own text.
+    public static let jsonByteLimit = 2 * 1_024 * 1_024
+
+    /// The JSON in `data` indented with keys sorted, when it is no larger than `jsonByteLimit` and parses; nil
+    /// otherwise, and the reader shows the file's own text.
+    public static func prettyJSON(_ data: Data) -> String? {
+        guard data.count <= jsonByteLimit,
+              let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let pretty = try? JSONSerialization.data(
+                  withJSONObject: shortestFractions(value),
+                  options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+        else { return nil }
+        return String(data: pretty, encoding: .utf8)
+    }
+
+    /// A fraction is written back as the shortest text that reads as the same number: 0.65, not 0.65000000000000002.
+    /// A number that such text cannot hold exactly is left as it was read.
+    private static func shortestFractions(_ value: Any) -> Any {
+        switch value {
+        case let object as [String: Any]: return object.mapValues(shortestFractions)
+        case let array as [Any]: return array.map(shortestFractions)
+        case let number as NSNumber where !(number is NSDecimalNumber) && ["d", "f"].contains(String(cString: number.objCType)):
+            let short = NSDecimalNumber(string: "\(number.doubleValue)")
+            return short != .notANumber && Double(short.stringValue) == number.doubleValue ? short : number
+        default: return value
+        }
+    }
+
+    /// A whole JSON file as one code block, coloured as a fenced JSON block is, without the block's bar, at any size.
+    public static func jsonDocument(_ code: String) -> String {
+        var markup = "<article class=\"markdown\"><figure class=\"code\">"
+        if let highlighted = CodeHighlighter.shared.json(code) {
+            markup += "<pre class=\"light\"><code>\(highlighted.light)</code></pre>"
+            markup += "<pre class=\"dark\"><code>\(highlighted.dark)</code></pre>"
+        } else {
+            markup += "<pre><code>\(escaped(code))</code></pre>"
+        }
+        return markup + "</figure></article>"
     }
 
     /// The text with "\r\n" and a lone "\r" each made "\n". A text without "\r" is returned as it is.
@@ -120,11 +144,6 @@ public enum MarkdownRenderer {
     /// The code block a Copy link names, if the link carries this page's token.
     public static func copiedBlockIndex(from url: URL, referenceToken: String) -> Int? {
         index(in: url, scheme: copyScheme, kind: "block", referenceToken: referenceToken)
-    }
-
-    /// The entry of `MarkdownPage.links` an indexed link names, if it carries this page's token.
-    public static func linkedIndex(from url: URL, referenceToken: String) -> Int? {
-        index(in: url, scheme: linkScheme, kind: "link", referenceToken: referenceToken)
     }
 
     private static func index(in url: URL, scheme: String, kind: String, referenceToken: String) -> Int? {
@@ -146,9 +165,8 @@ public enum MarkdownRenderer {
     // MARK: - Tree rewriting
 
     /// Replaces code blocks, math and images with markup the renderer wrote itself, and
-    /// puts each table in a scrolling container. Returns the code blocks' text and, with indexed
-    /// links, the destinations the links were given in place of.
-    private static func rewrite(_ root: UnsafeMutablePointer<cmark_node>, options: MarkdownRenderOptions) -> (codeBlocks: [String], links: [String], outlineHeadingCount: Int) {
+    /// puts each table in a scrolling container. Returns the code blocks' text.
+    private static func rewrite(_ root: UnsafeMutablePointer<cmark_node>, options: MarkdownRenderOptions) -> (codeBlocks: [String], outlineHeadingCount: Int) {
         var outlineHeadingCount = 0
         var codeNodes: [UnsafeMutablePointer<cmark_node>] = []
         var imageNodes: [UnsafeMutablePointer<cmark_node>] = []
@@ -184,19 +202,10 @@ public enum MarkdownRenderer {
                 codeBlocks.append(code.hasSuffix("\n") ? String(code.dropLast()) : code)
             }
         }
-        var links: [String] = []
         for node in linkNodes {
             let destination = cmark_node_get_url(node).map { String(cString: $0) } ?? ""
-            switch options.links {
-            case .indexed:
-                let reference = ObsidianMarkdownCompatibility.internalURL(
-                    scheme: linkScheme, kind: "link", value: String(links.count), referenceToken: options.referenceToken)
-                cmark_node_set_url(node, reference?.absoluteString ?? "")
-                if reference != nil { links.append(destination) }
-            case .direct:
-                // The parser's safe mode lets image-typed data: links through; no link may carry content.
-                if destination.drop(while: { $0.isWhitespace }).lowercased().hasPrefix("data:") { cmark_node_set_url(node, "") }
-            }
+            // The parser's safe mode lets image-typed data: links through; no link may carry content.
+            if destination.drop(while: { $0.isWhitespace }).lowercased().hasPrefix("data:") { cmark_node_set_url(node, "") }
         }
         // Innermost first: an image inside another image's label is freed with its parent.
         for node in imageNodes.reversed() {
@@ -227,7 +236,7 @@ public enum MarkdownRenderer {
                 cmark_node_free(wrapper)
             }
         }
-        return (codeBlocks, links, outlineHeadingCount)
+        return (codeBlocks, outlineHeadingCount)
     }
 
     private static func replaceBlock(_ node: UnsafeMutablePointer<cmark_node>, markup: String) -> Bool {

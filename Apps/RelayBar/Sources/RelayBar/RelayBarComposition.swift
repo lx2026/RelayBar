@@ -1,10 +1,13 @@
 import AppKit
-import BridgeProtocol
+import RemoteHostContracts
 import Combine
 import Composition
 import CompositionUI
-import HouseStyle
+import ReaderViews
+import ReaderKit
 import PreviewSupport
+import ReaderCore
+import HouseStyle
 
 /// The services RelayBar's features exchange. A key is a type, so a feature can only name what exists.
 enum RelayServices {
@@ -12,13 +15,9 @@ enum RelayServices {
     enum Updates: ServiceKey { typealias Value = UpdateModel }
     enum UpdateService: ServiceKey { typealias Value = any UpdateServicing }
     enum Login: ServiceKey { typealias Value = LaunchAtLoginModel }
-    enum FrameHost: ServiceKey { typealias Value = FrameBridgeBroker }
-    enum RemoteFiles: ServiceKey { typealias Value = RemoteFilesModel }
-    enum RemoteWindow: ServiceKey { typealias Value = RemoteFilesWindowController }
-    enum PreviewRegistry: ServiceKey { typealias Value = RemotePreviewPlugins.Registry }
-    enum PreviewReader: ServiceKey { typealias Value = any RemoteFileServing }
-    enum PreviewDecoders: ServiceKey { typealias Value = RelayPreviewDecoders }
+    enum Broker: ServiceKey { typealias Value = RemoteFileBroker }
     enum ServiceLabels: ServiceKey { typealias Value = ServiceLabelBoard }
+    enum Reader: ServiceKey { typealias Value = ReaderSession }
 }
 
 /// Values the composition root hands to features: stores that never unload, factories, and test doubles.
@@ -27,28 +26,36 @@ final class RelayBarEnvironment {
     let defaults: UserDefaults
     let catalog: RemoteServerCatalog
     let makeTunnels: @MainActor () -> TunnelStore
-    let makeFileService: () -> any RemoteFileServing
+    /// The SSH work behind the reader's remote files; nil uses the broker's own SFTP service.
+    let makeFileService: (() -> any RemoteFileServing)?
     let makeUpdates: @MainActor (TunnelStore) -> any UpdateServicing
     let loginService: any LoginItemServicing
     let showsWindows: Bool
     let recoveryEvents: any RecoveryEvents
-    let recoveryDebounce: Duration
+    /// Waits out the debounce of wake and network events; two seconds outside tests.
+    let recoveryDebounce: @Sendable () async throws -> Void
     let serviceProbe: any ServiceProbing
-    /// Where the Frame bridge puts its socket: the shared app-group container, or a test's own folder.
-    let bridgeRoot: () throws -> URL
+    /// AppKit requests made on the reader's behalf and around quitting.
+    let shell: AppShell
+    /// Where the reader keeps what it saves.
+    let readerStorage: ReaderStorage
+    /// How long stopping may wait for RelayBar's own features once the reader has shut down.
+    let stopDeadline: Duration
 
     init(defaults: UserDefaults, catalog: RemoteServerCatalog, makeTunnels: @escaping @MainActor () -> TunnelStore,
-         makeFileService: @escaping () -> any RemoteFileServing,
+         makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing,
          loginService: any LoginItemServicing, showsWindows: Bool,
-         recoveryEvents: any RecoveryEvents, recoveryDebounce: Duration, serviceProbe: any ServiceProbing,
-         bridgeRoot: @escaping () throws -> URL) {
+         recoveryEvents: any RecoveryEvents, recoveryDebounce: @escaping @Sendable () async throws -> Void, serviceProbe: any ServiceProbing,
+         shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20)) {
+        self.shell = shell; self.readerStorage = readerStorage; self.stopDeadline = stopDeadline
         self.defaults = defaults; self.catalog = catalog; self.makeTunnels = makeTunnels
-        self.makeFileService = makeFileService; self.makeUpdates = makeUpdates
+        self.makeFileService = makeFileService
+        self.makeUpdates = makeUpdates
         self.loginService = loginService; self.showsWindows = showsWindows
         self.recoveryEvents = recoveryEvents
         self.recoveryDebounce = recoveryDebounce
-        self.serviceProbe = serviceProbe; self.bridgeRoot = bridgeRoot
+        self.serviceProbe = serviceProbe
     }
 }
 
@@ -109,144 +116,140 @@ struct LoginFeature: Feature {
     }
 }
 
-/// Remote-file authority for Frame. Discovery and cold launch work before Frame has a session.
-struct FrameHostFeature: Feature {
+/// Remote files for the reader, present while the reader runs: the hosts RelayBar knows and the SSH work behind
+/// each request. The reader reaches it through a session, never directly.
+struct ReaderHostFeature: Feature {
     @Constant var environment: RelayBarEnvironment
     @Need(RelayServices.Tunnels.self) var tunnels
-    @Offer(RelayServices.FrameHost.self) var host
+    @Offer(RelayServices.Broker.self) var host
 
     func run(_ context: FeatureContext) async throws {
-        let store = tunnels
-        let broker = FrameBridgeBroker(catalog: environment.catalog, defaults: environment.defaults, tunnels: { [weak context] in
-            context?.isActive == true ? store.tunnels : []
-        }, available: { [weak context] in context?.isActive == true }, socketRoot: environment.bridgeRoot)
-        broker.start()
-        try context.effect("frame bridge", cancel: { broker.stop() }) { await broker.shutdown() }
+        let store = tunnels, catalog = environment.catalog, kinds = RelayBarComposition.readerKinds
+        let tunnels = { [weak context] in context?.isActive == true ? store.tunnels : [] }
+        let available = { [weak context] in context?.isActive == true }
+        let broker = environment.makeFileService.map {
+            RemoteFileBroker(catalog: catalog, kinds: kinds, tunnels: tunnels, available: available, makeService: $0)
+        } ?? RemoteFileBroker(catalog: catalog, kinds: kinds, tunnels: tunnels, available: available)
+        try context.effect("reader files", cancel: { broker.stop() }) { await broker.shutdown() }
         host.set(broker)
     }
 }
 
-/// Present while the Remote Files window is open. Its children are the enabled preview formats.
-struct RemoteFilesWindowFeature: Feature {
-    @Constant var environment: RelayBarEnvironment
-    @Constant var onClose: @MainActor () -> Void
-    @Need(RelayServices.Tunnels.self) var tunnels
-    @Offer(RelayServices.RemoteWindow.self) var window
-    @Offer(RelayServices.RemoteFiles.self) var files
-    @Offer(RelayServices.PreviewRegistry.self) var registry
-    @Offer(RelayServices.PreviewReader.self) var reader
-    @Offer(RelayServices.PreviewDecoders.self) var decoders
+/// The reader's session with the broker, present while the reader shows remote folders. Each load is a new session,
+/// so the helper is checked again and libraries start afresh, as when the reader opened one. It is offered as the
+/// contract and closed once the reader's features that used it have unloaded.
+struct ReaderHostSessionFeature: Feature {
+    @Need(RelayServices.Broker.self) var broker
+    @Offer(RemoteHostServices.Host.self) var host
 
     func run(_ context: FeatureContext) async throws {
-        let service = environment.makeFileService(), previewRegistry = RemotePreviewPlugins.Registry()
-        let previews = RemotePreviews(registry: previewRegistry, ready: { [weak context] in
-            guard let context else { throw CancellationError() }
-            try context.checkActive()
-        }, stop: {}) // The parent runtime owns registrations and awaits their disposal.
-        let model = RemoteFilesModel(tunnels: tunnels.tunnels, service: service,
-                                     serverCatalog: environment.catalog, previews: previews)
-        let windows = RemoteFilesWindowController()
-        let observation = tunnels.$tunnels.sink { [weak model] in model?.updateTunnels($0) }
-        windows.onClose = onClose
-        try context.effect("remote files window") {
-            observation.cancel(); windows.onClose = nil
-            windows.close()
-            await model.shutdown()
-        }
-        window.set(windows); files.set(model); registry.set(previewRegistry)
-        reader.set(service); decoders.set(model.previewDecoders)
-        if environment.showsWindows { windows.show(model: model) }
-    }
-}
-
-/// Connects the open window to the Frame host. The window shows Open in Frame only while this runs.
-struct OpenInFrameFeature: Feature {
-    @Need(RelayServices.RemoteFiles.self) var files
-    @Need(RelayServices.FrameHost.self) var host
-
-    func run(_ context: FeatureContext) async throws {
-        let files = files, host = host
-        files.frameViewer = { [weak context] server, path, focus in
-            guard let context else { throw CancellationError() }
-            try context.checkActive()
-            host.openInFrame(server: server, path: path, focus: focus)
-        }
-        try context.effect("open in frame") { files.frameViewer = nil }
+        let session = broker.openSession()
+        try context.effect("reader session") { session.close() }
+        host.set(session)
     }
 }
 
 // MARK: - Composition root
 
+/// Where RelayBar's own tree places plugin nodes. A plugin's file names the site; the tree places every plugin of the
+/// app's list there and names none.
+enum RelayBarSites {
+    /// RelayBar's root, beside its tunnels: given the app's environment.
+    enum Root: PluginSite { typealias Environment = RelayBarEnvironment }
+}
+
+/// The app's one composition root: it owns the only feature runtime and is the only code that sets its tree. The
+/// reader's features are one subtree in it, under `reader`, from the window first opening until RelayBar quits.
 @MainActor
 final class RelayBarComposition: ObservableObject {
+    /// The node the reader's features are mounted under.
+    nonisolated static let readerID = "reader"
+    /// The plugins RelayBar mounts, RelayBar's own and the reader's, in order: one line mounts one of RelayBar's own,
+    /// and the reader's are its one list (`ReaderPlugins.mounted`), where one line mounts one. RelayBar's tree places
+    /// each at RelayBar's sites and the reader's tree at the reader's; their kinds make the reader's catalog, and the
+    /// switchable ones are what the Plugins window lists.
+    nonisolated static let plugins: [Plugin] = [
+        .reconnectOnWake,
+        .websiteLabels,
+        .paperAppearance,
+    ] + ReaderPlugins.mounted + [
+        .readerHostSession,
+    ]
+    /// The catalog of those plugins' kinds, read where RelayBar works on a host's files for the reader: the remote
+    /// helper lists the kinds' extensions, and the broker reads which files Archive and Delete act on and pair.
+    nonisolated static let readerKinds: KindCatalog = plugins.catalog
     @Published var errorMessage: String?
     let runtime = FeatureRuntime()
+    /// The reader, from the window first opening until RelayBar quits. Closing the window keeps it, as the separate
+    /// reader app went on after its window closed.
+    @Published private(set) var reader: ReaderSession?
+    /// Whether the reader's window is open; false from its closing until it is shown again.
+    @Published private(set) var readerWindowOpen = false
+    private var readerEnding: Task<Void, Never>?
+    let readerWindow: ReaderWindowController
+    /// The menu bar while the reader's window is open.
+    private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
     let environment: RelayBarEnvironment
-    private let startsBridge: Bool
-    private var remoteFilesOpen = false
     private var additionalFeatures: [FeatureNode]
     private var stopping = false
-    private var reported: Set<String> = []
+    private var failureReports: AnyCancellable?
     private var observations: Set<AnyCancellable> = []
     private var storeObservation: AnyCancellable?
     private var labelsObservation: AnyCancellable?
     private let unavailableUpdates = UpdateModel(service: UnavailableUpdateService())
+    /// The reader's settings for the whole run, open or not: the one owner of the reader's preference document.
+    let readerPreferences: ReaderPreferences
     /// Made the first time the Plugins window is shown; closed and released when the app stops.
     private(set) var pluginsWindow: RelayPluginsWindowController?
     /// Made the first time Settings opens; closed and released when the app stops.
     private(set) var settingsWindow: RelaySettingsWindowController?
-    /// The catalog as decided at launch, when Open in Frame's default was set from whether Frame was installed.
-    let plugins: [PluginDescriptor]
-    let framePlugin: PluginDescriptor
+    /// The plugins this app mounts: `RelayBarComposition.plugins`, or a test's list through the same input.
+    let mountedPlugins: [Plugin]
+    /// The switchable ones, RelayBar's and the reader's: the one catalog.
+    var plugins: [PluginDescriptor] { mountedPlugins.descriptors }
 
     private let tunnelsPort: ServicePort<TunnelStore>
     private let loginPort: ServicePort<LaunchAtLoginModel>
     private let updatesPort: ServicePort<UpdateModel>
-    private let windowPort: ServicePort<RemoteFilesWindowController>
     private let labelsPort: ServicePort<ServiceLabelBoard>
-    private let hostPort: ServicePort<FrameBridgeBroker>
+    private let hostPort: ServicePort<RemoteFileBroker>
 
     var store: TunnelStore? { tunnelsPort.value }
     var login: LaunchAtLoginModel? { loginPort.value }
     var updates: UpdateModel { updatesPort.value ?? unavailableUpdates }
-    var windows: RemoteFilesWindowController? { windowPort.value }
     /// Present while Website Labels runs.
     var serviceLabels: ServiceLabelBoard? { labelsPort.value }
-    /// Present while Open in Frame runs and the bridge is listening.
-    var frameHost: FrameBridgeBroker? { hostPort.value }
+    /// Present while the reader runs, its window open or closed.
+    var readerHost: RemoteFileBroker? { hostPort.value }
 
-    init(defaults: UserDefaults = .standard, preferencesURL: URL? = nil,
-         startsBridge: Bool = true, showsWindows: Bool = true,
+    init(defaults: UserDefaults = .standard, preferencesURL: URL? = nil, showsWindows: Bool = true,
          makeCatalog: @MainActor () -> RemoteServerCatalog = RemoteServerCatalog.appDefault,
          makeTunnels: (@MainActor () -> TunnelStore)? = nil,
-         makeFileService: @escaping () -> any RemoteFileServing = { SFTPRemoteFileService() },
+         makeFileService: (() -> any RemoteFileServing)? = nil,
          makeUpdates: @escaping @MainActor (TunnelStore) -> any UpdateServicing = UpdateServiceFactory.make,
          loginService: any LoginItemServicing = MainAppLoginItemService(),
-         browser: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         browser: @escaping (URL) -> Void = { ScreenEffects.open($0) },
          recoveryEvents: any RecoveryEvents = SystemRecoveryEvents(),
-         recoveryDebounce: Duration = .seconds(2),
+         recoveryDebounce: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
          serviceProbe: any ServiceProbing = HTTPServiceProbe(),
-         frameInstalled: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: FrameBridgeEnvironment.frameBundle) != nil,
-         bridgeRoot: @escaping () throws -> URL = FrameBridgeEnvironment.root,
-         additionalFeatures: [FeatureNode] = []) {
+         shell: AppShell = .live, readerStorage: ReaderStorage = .inMemory, stopDeadline: Duration = .seconds(20),
+         additionalFeatures: [FeatureNode] = [], plugins: [Plugin] = RelayBarComposition.plugins) {
         environment = RelayBarEnvironment(defaults: defaults, catalog: makeCatalog(), makeTunnels: makeTunnels ?? {
             TunnelStore(defaults: defaults, browserOpener: browser, persistsRetryLimit: false)
         }, makeFileService: makeFileService, makeUpdates: makeUpdates, loginService: loginService, showsWindows: showsWindows,
            recoveryEvents: recoveryEvents, recoveryDebounce: recoveryDebounce, serviceProbe: serviceProbe,
-           bridgeRoot: bridgeRoot)
+           shell: shell, readerStorage: readerStorage, stopDeadline: stopDeadline)
+        readerWindow = ReaderWindowController(shell: shell)
         preferences = PreferenceStore(url: preferencesURL, initial: RelayBarPreferences()) { try $0.validate() }
-        self.startsBridge = startsBridge
+        readerPreferences = ReaderPreferences(url: readerStorage.preferencesURL, kinds: plugins.catalog)
         self.additionalFeatures = additionalFeatures
-        plugins = RelayPlugins.all(frameInstalled: frameInstalled)
-        framePlugin = RelayPlugins.frame(installed: frameInstalled)
+        mountedPlugins = plugins
         tunnelsPort = runtime.port(RelayServices.Tunnels.self)
         loginPort = runtime.port(RelayServices.Login.self)
         updatesPort = runtime.port(RelayServices.Updates.self)
-        windowPort = runtime.port(RelayServices.RemoteWindow.self)
         labelsPort = runtime.port(RelayServices.ServiceLabels.self)
-        hostPort = runtime.port(RelayServices.FrameHost.self)
-
+        hostPort = runtime.port(RelayServices.Broker.self)
         // Views observe this object; it republishes when a service appears, changes or disappears.
         tunnelsPort.$value.sink { [weak self] store in
             self?.storeObservation = store?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -256,61 +259,53 @@ final class RelayBarComposition: ObservableObject {
             self?.labelsObservation = board?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             self?.objectWillChange.send()
         }.store(in: &observations)
-        for change in [loginPort.objectWillChange, updatesPort.objectWillChange, windowPort.objectWillChange,
-                       hostPort.objectWillChange, preferences.objectWillChange] {
+        for change in [loginPort.objectWillChange, updatesPort.objectWillChange, hostPort.objectWillChange, preferences.objectWillChange] {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
-        runtime.$statuses.sink { [weak self] statuses in self?.statusesChanged(statuses) }.store(in: &observations)
-        // Paper Appearance is drawn by the shell, not run as a feature: the saved choice applies before the first
-        // window, and each later choice applies at once.
-        let saved = preferences.peek()?.plugins ?? preferences.value.plugins
-        HousePalette.apply(PaperAppearance.form(saved))
-        preferences.$value.dropFirst().map { PaperAppearance.form($0.plugins) }.removeDuplicates()
-            .sink { HousePalette.apply($0) }.store(in: &observations)
+        runtime.$statuses.sink { [weak self] _ in self?.updates.refresh() }.store(in: &observations)
+        readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
+        // Paper Appearance as the tree will place it applies before the first window, and again each time the tree is
+        // set: the palette follows what the tree declares, whatever phase the plugin's node is in.
+        PaperAppearance.prepare(tree(preferences.peek() ?? preferences.value).pluginPlacements)
     }
 
     /// The whole tree, decided in one place from what the user chose and what is open.
     @FeatureTreeBuilder
-    private func tree() -> [FeatureNode] {
-        let environment = environment, chosen = preferences.value, close: @MainActor () -> Void = { [weak self] in
-            self?.closeRemoteFiles()
-        }
-        let frame = chosen.plugins.isEnabled(framePlugin)
+    private func tree(_ document: RelayBarPreferences? = nil) -> [FeatureNode] {
+        let environment = environment, chosen = document ?? preferences.value
         FeatureNode("tunnels") { TunnelsFeature(environment: environment) }
         FeatureNode("tunnels.retry-limit") { RetryLimitSetting(limit: chosen.retryLimit) }
-        if chosen.plugins.isEnabled(RelayPlugins.recovery) {
-            FeatureNode("recovery") {
-                RecoveryFeature(debounce: environment.recoveryDebounce, events: environment.recoveryEvents)
-            }
-        }
-        if chosen.plugins.isEnabled(RelayPlugins.services) {
-            FeatureNode("services") { ServiceLabelsFeature(probe: environment.serviceProbe) }
-        }
+        mountedPlugins.place(.site(RelayBarSites.Root.self, environment), .site(PluginSites.AppRoot.self),
+                             enabled: chosen.plugins.isEnabled)
         FeatureNode("updates") { UpdatesFeature(environment: environment) }
         FeatureNode("updates.schedule") { AutomaticUpdateSetting(enabled: chosen.automaticallyChecksForUpdates) }
         FeatureNode("login") { LoginFeature(environment: environment) }
-        if startsBridge && frame { FeatureNode("frame.host") { FrameHostFeature(environment: environment) } }
-        if remoteFilesOpen {
-            FeatureNode("remote.files") { RemoteFilesWindowFeature(environment: environment, onClose: close) } children: {
-                for descriptor in RemotePreviewPlugins.descriptors where chosen.preview(descriptor.id).enabled {
-                    FeatureNode("preview.\(descriptor.id)") {
-                        RemotePreviewFormat(kind: descriptor.id, maximumBytes: chosen.preview(descriptor.id).maximumBytes,
-                                            extendedImages: descriptor.id != "image" || chosen.plugins.isEnabled(PreviewPlugins.moreImages))
-                    }
-                }
-                if frame { FeatureNode("open-in-frame") { OpenInFrameFeature() } }
+        if let reader {
+            let window = readerWindow, shows = environment.showsWindows && readerMountShowsWindow
+            FeatureNode(Self.readerID) {
+                ReaderWindowFeature(session: reader, window: window, showsWindow: shows)
+            } children: {
+                FeatureNode("host") { ReaderHostFeature(environment: environment) }
             }
         }
         additionalFeatures
     }
 
+    /// Sets the tree from the current state. The reader sets its own part through its mount.
     private func apply() async throws {
-        try runtime.set(tree())
+        let tree = tree()
+        PaperAppearance.prepare(tree.pluginPlacements)
+        try runtime.set(tree)
         await runtime.settled()
     }
 
     func start() async {
-        stopping = false; errorMessage = nil; reported = []
+        stopping = false; errorMessage = nil
+        // A feature that failed or is stuck is told to the user once, with its reason. The reader tells its own.
+        failureReports = runtime.reportFailures { [weak self] id, reason in
+            guard let self, !stopping, !id.hasPrefix(Self.readerID + "/") else { return }
+            errorMessage = "\(id): \(reason)"
+        }
         do {
             let defaults = environment.defaults
             try preferences.load(importing: { RelayBarPreferences.legacy(defaults) })
@@ -318,30 +313,17 @@ final class RelayBarComposition: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    /// Unloads every feature. Never waits past the deadline; whatever did not finish is reported.
+    /// Unloads every feature: the reader first, by its own shutdown, whether its window is open or closed, then
+    /// everything else, never waiting past the deadline. Whatever did not finish is reported.
     func stop() async {
         stopping = true
-        remoteFilesOpen = false
+        if let ending = endReader() { await ending.value }
         pluginsWindow?.close()
         pluginsWindow = nil
         settingsWindow?.close()
         settingsWindow = nil
-        let unfinished = await runtime.shutdown(deadline: .seconds(20))
+        let unfinished = await runtime.shutdown(deadline: environment.stopDeadline)
         for status in unfinished { NSLog("RelayBar: %@ did not finish unloading: %@", status.id, "\(status.phase)") }
-    }
-
-    private func statusesChanged(_ statuses: [FeatureStatus]) {
-        updates.refresh()
-        // A feature that failed or is stuck is told to the user once, with its reason.
-        for status in statuses {
-            let reason: String
-            switch status.phase {
-            case .failed(let message): reason = message
-            case .stuck(let message): reason = message
-            default: reported.remove(status.id); continue
-            }
-            if reported.insert(status.id).inserted, !stopping { errorMessage = "\(status.id): \(reason)" }
-        }
     }
 
     func prepareForUpdateTermination() -> Bool {
@@ -354,41 +336,168 @@ final class RelayBarComposition: ObservableObject {
         try await apply()
     }
 
-    func setRemoteFilesOpen(_ open: Bool) async throws {
-        guard !stopping else { throw CancellationError() }
-        remoteFilesOpen = open
-        try await apply()
-    }
+    /// The popover's Remote Files…: the reader on its start page. With the window open the folder on show closes; with
+    /// it closed the folder is kept behind the start page, first in its list, and comes back as it was left. While the
+    /// reader is busy with a file operation or a comment, its window only comes forward.
+    func remoteFiles() { showFileWindow(asked: .popover) }
 
-    func openRemoteFiles() {
+    private func showFileWindow(asked request: FileWindowRequest) {
         guard !stopping else { return }
-        if remoteFilesOpen, let windows, let model = windows.model { windows.show(model: model); return }
-        Task {
-            do { try await setRemoteFilesOpen(true) } catch { errorMessage = error.localizedDescription }
-        }
+        readerWindow.logShown(asked: request)
+        Task { await showStartPage() }
     }
 
-    func closeRemoteFiles() {
-        guard !stopping, remoteFilesOpen else { return }
-        Task {
-            do { try await setRemoteFilesOpen(false) } catch { errorMessage = error.localizedDescription }
-        }
+    func showStartPage() async {
+        if let readerEnding { await readerEnding.value }
+        let wasRunning = reader != nil, wasShown = readerWindowOpen
+        // The start page is put in place before the window comes back, so the folder never shows first.
+        if wasRunning, !wasShown { reader?.store.showStartPageKeepingLibrary() }
+        await openReaderNow()
+        // A reader that has just opened shows its start page already.
+        if wasRunning, wasShown, readerEnding == nil { reader?.store.showStartPage() }
     }
 
-    func revokeFrame() { runtime.service(RelayServices.FrameHost.self)?.revoke() }
+    // MARK: Reader
+
+    /// Opens the reader and returns once its window feature is mounted; the reader's own features follow as it starts.
+    /// A reader kept while its window was closed gets its window back as it was.
+    func openReaderNow() async {
+        if let readerEnding { await readerEnding.value }
+        guard !stopping else { return }
+        if let reader {
+            if !readerWindowOpen { windowOpened(reader) }
+            if environment.showsWindows { readerWindow.show(reader) }
+            return
+        }
+        guard let session = makeReader(showingWindow: true) else { return }
+        windowOpened(session)
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Plugins… shows the reader's features on its map, so a plugin of the reader can be selected there, whether or not
+    /// the file window has opened: a reader not yet running starts with its window closed, as it is kept after the
+    /// window closes (Task 109).
+    func startReaderClosed() async {
+        if let readerEnding { await readerEnding.value }
+        guard !stopping, reader == nil, let session = makeReader(showingWindow: false) else { return }
+        session.store.windowDidClose()
+        do { try await apply() } catch { errorMessage = error.localizedDescription }
+        // The window's view starts the reader when it shows; with no window the reader is started here, so its
+        // features mount. Starting again when the window opens does nothing.
+        await session.store.start(modelContext: session.container.mainContext)
+    }
+
+    /// Whether the reader's window feature shows the window when it mounts; fixed for each reader, so a later change
+    /// to the tree never mounts it again.
+    private var readerMountShowsWindow = true
+
+    private func makeReader(showingWindow: Bool) -> ReaderSession? {
+        let session: ReaderSession
+        do { session = try ReaderSession(runtime: runtime, at: Self.readerID, plugins: mountedPlugins, storage: environment.readerStorage,
+                                         preferences: readerPreferences,
+                                         pluginChoices: preferences.$value.map(\.plugins).eraseToAnyPublisher()) }
+        catch { errorMessage = error.localizedDescription; return nil }
+        readerMountShowsWindow = showingWindow
+        reader = session
+        // Open Quickly… chosen while another of RelayBar's windows is key brings the file window forward in an active app.
+        session.menus.broughtForward = { [weak self] in
+            self?.readerWindow.logShown(asked: .menu)
+            self?.environment.shell.comeForward()
+        }
+        return session
+    }
+
+    /// The window is open, or about to be: RelayBar is in the Dock with the reader's menus in its menu bar.
+    private func windowOpened(_ session: ReaderSession) {
+        readerWindowOpen = true
+        let menu = RelayBarMainMenu(reader: session.menus, about: {
+            ScreenEffects.showAboutPanel()
+        }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
+           quit: { [weak self] in self?.quitFromMenu() })
+        mainMenu = menu
+        environment.shell.setDockPresence(.regular)
+        environment.shell.installMenu(menu)
+        session.store.windowDidShow()
+    }
+
+    /// The window closed, by ⌘W, the red button or File ▸ Close: RelayBar leaves the Dock and its menu bar goes, and
+    /// the reader keeps running with everything it had until RelayBar quits. Video and sound pause.
+    func readerWindowClosed() {
+        guard readerWindowOpen else { return }
+        readerWindowOpen = false
+        mainMenu = nil
+        environment.shell.installMenu(nil)
+        environment.shell.setDockPresence(.accessory)
+        reader?.store.windowDidClose()
+    }
+
+    /// RelayBar is stopping: the window goes, then the reader shuts down by its own protocol, and its features are
+    /// unmounted after that. Returns the work to wait on, the same for every call until it has finished.
+    @discardableResult
+    func endReader() -> Task<Void, Never>? {
+        if let readerEnding { return readerEnding }
+        guard let session = reader else { return nil }
+        let task = Task { [weak self] in
+            await session.shutDown()
+            guard let self else { return }
+            reader = nil
+            do { try await apply() } catch { NSLog("RelayBar: could not unmount the reader: %@", error.localizedDescription) }
+            readerEnding = nil
+        }
+        readerEnding = task
+        readerWindow.close()
+        readerWindowClosed()
+        return task
+    }
+
+    /// The Dock icon was clicked. With the reader's window open it comes forward with its chooser, as it always has;
+    /// false when there is no open window to bring forward.
+    func reopenReader() -> Bool {
+        guard let reader, readerEnding == nil, readerWindowOpen else { return false }
+        readerWindow.logShown(asked: .reopen)
+        if environment.showsWindows { readerWindow.show(reader) }
+        reader.store.presentOpenChooser()
+        return true
+    }
+
+    /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. An open window comes forward with its
+    /// chooser; a closed one comes back on its start page, as Remote Files… brings it back.
+    func reopen() {
+        if !reopenReader() { showFileWindow(asked: .reopen) }
+    }
+
+    /// Quit RelayBar from the menu bar or Command-Q: while a tunnel runs, it asks once first. The popover's Quit does
+    /// not come here.
+    func quitFromMenu() {
+        if (store?.runningCount ?? 0) > 0, !environment.shell.confirmQuit() { return }
+        environment.shell.terminate()
+    }
 
     /// Shows the Plugins window, creating it the first time.
     func showPlugins() {
         guard !stopping, environment.showsWindows else { return }
-        if pluginsWindow == nil {
-            let composer = PluginComposer(runtime: runtime, plugins: plugins, isEnabled: { [weak self] plugin in
-                self?.isPluginEnabled(plugin) ?? false
-            }, setEnabled: { [weak self] plugin, enabled in
-                try await self?.setPlugin(plugin, enabled: enabled)
-            })
-            pluginsWindow = RelayPluginsWindowController(composer: composer)
-        }
+        if pluginsWindow == nil { pluginsWindow = RelayPluginsWindowController(composer: makePluginComposer(), makeWindow: environment.shell.makeWindow) }
         pluginsWindow?.show()
+        if reader == nil { Task { await startReaderClosed() } }
+    }
+
+    /// The Plugins window's state over the live feature graph. The plugins it shows are those the trees place: where
+    /// RelayBar's tree function and the reader's declare them, read without running either, so the reader's plugins are
+    /// listed before the reader runs, then any other the running tree places.
+    func makePluginComposer() -> PluginComposer {
+        PluginComposer(runtime: runtime, placements: listedPlacements(), isEnabled: { [weak self] plugin in
+            self?.isPluginEnabled(plugin) ?? false
+        }, setEnabled: { [weak self] plugin, enabled in
+            try await self?.setPlugin(plugin, enabled: enabled)
+        })
+    }
+
+    /// Every place RelayBar's tree and the reader's declare a plugin, read from the two tree functions without running
+    /// either: what the Plugins window lists, and so what can be switched, before the reader runs.
+    func listedPlacements() -> [PluginPlacement] {
+        let chosen = preferences.peek() ?? preferences.value
+        return tree(chosen).pluginPlacements
+            + ReaderComposition.declaredPlacements(chosen.plugins, plugins: mountedPlugins, at: Self.readerID)
     }
 
     /// Shows the Settings window, creating it the first time; a second request focuses it.
@@ -417,29 +526,12 @@ final class RelayBarComposition: ObservableObject {
         (preferences.peek() ?? preferences.value).plugins.isEnabled(plugin)
     }
 
-    /// Open in Frame's default can differ at the next launch, so its choice is pinned even when it matches today's.
+    /// Stored with RelayBar's preferences, then applied, for any plugin the Plugins window lists: a reader plugin applies now if the reader runs, its window open
+    /// or closed, otherwise when it first opens.
     func setPlugin(_ plugin: PluginDescriptor, enabled: Bool) async throws {
-        let pins = plugin.id == framePlugin.id
-        try await update { pins ? $0.plugins.pin(plugin, enabled: enabled) : $0.plugins.set(plugin, enabled: enabled) }
-    }
-
-    func previewEnabled(_ kind: String) -> Bool { preferences.value.preview(kind).enabled }
-    func previewLimit(_ kind: String) -> Int64 { preferences.value.preview(kind).maximumBytes }
-
-    func setPreviewEnabled(_ kind: String, _ enabled: Bool) async throws {
-        try await update { preferences in
-            var preview = preferences.preview(kind)
-            preview.enabled = enabled
-            preferences.previews[kind] = preview
-        }
-    }
-
-    func setPreviewLimit(_ kind: String, _ bytes: Int64) async throws {
-        _ = try RemotePreviewPlugins.descriptor(kind, maximumBytes: bytes)
-        try await update { preferences in
-            var preview = preferences.preview(kind)
-            preview.maximumBytes = bytes
-            preferences.previews[kind] = preview
-        }
+        // Any plugin the window lists: where either tree declares it, or the running tree places it.
+        guard (listedPlacements() + runtime.placements).contains(where: { $0.plugin.id == plugin.id })
+        else { throw CompositionError("Unknown plugin.") }
+        try await update { $0.plugins.set(plugin, enabled: enabled) }
     }
 }

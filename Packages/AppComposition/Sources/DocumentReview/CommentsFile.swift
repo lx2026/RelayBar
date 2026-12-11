@@ -22,14 +22,33 @@ public struct CommentLineRange: Equatable, Hashable, Sendable {
   public init(start: Int, end: Int) { self.start = start; self.end = max(start, end) }
 }
 
-/// A reply another program added. Frame shows replies and never writes them.
+/// Where a passage was in the page's text when it was chosen, in the view the comment records: UTF-16 offsets into
+/// the text as the reader reads it (each run of white space one space, a space between blocks), and, among the places
+/// with the same words and the same text around them, how many there were and which one it was, from 0.
+public struct CommentPosition: Equatable, Sendable {
+  public var start: Int
+  public var end: Int
+  public var matches: Int
+  public var match: Int
+  public init(start: Int, end: Int, matches: Int = 1, match: Int = 0) {
+    self.start = start; self.end = end; self.matches = matches; self.match = match
+  }
+  /// Nil unless the four numbers can describe a place.
+  public init?(_ values: [Int]) {
+    guard values.count == 4, values[0] >= 0, values[1] > values[0], values[2] >= 1, values[3] >= 0, values[3] < values[2] else { return nil }
+    self.init(start: values[0], end: values[1], matches: values[2], match: values[3])
+  }
+  public var values: [Int] { [start, end, matches, match] }
+}
+
+/// A reply another program added. The reader shows replies and never writes them.
 public struct CommentReply: Equatable, Sendable {
   public let author: String?
   public let created: Date?
   public let body: String
 }
 
-public struct FrameComment: Identifiable, Equatable, Sendable {
+public struct ReaderComment: Identifiable, Equatable, Sendable {
   public let id: String
   public var created: Date?
   public var edited: Date?
@@ -38,16 +57,18 @@ public struct FrameComment: Identifiable, Equatable, Sendable {
   public var quote: CommentQuote
   public var lines: CommentLineRange?
   public var view: CommentView
+  /// Where the passage was in `view` when it was chosen; nil in files written before positions were recorded.
+  public var position: CommentPosition?
   public var replies: [CommentReply]
   public init(id: String = UUID().uuidString, created: Date? = Date(), edited: Date? = nil, status: CommentStatus = .open,
               body: String, quote: CommentQuote, lines: CommentLineRange? = nil, view: CommentView = .rendered,
-              replies: [CommentReply] = []) {
+              position: CommentPosition? = nil, replies: [CommentReply] = []) {
     self.id = id; self.created = created; self.edited = edited; self.status = status; self.body = body
-    self.quote = quote; self.lines = lines; self.view = view; self.replies = replies
+    self.quote = quote; self.lines = lines; self.view = view; self.position = position; self.replies = replies
   }
 }
 
-/// What Frame records about the document a comments file belongs to.
+/// What the reader records about the document a comments file belongs to.
 public struct CommentDocumentFacts: Equatable, Sendable {
   public var name: String
   public var sha256: String?
@@ -59,14 +80,14 @@ public struct CommentDocumentFacts: Equatable, Sendable {
 
 /// One change the person made. Each write applies exactly one, by id, to the file as it is on disk then.
 public enum CommentChange: Equatable, Sendable {
-  case add(FrameComment)
+  case add(ReaderComment)
   case edit(id: String, body: String)
   case setStatus(id: String, CommentStatus)
   case delete(id: String)
 }
 
 public enum CommentsError: Error, Equatable, LocalizedError {
-  /// The file is not a version 1 comments file Frame can read. It is never overwritten.
+  /// The file is not a version 1 comments file the reader can read. It is never overwritten.
   case unreadable
   /// Another program removed the comment since it was shown.
   case missingComment
@@ -80,12 +101,15 @@ public enum CommentsError: Error, Equatable, LocalizedError {
   }
 }
 
-/// A version 1 comments file. Fields Frame does not know, at every level, are kept as they were read.
+/// A version 1 comments file. Fields the reader does not know, at every level, are kept as they were read.
 public struct CommentsFile: Equatable, Sendable {
-  public static let format = "frame-comments"
+  public static let format = "relaybar-comments"
+  /// The `format` an earlier build wrote. RelayBar 40 moved such files into the comments folder without rewriting
+  /// them, so they are still read; a save writes `format`.
+  public static let earlierFormat = "frame-comments"
   public static let version = 1
   public static let answerInstructions = "Set a comment’s status to `resolved` or append a reply with `author`, `created` and `body` to its `replies`, leaving every other field as it is."
-  public static let about = "Review comments made in Frame on the document below. Each comment quotes the passage it is attached to. Lines are 1-based lines of the document's source as it was when this file was last written. " + answerInstructions
+  public static let about = "Review comments made in RelayBar on the document below. Each comment quotes the passage it is attached to. Lines are 1-based lines of the document's source as it was when this file was last written. " + answerInstructions
   public static let unreadableMessage = "Comments file can't be read"
   public static let maximumBytes = 1 << 20
   public static let maximumComments = 500
@@ -93,16 +117,18 @@ public struct CommentsFile: Equatable, Sendable {
   public static let maximumQuote = 2_000
   public static let maximumContext = 64
   /// The reserved folder beside a document, and the folder inside it that holds comments.
-  public static let folder = ".frame"
+  public static let folder = ".relaybar"
   public static let subfolder = "comments"
 
   public private(set) var json: CommentsJSON
-  public private(set) var comments: [FrameComment]
+  public private(set) var comments: [ReaderComment]
 
-  /// Reads a file another program may have written. Anything that is not a version 1 comments file is refused.
+  /// Reads a file another program may have written. Anything that is not a version 1 comments file, in either `format`,
+  /// is refused.
   public init(data: Data) throws {
     guard data.count <= Self.maximumBytes, let json = try? CommentsJSON.parse(data) else { throw CommentsError.unreadable }
-    guard json.isObject, json["format"]?.string == Self.format, json["version"]?.integer == Self.version,
+    guard json.isObject, let format = json["format"]?.string, [Self.format, Self.earlierFormat].contains(format),
+          json["version"]?.integer == Self.version,
           json["document"].map(\.isObject) ?? true, json["about"].map({ $0.string != nil }) ?? true else { throw CommentsError.unreadable }
     let items = json["comments"].map { $0.array } ?? []
     guard let items, items.count <= Self.maximumComments else { throw CommentsError.unreadable }
@@ -131,9 +157,9 @@ public struct CommentsFile: Equatable, Sendable {
 
   /// Where the comments on `documentPath` (relative to the library, "/"-separated) are kept, relative to the library.
   public static func path(for documentPath: String) -> String {
-    let parts = documentPath.split(separator: "/", omittingEmptySubsequences: true)
-    let name = parts.last.map(String.init) ?? documentPath
-    return (parts.dropLast().map(String.init) + [folder, subfolder, name + ".json"]).joined(separator: "/")
+    let parts = documentPath.pathParts()
+    let name = parts.last ?? documentPath
+    return (parts.dropLast() + [folder, subfolder, name + ".json"]).joined(separator: "/")
   }
 
   /// Applies one change to the comments as they are now.
@@ -171,8 +197,10 @@ public struct CommentsFile: Equatable, Sendable {
     json.set("comments", .array(items))
   }
 
-  /// Records the document's name, hash and modified time and the lines where each comment was found.
+  /// Records the document's name, hash and modified time and the lines where each comment was found. Every save goes
+  /// through here, so it also writes the current `format`.
   public mutating func update(document: CommentDocumentFacts, lines: [String: CommentLineRange]) {
+    json.set("format", .string(Self.format))
     var record = json["document"] ?? .object([])
     record.set("name", .string(document.name))
     record.set("path", .string("../../" + document.name))
@@ -198,7 +226,7 @@ public struct CommentsFile: Equatable, Sendable {
     return (try? Date.ISO8601FormatStyle().parse(text)) ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
   }
 
-  private static func check(_ comment: FrameComment) throws {
+  private static func check(_ comment: ReaderComment) throws {
     guard !comment.quote.exact.isEmpty, comment.quote.exact.count <= maximumQuote else {
       throw CommentsError.limit("A passage can be at most 2,000 characters.")
     }
@@ -216,7 +244,7 @@ public struct CommentsFile: Equatable, Sendable {
     object = .object(pairs)
   }
 
-  private static func json(for comment: FrameComment) -> CommentsJSON {
+  private static func json(for comment: ReaderComment) -> CommentsJSON {
     var pairs: [(key: String, value: CommentsJSON)] = [("id", .string(comment.id))]
     if let created = comment.created { pairs.append(("created", .string(timestamp(created)))) }
     if let edited = comment.edited { pairs.append(("edited", .string(timestamp(edited)))) }
@@ -227,10 +255,15 @@ public struct CommentsFile: Equatable, Sendable {
       pairs.append(("lines", .object([("start", .number(String(lines.start))), ("end", .number(String(lines.end)))])))
     }
     pairs.append(("view", .string(comment.view.rawValue)))
+    // A field earlier builds do not know: they read the comment without it and keep it when they write the file.
+    if let position = comment.position {
+      pairs.append(("position", .object([("start", .number(String(position.start))), ("end", .number(String(position.end))),
+                                        ("matches", .number(String(position.matches))), ("match", .number(String(position.match)))])))
+    }
     return .object(pairs)
   }
 
-  private static func comment(_ item: CommentsJSON) throws -> FrameComment {
+  private static func comment(_ item: CommentsJSON) throws -> ReaderComment {
     guard item.isObject, let id = item["id"]?.string, !id.isEmpty, id.count <= 200,
           let body = item["body"]?.string, body.count <= maximumBody,
           let status = item["status"]?.string.flatMap(CommentStatus.init(rawValue:)),
@@ -263,7 +296,13 @@ public struct CommentsFile: Equatable, Sendable {
                             body: body)
       }
     }
-    return FrameComment(id: id, created: date(created), edited: date(edited), status: status, body: body,
-                        quote: CommentQuote(exact: exact, prefix: prefix, suffix: suffix), lines: lines, view: view, replies: replies)
+    // Only a help in finding the passage: a position another program spoiled is left out, not refused.
+    let position = item["position"].flatMap { value -> CommentPosition? in
+      let numbers = ["start", "end", "matches", "match"].compactMap { value[$0]?.integer }
+      return numbers.count == 4 ? CommentPosition(numbers) : nil
+    }
+    return ReaderComment(id: id, created: date(created), edited: date(edited), status: status, body: body,
+                        quote: CommentQuote(exact: exact, prefix: prefix, suffix: suffix), lines: lines, view: view,
+                        position: position, replies: replies)
   }
 }

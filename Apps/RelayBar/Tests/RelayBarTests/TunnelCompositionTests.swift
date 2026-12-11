@@ -1,4 +1,3 @@
-import Composition
 import Foundation
 import XCTest
 @testable import RelayBar
@@ -15,7 +14,7 @@ final class TunnelCompositionTests: XCTestCase {
         let store = try XCTUnwrap(fixture.app.store)
         XCTAssertEqual(store.maxRetryAttempts, 2, "The imported preference is applied when the store loads")
         store.start(a)
-        let running = await waitUntil { store.phase(for: a) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running }
         XCTAssertTrue(running)
         let generation = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
         try await fixture.app.setRetryLimit(0)
@@ -34,7 +33,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a)
-        let retrying = await waitUntil {
+        let retrying = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 1 }
             return false
         }
@@ -47,7 +46,7 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertEqual(store.maxRetryAttempts, 2)
         try FileManager.default.removeItem(at: backup)
         try await fixture.app.setRetryLimit(5)
-        let next = await waitUntil {
+        let next = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, let limit, _, _) = store.phase(for: a) { return attempt == 2 && limit == 5 }
             return false
         }
@@ -70,20 +69,20 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a); store.start(outside)
-        let initiallyRunning = await waitUntil { store.phase(for: a) == .running && store.phase(for: outside) == .running }
+        let initiallyRunning = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: outside) == .running }
         XCTAssertTrue(initiallyRunning)
 
         store.startGroup("Work")
         store.move(b, toGroup: "Personal")
         store.renameGroup("Work", to: "Client")
-        let startedFromSnapshot = await waitUntil { store.phase(for: b) == .running }
+        let startedFromSnapshot = await waitUntil(seconds: 5) { store.phase(for: b) == .running }
         XCTAssertTrue(startedFromSnapshot)
         XCTAssertEqual(try fixture.masterCount(), 3, "The already running member is not relaunched")
         let failure = store.phase(for: unsafe)
         guard case .failed = failure else { return XCTFail("Unsafe member did not fail independently") }
 
         store.restartGroup("Client")
-        let restarted = await waitUntil { store.phase(for: a) == .running && (try? fixture.masterCount()) == 4 }
+        let restarted = await waitUntil(seconds: 5) { store.phase(for: a) == .running && (try? fixture.masterCount()) == 4 }
         XCTAssertTrue(restarted)
         XCTAssertEqual(store.phase(for: unsafe), failure)
         store.stopGroup("Client")
@@ -103,12 +102,12 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertNil(fixture.app.errorMessage)
         let store = try XCTUnwrap(fixture.app.store)
         XCTAssertEqual(fixture.app.runtime.statuses.map(\.id),
-                       ["tunnels", "tunnels.retry-limit", "recovery", "updates", "updates.schedule", "login"],
+                       ["tunnels", "tunnels.retry-limit", "recovery", "paper-appearance", "updates", "updates.schedule", "login"],
                        "Profiles and groups are data in the store, not features")
         let parent = try XCTUnwrap(fixture.app.runtime.status("tunnels")?.generation)
         let savedPreferences = try Data(contentsOf: fixture.preferencesURL)
         store.startGroup("Work")
-        let running = await waitUntil { store.phase(for: a) == .running && store.phase(for: b) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: b) == .running }
         XCTAssertTrue(running)
 
         store.move(a, toGroup: "Personal")
@@ -124,7 +123,7 @@ final class TunnelCompositionTests: XCTestCase {
         XCTAssertEqual(store.phase(for: a), .stopped)
         XCTAssertEqual(store.phase(for: b), .running)
         store.start(a)
-        let resumed = await waitUntil { store.phase(for: a) == .running }
+        let resumed = await waitUntil(seconds: 5) { store.phase(for: a) == .running }
         XCTAssertTrue(resumed)
         XCTAssertEqual(store.phase(for: b), .running)
         XCTAssertEqual(try fixture.masterCount(), 3)
@@ -140,16 +139,16 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.startGroup("Work")
-        let running = await waitUntil { store.phase(for: a) == .running && store.phase(for: b) == .running }
+        let running = await waitUntil(seconds: 5) { store.phase(for: a) == .running && store.phase(for: b) == .running }
         XCTAssertTrue(running)
         var edited = a
         edited.sshHost = "replacement.invalid"
         store.update(edited)
         store.start(edited)
-        let editedRunning = await waitUntil { store.phase(for: edited) == .running }
+        let editedRunning = await waitUntil(seconds: 5) { store.phase(for: edited) == .running }
         XCTAssertTrue(editedRunning)
         store.delete(edited); store.add(edited); store.start(edited)
-        let replacedRunning = await waitUntil { store.phase(for: edited) == .running && store.terminatingSSHProcessCount == 0 }
+        let replacedRunning = await waitUntil(seconds: 5) { store.phase(for: edited) == .running && store.terminatingSSHProcessCount == 0 }
         XCTAssertTrue(replacedRunning)
         XCTAssertEqual(store.phase(for: b), .running)
         XCTAssertEqual(try fixture.masterCount(), 4)
@@ -163,7 +162,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.start(a)
-        let retrying = await waitUntil {
+        let retrying = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 1 }
             return false
         }
@@ -172,7 +171,7 @@ final class TunnelCompositionTests: XCTestCase {
         store.renameGroup("Work", to: "Client")
         store.move(a, toGroup: "Operations")
         XCTAssertEqual(store.phase(for: a), first)
-        let next = await waitUntil {
+        let next = await waitUntil(seconds: 5) {
             if case .retrying(let attempt, _, _, _) = store.phase(for: a) { return attempt == 2 }
             return false
         }
@@ -188,7 +187,7 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
         store.openInBrowser(a)
-        let opened = await waitUntil { fixture.opened.urls.count == 1 }
+        let opened = await waitUntil(seconds: 5) { fixture.opened.urls.count == 1 }
         XCTAssertTrue(opened)
         XCTAssertEqual(store.phase(for: a), .running)
         XCTAssertEqual(try fixture.masterCount(), 1)
@@ -205,42 +204,9 @@ final class TunnelCompositionTests: XCTestCase {
         await fixture.close()
     }
 
-    func testStartingATunnelDoesNotWaitForAClosingWindow() async throws {
-        let a = profile("Independent", port: 43_292)
-        let files = SlowShutdownFileService()
-        let fixture = try Fixture(profiles: [a], fileService: files)
-        addTeardownBlock { files.release(); await fixture.close() }
-        await fixture.app.start()
-        let store = try XCTUnwrap(fixture.app.store)
-        try await fixture.app.setRemoteFilesOpen(true)
-        XCTAssertNotNil(fixture.app.windows)
-
-        // The window's SSH session is slow to go away, as when the network has hung.
-        fixture.app.closeRemoteFiles()
-        let closing = await waitUntil { fixture.app.runtime.status("remote.files")?.phase == .unloading }
-        XCTAssertTrue(closing)
-        store.start(a)
-        let running = await waitUntil { store.phase(for: a) == .running }
-        XCTAssertTrue(running)
-        XCTAssertEqual(fixture.app.runtime.status("remote.files")?.phase, .unloading,
-                       "The tunnel started while the window was still unloading")
-        files.release()
-        await fixture.app.runtime.settled()
-        XCTAssertNil(fixture.app.runtime.status("remote.files"))
-        await fixture.close()
-    }
-
     private func profile(_ name: String, port: Int) -> Tunnel {
         Tunnel(name: name, localPort: port, destinationHost: "127.0.0.1", destinationPort: 80,
             sshHost: "fixture.invalid", groupTag: "Work")
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }
 
@@ -254,7 +220,7 @@ private final class Fixture {
     let suite: String
     let opened = OpenedURLs()
 
-    init(profiles: [Tunnel], overrides: [String: String] = [:], fileService: (any RemoteFileServing)? = nil) throws {
+    init(profiles: [Tunnel], overrides: [String: String] = [:]) throws {
         let suite = "TunnelComposition.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         self.suite = suite; self.defaults = defaults
@@ -273,12 +239,11 @@ private final class Fixture {
             .appendingPathComponent("Fixtures/fake-ssh.sh")
         let opened = self.opened
         app = RelayBarComposition(defaults: defaults, preferencesURL: preferencesURL,
-            startsBridge: false, showsWindows: false,
+            showsWindows: false,
             makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
             makeTunnels: { TunnelStore(defaults: defaults, sshExecutableURL: executable, maxRetryAttempts: 2,
                 retryDelayProvider: { _ in 1 }, browserOpener: { opened.urls.append($0) }, processEnvironment: environment,
                 processTerminationGracePeriod: 0.1, persistsRetryLimit: false) },
-            makeFileService: { fileService ?? SFTPRemoteFileService() },
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: TunnelLoginService())
     }
 
@@ -302,26 +267,4 @@ private struct TunnelLoginService: LoginItemServicing {
     func register() throws {}
     func unregister() throws {}
     func openLoginItemsSettings() {}
-}
-
-/// A file service whose teardown stays open until released, standing in for a hung SSH session.
-private final class SlowShutdownFileService: RemoteFileServing, @unchecked Sendable {
-    private let lock = NSLock()
-    private var released = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL { throw CancellationError() }
-    func shutdownAndWait() async {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if released { lock.unlock(); continuation.resume() } else { waiters.append(continuation); lock.unlock() }
-        }
-    }
-    func release() {
-        lock.lock(); released = true
-        let pending = waiters; waiters = []
-        lock.unlock()
-        for waiter in pending { waiter.resume() }
-    }
 }

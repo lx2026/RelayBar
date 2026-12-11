@@ -1,4 +1,5 @@
 import Foundation
+import OpenSSHTestServer
 import Testing
 import WebKit
 
@@ -84,7 +85,7 @@ import WebKit
 }
 
 #if os(macOS)
-  @Test @MainActor func exactPageGrantLifetime() async throws {
+  @Test(.timeLimit(.minutes(1))) @MainActor func exactPageGrantLifetime() async throws {
     QuietWindow.prepareTestProcess()
     let profile = Profile(host: "studio", account: "reader")
     let pool = WebRoutePool()
@@ -117,7 +118,7 @@ import WebKit
       #expect(clean)
       #expect(pool.registry.servedPorts(for: profile.id).isEmpty)
     }
-    try await removeTestStore(profile.id)
+    try await removeTestStore(profile.id, attempts: nil)
   }
 #endif
 
@@ -125,15 +126,15 @@ import WebKit
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: root, cache: root.appending(path: "cache")) {
+  let core = try MobileComposition(directory: root, cache: root.appending(path: "cache"), plugins: MobileComposition.plugins) {
     _, _, _ in demo
   }
   let host = try await demo.install(in: core)
-  core.runtime.service(Demand.self)?.show(host.id, in: UUID())
+  core.demand.show(host.id, in: UUID())
   await core.runtime.settled()
   do {
-    let prefs = try #require(core.runtime.service(Profiles.self))
-    let registry = try #require(core.runtime.service(Locations.self, realm: host.realm))
+    let prefs = core.profiles
+    let registry = core.runtime.contributions(Locations.self, realm: host.realm)
     func resolve(_ text: String) -> [Location] {
       LocationResolver.candidates(text, resolvers: registry.entries, hosts: prefs.value.hosts)
     }
@@ -144,7 +145,7 @@ import WebKit
     #expect(resolve("poster-studio") == [.profile(host)])
     #expect(resolve("poster-studio:6006") == [.service(.init(port: 6006))])
     #expect(resolve("http://poster-studio:6006/a") == [.service(.init(port: 6006, path: "/a"))])
-    let routes = try #require(core.runtime.service(WebRoutes.self, realm: host.realm))
+    let routes = core.runtime.contributions(WebRoutes.self, realm: host.realm)
     #expect(Set(routes.entries) == [.direct, .privateName, .localhost])
     try prefs.update {
       $0.set(localhostPlugin, for: host.id, enabled: false)
@@ -154,7 +155,7 @@ import WebKit
     await core.runtime.settled()
     #expect(Set(routes.entries) == [.direct, .privateName])
     #expect(!registry.entries.contains { $0.id == "pinned" })
-    #expect(core.runtime.service(ServiceLabellers.self, realm: host.realm)?.entries.count == 1)
+    #expect(core.runtime.contributions(ServiceLabellers.self, realm: host.realm).entries.count == 1)
   } catch {
     await core.runtime.shutdown()
     throw error
@@ -166,17 +167,17 @@ import WebKit
   import CompositionFixtures
   @testable import MobileUI
 
-  @Test @MainActor func leavingServiceAndBackgroundingReleaseTheGrant() async throws {
+  @Test(.timeLimit(.minutes(1))) @MainActor func leavingServiceAndBackgroundingReleaseTheGrant() async throws {
     QuietWindow.prepareTestProcess()
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let port = try loopbackPort()
     let demo = try DemoHost(notebookPort: port)
-    let core = try MobileComposition(directory: root, cache: root.appending(path: "cache")) {
+    let core = try MobileComposition(directory: root, cache: root.appending(path: "cache"), plugins: MobileComposition.plugins) {
       _, _, _ in demo
     }
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     await core.runtime.settled()
     let pages = ServicePages()
     do {
@@ -190,7 +191,7 @@ import WebKit
         let web = try #require(page.web)
         let present = web.customUserAgent?.contains("RelayBar/") == true
         #expect(present)
-        let prefs = try #require(core.runtime.service(Profiles.self))
+        let prefs = core.profiles
         try prefs.update { $0.open(address, host: profile.id) }
         let persisted = try Data(contentsOf: root.appending(path: "preferences.json"))
         let token = web.customUserAgent?.components(separatedBy: "RelayBar/").last ?? ""
@@ -211,30 +212,32 @@ import WebKit
       throw error
     }
     await core.runtime.shutdown()
-    try await removeTestStore(profile.id)
+    try await removeTestStore(profile.id, attempts: nil)
   }
 #endif
 
 #if os(macOS)
+  /// Waits on the page under a limit of time the Mac is awake, so neither a busy machine nor one that sleeps through
+  /// the wait ends it first.
   @Test @MainActor func externalRedirectNeedsANewApproval() async throws {
     QuietWindow.prepareTestProcess()
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let demo = try DemoHost()
     let core = try MobileComposition(
-      directory: root, cache: root.appending(path: "cache"), keys: DemoKeys()
+      directory: root, cache: root.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
     ) { _, _, _ in demo }
     let host = try await demo.install(in: core)
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     try prefs.update { $0.set(networkPlugin, for: host.id, enabled: true) }
-    core.runtime.service(Demand.self)?.show(host.id, in: UUID())
+    core.demand.show(host.id, in: UUID())
     await core.runtime.settled()
     let page = ServiceBrowser()
+    let deadline = SuspendingClock.now + .seconds(60)
     func wait(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(6)
       while !condition() {
-        guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-        try await Task.sleep(for: .milliseconds(25))
+        guard SuspendingClock.now < deadline else { throw URLError(.timedOut) }
+        try await Task.sleep(for: .milliseconds(25), clock: .suspending)
       }
     }
     func load(_ address: ServiceAddress) async {

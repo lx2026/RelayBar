@@ -138,19 +138,21 @@ import WebKit
     self.address = address
     pictureCache = core.cache
     pictureKey = core.websiteKey(address, host: profile)
-    self.labeller = core.runtime.service(ServiceLabellers.self, realm: profile.realm)?.entries.first
+    self.labeller = core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.first
     self.saveTitle = saveTitle
     reason = ""
     do {
-      guard let prefs = core.runtime.service(Profiles.self) else { throw CancellationError() }
+      let prefs = core.profiles
       if let name = address.destination {
         guard let network = core.runtime.service(NetworkAccess.self, realm: profile.realm) else {
-          throw CompositionError("Turn on " + networkPlugin.title)
+          // The plugin placed for the host that opens websites on other machines, on or still loading.
+          let plugin = core.declarations(for: profile).declaring(MobileDeclarations.ReachesOtherMachines.self, true)
+          throw CompositionError(plugin.map { "Turn on " + $0.title } ?? "This website is on another machine.")
         }
         let endpoint = Destination(name: name, port: address.port)
         let (id, view) = try await network.open(address) { [weak self] _ in
           guard let self else { return .refuse }
-          return await self.approve(endpoint, profile: profile, prefs: prefs, revision: current)
+          return await self.approve(endpoint, network: network, profile: profile, prefs: prefs, revision: current)
         }
         guard revision == current, !Task.isCancelled else {
           await network.close(id)
@@ -198,19 +200,16 @@ import WebKit
     }
   }
   private func approve(
-    _ endpoint: Destination, profile: Profile, prefs: PreferenceStore<Preferences>, revision: UUID
+    _ endpoint: Destination, network: HostNetwork, profile: Profile, prefs: PreferenceStore<Preferences>,
+    revision: UUID
   ) async -> ProxyApproval {
-    guard !Task.isCancelled, self.revision == revision,
-      prefs.value.enabled(networkPlugin, host: profile.id)
-    else { return .refuse }
+    guard !Task.isCancelled, self.revision == revision, network.active else { return .refuse }
     if allowedOnce == endpoint { return .allowOnce }
     if prefs.value.destinations?[profile.id]?.contains(endpoint) == true {
       return .allowAndRemember
     }
     let decision = await review.ask(.destination(endpoint))
-    guard !Task.isCancelled, self.revision == revision,
-      prefs.value.enabled(networkPlugin, host: profile.id)
-    else { return .refuse }
+    guard !Task.isCancelled, self.revision == revision, network.active else { return .refuse }
     switch decision {
     case .always:
       do {
@@ -497,7 +496,7 @@ struct ServicePage: View {
         browser.hide()
         return
       }
-      browser.redirect = prefs.value.enabled(networkPlugin, host: profile.id) ? redirect : nil
+      browser.redirect = core.runtime.service(NetworkAccess.self, realm: profile.realm) != nil ? redirect : nil
       await browser.start(
         core: core, profile: profile, address: address, generation: upstream.generation,
         routes: routes, requested: request,
@@ -505,8 +504,7 @@ struct ServicePage: View {
       ) { text in
         // Titles are keyed by the host's port, so another machine's page must not label it.
         guard address.destination == nil,
-          core.runtime.service(ServiceLabellers.self, realm: profile.realm)?.entries.isEmpty
-            == false
+          !core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.isEmpty
         else { return }
         do {
           try prefs.update { value in

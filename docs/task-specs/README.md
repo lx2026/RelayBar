@@ -31,6 +31,40 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
+
+- [Task 107 — The installed app checks its own interface](107-the-app-checks-its-own-interface.md) — proposed; menu shortcuts do not arrive in the file window of RelayBar 2.0.0 (41); a check run from the bundle drives the real interface and proves each row, and the shortcuts are fixed
+
+- [Task 108 — Nothing the separate reader did is lost](108-nothing-the-separate-reader-did-is-lost.md) — proposed; a list of everything the separate reader app did at its last build, each row proven in the installed app, and a fix for every row that differs
+
+- [Task 109 — The file window does what the Remote Files window did](109-the-file-window-does-what-the-remote-files-window-did.md) — proposed; the comparison for Task 108 found nine things the earlier Remote Files window did that the file window does not, and more that lost a step; the owner's choices of 2026-12-08 are in it.
+
+- [Task 110 — Closing the file window keeps the reader](110-closing-the-file-window-keeps-the-reader.md) — proposed; chosen by the owner on 2026-12-08: closing hides the window and the reader keeps its folder, view choices, undo history and running work until RelayBar quits.
+
+- [Task 111 — The start page leads with the field](111-the-start-page-leads-with-the-field.md) — proposed; the layout the owner saw as a mock on 2026-12-08: the field first, Recent Files as its own section, where a folder lives beside its name, a bar at the bottom that stays put.
+
+- [Task 112 — A comment marks the words selected](112-a-comment-marks-the-words-selected.md) — proposed; the owner reported marks on the wrong text; measure first, record a passage by where it was as well as by its words, and keep the button and the editor off the text.
+
+- [Task 113 — One Mac package, and the confirmed defects](113-one-mac-package-and-the-confirmed-defects.md) — proposed; first of four reorganisation tasks the owner asked for on 2026-12-08: the reader's targets inside the RelayBar package, AppComposition at macOS 14, and the audit's defects that a second reading confirmed. Built after Tasks 107 and 109 to 112.
+
+- [Task 114 — The Plugins screens tell the truth and share their parts](114-the-plugins-screens-tell-the-truth-and-share-their-parts.md) — implemented and installed as build 44, what it cut is now built by Task 120, installed-app acceptance open; second reorganisation task: the plan's kernel additions did not hold up when read against the code, so this fixes the five things the Plugins screens show wrongly and shares their map, inspector and legend.
+
+- [Task 115 — The reader and the broker agree by type, not by wording](115-the-reader-and-the-broker-agree-by-type-not-by-wording.md) — implemented and installed as build 44, what it cut is now built by Task 120, installed-app acceptance open; third reorganisation task: most of the plan's seam rewrite did not hold up when read against the code, so this replaces five message compares with typed reasons, lets a ninth host open when idle, and shares the SSH master's options.
+
+- [Task 116 — One viewer choice per file, and notebooks and tables on the Mac](116-one-viewer-choice-and-notebooks-and-tables-on-the-mac.md) — implemented and installed as build 44, what it cut is now built by Task 120, installed-app acceptance open; fourth reorganisation task: one place per app decides which viewer shows a file, RelayBar renders notebooks and tables as the mobile app does, and the find bar drives any viewer.
+
+- [Task 118 — A PDF opens in the reader](118-a-pdf-opens-in-the-reader.md) — implemented and installed as build 44, what it left out is now built by Task 120, installed-app and device acceptance open; asked for by the owner on 2026-12-08: a PDF shows in RelayBar and on iPhone and iPad with find and its outline. Built on Task 116.
+
+- [Task 119 — What loads or changes on screen moves smoothly](119-what-loads-or-changes-moves-smoothly.md) — proposed; asked for by the owner on 2026-12-08: one set of timings in RelayBar and the mobile app, a file replaces another by a cross-fade with no spinner on a quick load, and parts of the window slide or fade instead of cutting. Built after Task 113.
+
+- [Task 122 — Typing straight after Find keeps every letter](122-typing-straight-after-find-keeps-every-letter.md) — active; built and installed as build 49: ⌘F stays in the full-screen viewer and the interface check passes; the owner's own typing and the iPad result are open
+
+- [Task 120 — A new capability is a small plugin](120-a-new-capability-is-a-small-plugin.md) — active; the owner's goal of 2026-12-08: a plugin kernel both apps share, one Plugins screen, the reader's extension points, the seam and the store taken apart, and PDF rebuilt as a plugin as the proof.
+
+- [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
+
+- [Task 102 — JSON colour and saved-host removal on mobile](102-mobile-json-colour-and-host-removal.md) — implemented; device install open; the mobile JSON page and Remove Saved Host follow the reader's
+
 - [Task 096 — Large libraries](096-large-libraries.md) — active; Frame build 33 installed. Every automated line is met except the first text search on the large library, which completes in about 2.6 s against 2.5 s; the owner's checks remain open in the [verification record](../verification/096-large-libraries.md)
 
 - [Task 095 — Find, text search, Quick Open matching and comments on iPhone and iPad](095-mobile-find-search-comments.md) — proposed; brings Tasks 090 to 094 to the mobile app from one shared definition, with comments saved to the same files on the host
@@ -55,17 +89,28 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 052 — Frame remote assets](052-frame-remote-assets.md) — implemented and installed; remaining native acceptance overlaps Task 058; superseded permission/cache requirements are historical
 
-- [Task 050 — Frame viewer handoff](050-frame-viewer-handoff.md) — implemented; native handoff/focus/offline acceptance overlaps Task 058
-
 - [Task 032 — Release and Manual Acceptance](032-release-and-manual-acceptance.md)
-- [Task 037 — Implement Remote Files Workspace](037-implement-remote-files-workspace.md) —
-  in progress
 
 ## Backlog
 
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 103 — RelayBar's names on disk](archive/103-names-on-disk.md) — complete as built; installed as RelayBar 2.0.0 (40) on 2026-12-06; RelayBar's own names on disk stay, and [Task 106](archive/106-remove-migration.md) removed its renaming of earlier names; see the [verification record](../verification/103-names-on-disk.md)
+
+- [Task 104 — Testing the installed app without a click](archive/104-installed-check-without-clicks.md) — complete; installed as RelayBar 2.0.0 (40) on 2026-12-06; `RelayBar --check-remote-files <host> <folder>` tests the installed app's remote files against a host with no window, and the log says when the file window is shown; see the [verification record](../verification/104-installed-check-without-clicks.md)
+
+- [Task 106 — Removing the migration from the earlier beta](archive/106-remove-migration.md) — complete; installed as RelayBar 2.0.0 (41) on 2026-12-07; RelayBar renames nothing an earlier build wrote and carries nothing over from the separate reader app; what RelayBar 40 wrote keeps opening; see the [verification record](../verification/106-remove-migration.md)
+
+- [Task 099 — The reader inside RelayBar](archive/099-reader-inside-relaybar.md) — complete; installed as RelayBar 2.0.0 (39) on 2026-12-06; the reader runs inside RelayBar in one process under one plugin kernel, what a person had was carried over, and no second app is built or installed; see the [verification record](../verification/099-reader-inside-relaybar.md)
+
+- [Task 101 — After the merge](archive/101-merge-cleanup.md) — complete; installed as RelayBar 2.0.0 (39) on 2026-12-06; one Settings page, a typed in-process interface in place of the bridge, and names and records that describe one app; see the [verification record](../verification/101-merge-cleanup.md)
+
+- [Task 098 — A start page behind Remote Files…](archive/098-start-page.md) — complete as built; its start page stays, and Task 099 replaced its request between two apps
+
+- [Task 050 — Frame viewer handoff](archive/050-frame-viewer-handoff.md) — superseded by Task 099; the handoff between two apps no longer exists
+- [Task 037 — Implement Remote Files Workspace](archive/037-implement-remote-files-workspace.md) — superseded by Task 100; the Remote Files window no longer exists
 
 - [Task 097 — Paired macOS Beta 6](archive/097-paired-macos-beta-6.md)
 

@@ -174,10 +174,11 @@ struct FileLine: View {
         HStack(spacing: 12) {
           ZStack {
             HouseColor.fill
+            // A thumbnail fades in as it arrives (Task 119).
             if let image {
-              Image(decorative: image, scale: 1).resizable().scaledToFill()
+              Image(decorative: image, scale: 1).resizable().scaledToFill().transition(Motion.appearing)
             } else {
-              Glyph(icon).foregroundStyle(HouseColor.muted)
+              Glyph(icon).foregroundStyle(HouseColor.muted).transition(Motion.appearing)
             }
           }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading, spacing: 1) {

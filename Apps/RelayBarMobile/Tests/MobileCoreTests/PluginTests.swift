@@ -1,3 +1,5 @@
+import ReaderCore
+import PreviewSupport
 import Composition
 import Foundation
 import Testing
@@ -7,25 +9,52 @@ import Testing
 @Test func choicesPersistOnlyCatalogKeysAndPreserveOtherOverrides() throws {
   var prefs = Preferences()
   let host = UUID()
-  let ids = Set(MobileComposition.plugins.map(\.id))
-  #expect(ids.count == 15)
+  let ids = Set(MobileComposition.plugins.descriptors.map(\.id))
+  #expect(ids.count == MobileComposition.plugins.descriptors.count, "one choice each")
+  // The fifteen switchable plugins shipped this round keep their ids and defaults; a plugin added later leaves this.
+  let shipped: Set<String> = [
+    "paper", "notebook-preview", "table-preview", "more-images", "html-scripts", "delete-undo", "log-follow",
+    "host-network", "localhost", "pinned-services", "service-labels", "favorites", "prompt-search", "data-saver",
+    "file-search",
+  ]
+  #expect(ids.isSuperset(of: shipped))
   #expect(
-    MobileComposition.plugins.filter { !$0.isOnByDefault }.map(\.id).sorted()
+    MobileComposition.plugins.descriptors.filter { shipped.contains($0.id) && !$0.isOnByDefault }.map(\.id).sorted()
       == [deletePlugin.id, networkPlugin.id, logPlugin.id, labelsPlugin.id].sorted())
-  for plugin in MobileComposition.plugins {
+  for plugin in MobileComposition.plugins.descriptors {
     prefs.plugins.set(plugin, enabled: !plugin.isOnByDefault)
     prefs.set(plugin, for: host, enabled: plugin.isOnByDefault)
   }
   let copy = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
-  let features = Set(MobileComposition.plugins.flatMap { $0.features + $0.realmRelativeFeatures })
   #expect(Set(copy.plugins.overrides.keys) == ids)
   #expect(Set(copy.hostPlugins![host]!.overrides.keys) == ids)
-  #expect(ids.isDisjoint(with: features))
-  for plugin in MobileComposition.plugins {
+  for plugin in MobileComposition.plugins.descriptors {
     #expect(copy.enabled(plugin, host: host) == plugin.isOnByDefault)
     prefs.set(plugin, for: host, enabled: nil)
     #expect(prefs.enabled(plugin, host: host) != plugin.isOnByDefault)
   }
+}
+
+@Test func aHostKeepsTheChoiceOfAnyListedPluginAndDropsUnknownOnes() throws {
+  var prefs = Preferences()
+  let host = UUID()
+  let added = PluginDescriptor(
+    id: "added-only-through-input", title: "Added", summary: "", symbol: "testtube.2", isOnByDefault: false,
+    group: PluginHeading(title: "Tests", position: 100), position: 10)
+  let stale = PluginDescriptor(
+    id: "no-longer-exists", title: "Gone", summary: "", symbol: "testtube.2", isOnByDefault: true,
+    group: PluginHeading(title: "Tests", position: 100), position: 20)
+  // A choice saved under an id nothing lists any longer, as a file from an older build would hold.
+  prefs.set(stale, for: host, enabled: false, listed: [stale])
+  #expect(prefs.hostPlugins?[host]?.overrides == [stale.id: false])
+  // The screen lists a plugin added through the reader plugins input: its choice is kept, the stale one dropped.
+  prefs.set(added, for: host, enabled: true, listed: MobileComposition.plugins.descriptors + [added])
+  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true])
+  prefs.set(PreviewPlugins.notebook, for: host, enabled: false, listed: MobileComposition.plugins.descriptors + [added])
+  #expect(prefs.hostPlugins?[host]?.overrides == [added.id: true, PreviewPlugins.notebook.id: false])
+  prefs.set(added, for: host, enabled: nil, listed: MobileComposition.plugins.descriptors + [added])
+  prefs.set(PreviewPlugins.notebook, for: host, enabled: nil)
+  #expect(prefs.hostPlugins?[host] == nil)
 }
 
 @Test func savedPagesAndApprovalsSurviveRestart() throws {
@@ -39,17 +68,14 @@ import Testing
   prefs.remember(endpoint, host: host.id)
   let leaf = CertificateInfo(subject: "Dashboard", fingerprint: "01")
   prefs.pin(leaf, host: host.id, endpoint: endpoint)
-  prefs.set(notebookPlugin, for: host.id, enabled: false)
+  prefs.set(PreviewPlugins.notebook, for: host.id, enabled: false)
   let copy = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
   #expect(copy.destinations?[host.id] == [endpoint])
   #expect(copy.destinations?[other] == nil)
   #expect(copy.serviceTabs?[host.id]?.first?.destination == endpoint.name)
   #expect(copy.serviceTabs?[host.id]?.first?.path == "/log")
-  #expect(copy.missingPlugin(for: address, host: host.id) == networkPlugin)
-  #expect(copy.missingPlugin(for: .init(port: 8080), host: host.id) == nil)
-  #expect(
-    copy.missingPlugin(kind: "document", path: "/saved.ipynb", host: host.id) == notebookPlugin)
-  #expect(copy.missingPlugin(kind: "log", path: "/saved.log", host: host.id) == logPlugin)
+  #expect(!copy.enabled(PreviewPlugins.notebook, host: host.id))
+  #expect(copy.enabled(PreviewPlugins.notebook, host: other))
   #expect(copy.certificateDecision(leaf, host: host.id, endpoint: endpoint) == .accept)
   #expect(
     copy.certificateDecision(

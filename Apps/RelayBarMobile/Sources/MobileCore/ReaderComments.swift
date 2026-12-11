@@ -1,6 +1,7 @@
+import PreviewSupport
 import Combine
-import CryptoKit
 import DocumentReview
+import ReaderCore
 import WebKit
 
 package protocol ReviewFiles: Sendable {
@@ -9,8 +10,25 @@ package protocol ReviewFiles: Sendable {
              lines: [String: CommentLineRange]) async throws -> CommentsFile
 }
 
-@MainActor package final class ReaderComments: NSObject, ObservableObject, WKScriptMessageHandler {
-  @Published package private(set) var entries: [FrameComment] = []
+extension ReadDocument {
+  /// A table or notebook drawn rendered, which a tool on the page may wish to open as its text.
+  package var rendersStructured: Bool { (format == .notebook || format == .table) && html != nil }
+}
+
+/// A tool on a page as the mobile reader holds it: it keeps what it adds in the host's files and works in each page as
+/// the page is drawn.
+@MainActor package protocol ReaderPageTool: PageTool {
+  /// The host's files, or nil while they cannot be reached.
+  func connect(_ files: (any ReviewFiles)?)
+  /// The host's connection changed: the tool lets go of the page it worked in.
+  func disconnect()
+  /// A page of the file on show is drawn; `literal` when it shows the file's own text.
+  func pageReady(_ web: WKWebView, document: ReadDocument, literal: Bool) async
+}
+
+/// The comments on the page on show: the Comments plugin's tool on a page on mobile, kept in the host's files.
+@MainActor package final class ReaderComments: NSObject, ObservableObject, WKScriptMessageHandler, ReaderPageTool, Commenting {
+  @Published package private(set) var entries: [ReaderComment] = []
   @Published package private(set) var changed: Set<String> = []
   @Published package private(set) var selection: CommentPageReport.Selection?
   @Published package var draft: CommentPageReport.Selection?
@@ -28,6 +46,35 @@ package protocol ReviewFiles: Sendable {
   private var source = false
   private var revision = 0
   @Published package private(set) var located: [String: CommentLineRange] = [:]
+  /// Where the host keeps comments while its files are reachable: the Comments button shows then.
+  @Published package private(set) var connected: (any ReviewFiles)?
+  private var shownPath: String?
+
+  /// The host's files, or nil while they cannot be reached.
+  package func connect(_ files: (any ReviewFiles)?) { connected = files }
+  package func pageReady(_ web: WKWebView, document: ReadDocument, literal: Bool) async {
+    await attach(web, document: document, literal: literal, files: connected)
+  }
+
+  package func show(_ file: ViewerFile?) {
+    if case .host(_, let path)? = file?.place { shownPath = path } else { shownPath = nil }
+  }
+
+  /// For a table or notebook being opened, its comments read for whether it opens as text.
+  package func opening() -> (@MainActor @Sendable (Data, String, String) async -> Bool)? {
+    guard let files = connected, let path = shownPath else { return nil }
+    return CommentsTool.opening { (try? await files.comments(for: path))?.comments }
+  }
+
+  package var contextMenu: [ToolMenuItem] {
+    guard selection != nil, !unreadable else { return [] }
+    return [ToolMenuItem(id: "comment", title: "Comment", symbol: "text.bubble", enabled: true) { [weak self] in self?.begin() }]
+  }
+  package var isTyping: Bool { draft != nil }
+  package var hasNotice: Bool { issue != nil }
+  package func offersComment(_ context: FileActionContext) -> Bool { selection != nil }
+  package func canComment(_ context: FileActionContext) -> Bool { true }
+  package func comment(_ context: FileActionContext) { begin() }
 
   package func install(in config: WKWebViewConfiguration) {
     config.userContentController.add(self, contentWorld: .defaultClient, name: CommentsScript.message)
@@ -49,7 +96,7 @@ package protocol ReviewFiles: Sendable {
     guard files != nil else { entries = []; changed = []; return }
     let prepared = await Task.detached {
       let kind: CommentPageKind = literal ? .text : document.positionedSource.map { .markdown(positioned: $0) } ?? .html
-      let digest = SHA256.hash(data: document.file.data).map { String(format: "%02x", $0) }.joined()
+      let digest = ContentDigest.sha256Hex(document.file.data)
       return (CommentLineMapper(text: document.source, kind: kind), CommentDocumentFacts(
         name: (document.path as NSString).lastPathComponent, sha256: digest,
         modified: document.file.stamp.modified.map { Date(timeIntervalSince1970: Double($0)) }))
@@ -80,13 +127,12 @@ package protocol ReviewFiles: Sendable {
   private func locate() async {
     guard let web, let mapper else { return }
     let token = revision, comments = entries
+    let shown: CommentView = source ? .source : .rendered
     let anchors: [[String: Any]] = comments.enumerated().map { index, comment in
-      var anchor: [String: Any] = ["k": index, "exact": comment.quote.exact, "prefix": comment.quote.prefix,
-                                   "suffix": comment.quote.suffix, "mark": comment.status == .open]
-      if let start = comment.lines?.start { anchor["hint"] = mapper.pageLine(forFileLine: start) }
-      return anchor
+      CommentPageReport.anchor(key: index, comment: comment, shown: shown,
+                               hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) })
     }
-    let reply = try? await web.callAsyncJavaScript("return window.frameComments.locate(anchors)",
+    let reply = try? await web.callAsyncJavaScript("return window.readerComments.locate(anchors)",
       arguments: ["anchors": anchors], in: nil, contentWorld: .defaultClient)
     guard token == revision, comments == entries, let results = reply as? [[String: Any]] else { return }
     var missing = Set<String>(), lines: [String: CommentLineRange] = [:]
@@ -105,6 +151,10 @@ package protocol ReviewFiles: Sendable {
     guard files != nil, message.world == .defaultClient, message.name == CommentsScript.message,
           message.webView === web, message.frameInfo.isMainFrame, let url, message.frameInfo.request.url == url,
           let body = message.body as? [String: Any] else { return }
+    receive(body)
+  }
+
+  package func receive(_ body: [String: Any]) {
     switch body["type"] as? String {
     case "selection": selection = CommentPageReport.selection(body)
     case "open":
@@ -133,8 +183,8 @@ package protocol ReviewFiles: Sendable {
   }
   package func add(_ body: String) async -> Bool {
     guard let draft else { return false }
-    let item = FrameComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
-                            view: source ? .source : .rendered)
+    let item = ReaderComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
+                            view: source ? .source : .rendered, position: draft.position)
     return await save(.add(item))
   }
 
@@ -164,18 +214,49 @@ package protocol ReviewFiles: Sendable {
   }
 }
 
+extension PageTools {
+  /// The page tools of a screen whose comments are `comments`, as the screen gallery and the tests draw them.
+  package convenience init(comments: ReaderComments) {
+    self.init([PageToolDefinition(id: CommentsTool.id, script: CommentsTool.script) { _ in comments }])
+  }
+
+  /// Installs the tools' scripts in a page's configuration, each with its tool as its message handler.
+  package func install(in config: WKWebViewConfiguration) {
+    for made in made {
+      guard let script = made.definition.script, let handler = made.tool as? WKScriptMessageHandler else { continue }
+      config.userContentController.add(handler, contentWorld: .defaultClient, name: script.message)
+      config.userContentController.addUserScript(WKUserScript(source: script.source, injectionTime: .atDocumentEnd,
+                                                              forMainFrameOnly: true, in: .defaultClient))
+    }
+  }
+  /// The host's files, or nil while they cannot be reached; `changed` when the host's connection changed, so the tools
+  /// let go of the page they worked in.
+  package func connect(_ files: (any ReviewFiles)?, changed: Bool = false) {
+    for made in made {
+      guard let tool = made.tool as? any ReaderPageTool else { continue }
+      if changed { tool.disconnect() }
+      tool.connect(files)
+    }
+  }
+  package func pageReady(_ web: WKWebView, document: ReadDocument, literal: Bool) async {
+    for made in made { await (made.tool as? any ReaderPageTool)?.pageReady(web, document: document, literal: literal) }
+  }
+}
+
 #if os(iOS)
 import UIKit
 
+/// The reader's web view: its selection menu carries the tools' items, such as Comment.
 package final class ReviewWebView: WKWebView {
-  package weak var comments: ReaderComments?
+  package weak var tools: PageTools?
   package override func buildMenu(with builder: any UIMenuBuilder) {
     super.buildMenu(with: builder)
-    guard let comments, comments.selection != nil, !comments.unreadable else { return }
-    let action = UIAction(title: "Comment", image: UIImage(systemName: "text.bubble")) { [weak comments] _ in
-      comments?.begin()
+    let items = tools?.contextMenu ?? []
+    guard !items.isEmpty else { return }
+    let actions = items.map { item in
+      UIAction(title: item.title, image: item.symbol.map { UIImage(systemName: $0) } ?? nil) { _ in item.perform() }
     }
-    builder.insertSibling(UIMenu(options: .displayInline, children: [action]), afterMenu: .standardEdit)
+    builder.insertSibling(UIMenu(options: .displayInline, children: actions), afterMenu: .standardEdit)
   }
 }
 #endif

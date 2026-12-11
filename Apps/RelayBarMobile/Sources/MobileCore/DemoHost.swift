@@ -38,18 +38,18 @@ package struct DemoHost: RangeFiles, HostConnection {
   private let modified = UInt32(Date().addingTimeInterval(-720).timeIntervalSince1970)
   private let folders: Set<String>
   let notebookPort: UInt16
-  package init(notebookPort: UInt16 = 8888) throws {
+  /// `extra` adds files by path, as a test lists a file of a kind only it declares.
+  package init(notebookPort: UInt16 = 8888, extra: [String: Data] = [:]) throws {
     self.notebookPort = notebookPort
     guard let base = Bundle.module.url(forResource: "Workspace", withExtension: nil),
       let entries = FileManager.default.enumerator(
-        at: base, includingPropertiesForKeys: [.isDirectoryKey])
+        at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.producesRelativePathURLs])
     else { throw CocoaError(.fileNoSuchFile) }
     var files: [String: Data] = [:]
     var dirs: Set<String> = ["/", "/runs", Self.folder]
     for case let url as URL in entries {
-      let path =
-        Self.folder + "/"
-        + url.pathComponents.dropFirst(base.pathComponents.count).joined(separator: "/")
+      // Relative to the folder: on a device the listing spells the bundle's path with a prefix `base` lacks.
+      let path = Self.folder + "/" + url.relativePath
       if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
         dirs.insert(path)
       } else {
@@ -64,6 +64,7 @@ package struct DemoHost: RangeFiles, HostConnection {
       Self.folder + "/notes/monthly",
     ])
     files[Self.folder + "/samples/.catalog"] = Data("catalog".utf8)
+    files.merge(extra) { _, added in added }
     let notes = [
       (
         "check-in", "Thursday check-in",
@@ -143,7 +144,7 @@ package struct DemoHost: RangeFiles, HostConnection {
   package func list(_ path: String) throws -> [FileRow] {
     let parent = try resolve(path)
     return try (Array(contents.keys) + Array(folders)).sorted().filter {
-      !FrameReservedNames.isReserved(path: $0) && !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
+      !ReaderReservedNames.isReserved(path: $0) && !removed.contains($0) && $0 != parent && ($0 as NSString).deletingLastPathComponent == parent
     }.map { child in
       var row = FileRow(name: (child as NSString).lastPathComponent, stamp: try stat(child))
       if !row.stamp.directory {
@@ -173,13 +174,14 @@ package struct DemoHost: RangeFiles, HostConnection {
     return bytes.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
   }
 
-  @MainActor package func install(in core: MobileComposition) async throws -> Profile {
+  /// `id` names the host; the gallery passes a fixed one, so the same screen draws the same pixels on every run.
+  @MainActor package func install(in core: MobileComposition, id: UUID = UUID()) async throws -> Profile {
     await core.runtime.settled()
-    guard let prefs = core.runtime.service(Profiles.self),
-      let pins = core.runtime.service(Trust.self)
-    else { throw CompositionError("Demo services unavailable.") }
+    let prefs = core.profiles
+    let pins = core.trust
     if let existing = prefs.value.hosts.first { return existing }
-    let profile = Profile(host: "poster-studio", account: "reader")
+    var profile = Profile(host: "poster-studio", account: "reader")
+    profile.id = id
     try pins.update { $0[profile.id.uuidString] = Self.identity }
     try prefs.update { value in
       value.hosts = [profile]

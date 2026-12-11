@@ -1,13 +1,17 @@
 import Foundation
 
-/// A service is named by a type, like a SwiftUI `EnvironmentKey`.
-public protocol ServiceKey {
-    associatedtype Value
+/// Anything a realm can isolate: a service key or a contribution key. Named by its type.
+public protocol CompositionKey {
     static var name: String { get }
 }
 
-public extension ServiceKey {
+public extension CompositionKey {
     static var name: String { String(describing: Self.self) }
+}
+
+/// A service is named by a type, like a SwiftUI `EnvironmentKey`. One feature offers it in a realm.
+public protocol ServiceKey: CompositionKey {
+    associatedtype Value
 }
 
 /// A feature is a value. Its stored properties are its whole contract: `@Need` is what it
@@ -110,26 +114,99 @@ public struct Constant<Value>: Equatable {
 /// One entry of the feature tree. The tree is rebuilt from state whenever state changes;
 /// a feature that should not exist is simply not returned.
 public struct FeatureNode {
+    enum Kind {
+        case feature
+        /// A plugin's place in the tree: its children are its own nodes and its fallback's, and the runtime
+        /// keeps one set or the other. It is not a node of its own.
+        case plugin(PluginDescriptor, enabled: Bool, declarations: [PluginDeclaration])
+    }
+    enum Role { case member, fallback }
+
     public let id: String
     let make: @MainActor () -> any Feature
     let isolates: Set<ObjectIdentifier>
     let isRealm: Bool
-    fileprivate(set) var children: [FeatureNode]
+    let kind: Kind
+    /// Under a plugin node: whether this child belongs to the plugin or to its fallback.
+    var role: Role?
+    /// Set by the runtime on the top nodes of a mounted subtree: the place it hangs from ("" at the root).
+    var mount: String?
+    var children: [FeatureNode]
 
-    public init<F: Feature>(_ id: String, isolating: [any ServiceKey.Type] = [],
+    public init<F: Feature>(_ id: String, isolating: [any CompositionKey.Type] = [],
                             _ make: @escaping @MainActor () -> F,
                             @FeatureTreeBuilder children: () -> [FeatureNode] = { [] }) {
         self.id = id
         isRealm = F.self == RealmFeature.self
         self.make = { make() }
         isolates = Set(isolating.map { ObjectIdentifier($0) })
+        kind = .feature
         self.children = children()
     }
 
-    /// A subtree with its own private copy of the listed services.
-    public static func realm(_ id: String, isolating: [any ServiceKey.Type] = [],
+    private init(plugin: PluginDescriptor, enabled: Bool, declarations: [PluginDeclaration], children: [FeatureNode]) {
+        id = "#" + plugin.id
+        make = { RealmFeature() }
+        isolates = []
+        isRealm = false
+        kind = .plugin(plugin, enabled: enabled, declarations: declarations)
+        self.children = children
+    }
+
+    /// A subtree with its own private copy of the listed services and contributions.
+    public static func realm(_ id: String, isolating: [any CompositionKey.Type] = [],
                              @FeatureTreeBuilder _ children: () -> [FeatureNode]) -> FeatureNode {
         FeatureNode(id, isolating: isolating, { RealmFeature() }, children: children)
+    }
+
+    /// A plugin's nodes, where they sit in the tree. While the plugin is enabled, and every plugin it `requires` is
+    /// enabled here or in an enclosing realm, the runtime mounts `build` and stamps each of its nodes, and the nodes
+    /// below them, with the plugin's id; otherwise it mounts `fallback`, stamped as the plugin's fallback. Either way the
+    /// place is recorded, so the composer knows where the plugin could be without a list of names. `declares` are the
+    /// facts the plugin states about itself in this place, known from the moment the tree is planned and answered
+    /// while its nodes are mounted (`PlaceDeclarations`).
+    public static func plugin(_ plugin: PluginDescriptor, enabled: Bool, declares: [PluginDeclaration] = [],
+                              @FeatureTreeBuilder build: () -> [FeatureNode],
+                              @FeatureTreeBuilder fallback: () -> [FeatureNode] = { [] }) -> FeatureNode {
+        let members = build().map { node -> FeatureNode in var node = node; node.role = .member; return node }
+        let others = fallback().map { node -> FeatureNode in var node = node; node.role = .fallback; return node }
+        return FeatureNode(plugin: plugin, enabled: enabled, declarations: declares, children: members + others)
+    }
+
+    var pluginKind: (plugin: PluginDescriptor, enabled: Bool)? {
+        if case .plugin(let plugin, let enabled, _) = kind { return (plugin, enabled) }
+        return nil
+    }
+
+    var pluginDeclarations: [PluginDeclaration] {
+        if case .plugin(_, _, let declarations) = kind { return declarations }
+        return []
+    }
+}
+
+/// Where a tree declares a plugin: the enclosing realm (its full id, nil outside every realm) and whether its nodes,
+/// rather than its fallback's, are mounted there.
+public struct PluginPlacement: Equatable, Sendable {
+    public let plugin: PluginDescriptor
+    public let realm: String?
+    /// The plugin's own choice here.
+    public let isEnabled: Bool
+    /// True when it is enabled and so is every plugin it requires: its nodes are mounted.
+    public let isActive: Bool
+    /// What the plugin declares about itself here, answered while it is active.
+    public let declarations: [PluginDeclaration]
+
+    public init(plugin: PluginDescriptor, realm: String?, isEnabled: Bool, isActive: Bool,
+                declarations: [PluginDeclaration] = []) {
+        self.plugin = plugin; self.realm = realm; self.isEnabled = isEnabled; self.isActive = isActive
+        self.declarations = declarations
+    }
+}
+
+extension Array where Element == PluginPlacement {
+    /// Whether these placements mount the plugin's nodes in `realm` (nil outside every realm).
+    public func isActive(_ plugin: PluginDescriptor, in realm: String?) -> Bool {
+        contains { $0.plugin.id == plugin.id && $0.realm == realm && $0.isActive }
     }
 }
 
@@ -137,29 +214,76 @@ extension Array where Element == FeatureNode {
     /// The same tree without the named features (full path ids) and everything below them.
     public func excluding(_ ids: Set<String>) -> [FeatureNode] {
         guard !ids.isEmpty else { return self }
-        return pruning { id, _ in ids.contains(id) }
-    }
-
-    /// Removes the contributions of these plugins in the realms present in this tree.
-    public func excluding(plugins: [PluginDescriptor],
-                          where isExcluded: (PluginDescriptor, String?) -> Bool = { _, _ in true }) -> [FeatureNode] {
-        guard !plugins.isEmpty else { return self }
-        return pruning { id, realm in
-            plugins.contains { $0.owns(id, inRealm: realm) && isExcluded($0, realm) }
-        }
-    }
-
-    private func pruning(_ excludes: (String, String?) -> Bool) -> [FeatureNode] {
-        func prune(_ nodes: [FeatureNode], parent: String?, realm: String?) -> [FeatureNode] {
+        func prune(_ nodes: [FeatureNode], parent: String?) -> [FeatureNode] {
             nodes.compactMap { node in
+                if node.pluginKind != nil {
+                    var kept = node
+                    kept.children = prune(node.children, parent: parent)
+                    return kept
+                }
                 let id = parent.map { "\($0)/\(node.id)" } ?? node.id
-                guard !excludes(id, realm) else { return nil }
+                guard !ids.contains(id) else { return nil }
                 var kept = node
-                kept.children = prune(node.children, parent: id, realm: node.isRealm ? id : realm)
+                kept.children = prune(node.children, parent: id)
                 return kept
             }
         }
-        return prune(self, parent: nil, realm: nil)
+        return prune(self, parent: nil)
+    }
+
+    /// Every place this tree declares a plugin, in tree order, read without running anything. A plugin that requires
+    /// another is active only where that one is active in the same realm or an enclosing one.
+    public var pluginPlacements: [PluginPlacement] { PluginLayout(self).placements }
+}
+
+/// Reads where plugins are declared and which are active, before anything is planned.
+struct PluginLayout {
+    struct Declared {
+        let plugin: PluginDescriptor; let realm: String?; let enclosing: [String?]; let enabled: Bool
+        let declarations: [PluginDeclaration]
+    }
+    private(set) var declared: [Declared] = []
+    private(set) var active: Set<String> = []
+
+    init(_ tree: [FeatureNode], root: String? = nil, realm: String? = nil, enclosing: [String?] = [nil]) {
+        func visit(_ nodes: [FeatureNode], parent: String?, realm: String?, enclosing: [String?]) {
+            for node in nodes {
+                if let (plugin, enabled) = node.pluginKind {
+                    declared.append(Declared(plugin: plugin, realm: realm, enclosing: enclosing, enabled: enabled,
+                                             declarations: node.pluginDeclarations))
+                    visit(node.children, parent: parent, realm: realm, enclosing: enclosing)
+                    continue
+                }
+                let id = parent.map { "\($0)/\(node.id)" } ?? node.id
+                let inner = node.isRealm ? id : realm
+                visit(node.children, parent: id, realm: inner, enclosing: node.isRealm ? [id] + enclosing : enclosing)
+            }
+        }
+        visit(tree, parent: root, realm: realm, enclosing: enclosing)
+        // A plugin is active where it is enabled and each plugin it requires is active in its realm or one enclosing it.
+        var changed = true
+        var on = Set<String>()
+        while changed {
+            changed = false
+            for item in declared where item.enabled && !on.contains(Self.key(item.plugin.id, item.realm)) {
+                let met = item.plugin.requires.allSatisfy { required in
+                    item.enclosing.contains { on.contains(Self.key(required, $0)) }
+                }
+                if met { on.insert(Self.key(item.plugin.id, item.realm)); changed = true }
+            }
+        }
+        active = on
+    }
+
+    static func key(_ plugin: String, _ realm: String?) -> String { (realm ?? "") + "#" + plugin }
+
+    func isActive(_ plugin: PluginDescriptor, in realm: String?) -> Bool { active.contains(Self.key(plugin.id, realm)) }
+
+    var placements: [PluginPlacement] {
+        declared.map {
+            PluginPlacement(plugin: $0.plugin, realm: $0.realm, isEnabled: $0.enabled, isActive: isActive($0.plugin, in: $0.realm),
+                            declarations: $0.declarations)
+        }
     }
 }
 

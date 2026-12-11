@@ -1,37 +1,34 @@
+import DocumentReview
+import PreviewSupport
 import Foundation
 import WebKit
 
-@MainActor package final class DocumentSchemeHandler: NSObject, WKURLSchemeHandler {
+/// A reader page's handler for `relay-document`: the shared handler, answering from the page's `DocumentScheme`.
+@MainActor package final class DocumentSchemeHandler: DocumentReview.DocumentSchemeHandler {
   package let scheme: DocumentScheme
   package var html: String
   package var files: (any RemoteFiles)?
-  private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
 
+  /// An HTML page (`folderOnly`) reads its own folder within the shared budget; a Markdown page reads under the host
+  /// root.
   package init(path: String, html: String, files: (any RemoteFiles)?, folderOnly: Bool = false) {
     scheme = .init(path: path, folderOnly: folderOnly)
     self.html = html
     self.files = files
+    super.init(policy: folderOnly ? MobileScheme.policy : MobileScheme.markdownPolicy)
   }
 
-  package func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) { start(task) }
-  package func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { stop(task) }
+  override package var source: (any DocumentResourceSource)? { DocumentScheme.Source(scheme: scheme, files: files) }
 
-  func start(_ task: any WKURLSchemeTask) {
-    let key = ObjectIdentifier(task)
-    requests[key] = Task {
-      defer { requests[key] = nil }
-      do {
-        guard let url = task.request.url else { throw URLError(.badURL) }
-        let (response, data) = try await scheme.response(for: url, html: html, files: files)
-        try Task.checkCancellation()
-        task.didReceive(response)
-        task.didReceive(data)
-        task.didFinish()
-      } catch { if !Task.isCancelled { task.didFailWithError(error) } }
+  /// The page itself as given, or a file of its folder as its extension's type.
+  override package func work(for url: URL, path: String, from source: any DocumentResourceSource) throws -> Work {
+    if url == scheme.mainURL {
+      let html = Data(html.utf8)
+      return { [self] in serve(html, for: url, mimeType: "text/html") }
     }
-  }
-
-  func stop(_ task: any WKURLSchemeTask) {
-    requests.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+    return { [self] in
+      let bytes = try await read(path, limit: PreviewLimits.asset, from: source)
+      return serve(bytes, for: url, mimeType: SchemePolicy.mimeType(forExtension: url.pathExtension))
+    }
   }
 }

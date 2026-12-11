@@ -1,76 +1,52 @@
 import Combine
 import DocumentReview
+import HouseStyle
 import WebKit
 
-@MainActor package final class ReaderFind: ObservableObject {
-  @Published package var presented = false
-  @Published package var query = "" {
-    didSet { applyQuery() }
-  }
-  @Published package private(set) var count = 0
-  @Published package private(set) var position = 0
-  private weak var web: WKWebView?
-  private var literal = false
-  private var revision = 0
+/// The mobile reader's find bar: the shared `FindController` with the mobile rules, a step taken whenever there are
+/// matches or a search is under way and a viewer asked whenever it takes the bar. What stays here is the mobile app's:
+/// the scripts a page is made with, taking a page in WebKit, and marking a search hit in it.
+package typealias ReaderFind = FindController
 
-  package init() {}
-
-  package static func install(in configuration: WKWebViewConfiguration) {
+extension FindController {
+  /// Also tells the page's reader scripts how the app moves (`Motion.pageScript`): read when the page is made. `typing`
+  /// learns whether a field inside the page has the focus, for the reader's keys (`ReaderKeyRoute`).
+  package static func install(in configuration: WKWebViewConfiguration, typing: PageTyping? = nil) {
+    typing?.install(in: configuration)
+    configuration.userContentController.addUserScript(WKUserScript(source: Motion.pageScript, injectionTime: .atDocumentStart,
+                                                                   forMainFrameOnly: true, in: .defaultClient))
     for script in [DocumentPageText.script, DocumentFindScript.source] {
       configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                                                      forMainFrameOnly: true, in: .defaultClient))
     }
   }
 
-  package func attach(_ view: WKWebView, literal: Bool) {
-    web = view
-    self.literal = literal
-    applyQuery()
-  }
+  /// Hands the bar to a page in WebKit; `literal` for a plain text page.
+  package func attach(_ view: WKWebView, literal: Bool) { attach(WebPageFind(web: view), literal: literal) }
 
-  private func applyQuery() {
-    position = 0
-    count = 0
-    run("return window.frameFind.query(text, literal)", ["text": query, "literal": literal])
-  }
+  /// Hands the find bar to a viewer other than a page, such as a PDF (Task 118); the bar, its keys and wording are
+  /// the same.
+  package func attach(viewer: any FindableViewer) { attach(viewer, literal: false) }
 
+  /// Lets go of the viewer on show, as after a file that could not be shown: the bar keeps its query and counts
+  /// nothing.
+  package func detach() { attach(nil) }
+
+  /// Marks a search hit's words in `view`, nearest the file's `line`, and scrolls to them; true when it marked any, or
+  /// the page was left first.
   package func mark(words: [String], line: Int, document: ReadDocument, in view: WKWebView, literal: Bool) async -> Bool {
-    var hint = line
-    if !literal, let positioned = document.positionedSource, !words.isEmpty {
-      hint = await Task.detached {
-        CommentLineMapper(text: document.source, kind: .markdown(positioned: positioned)).pageLine(forFileLine: line) ?? line
-      }.value
-    }
-    guard web === view, !Task.isCancelled else { return true }
-    let result = try? await view.callAsyncJavaScript("return window.frameFind.library(words, hint, literal, scroll)",
-      arguments: ["words": words, "hint": hint, "literal": literal, "scroll": !words.isEmpty],
-      in: nil, contentWorld: .defaultClient)
-    return (result as? Int ?? 0) > 0
+    let source = !literal && !words.isEmpty ? document.positionedSource.map { (document.source, CommentPageKind.markdown(positioned: $0)) } : nil
+    let result = await Self.markLibrary(words: words, line: line, source: source, literal: literal, scroll: !words.isEmpty,
+                                        in: WebPageFind(web: view), stillWanted: { [weak self] in self?.page === view })
+    guard case .marked(let marked) = result else { return true }
+    return (marked ?? 0) > 0
   }
 
-  package func clearMarks() {
-    web?.evaluateJavaScript("CSS.highlights.delete('frame-library-hit')", in: nil, in: .defaultClient) { _ in }
-  }
+  package func clearMarks() { viewer?.clearLibraryMarks() }
 
-  package func step(_ delta: Int) {
-    guard count > 0 else { return }
-    run("return window.frameFind.step(delta)", ["delta": delta])
-  }
+  /// The viewer on show, for the tests.
+  package var currentViewer: (any FindableViewer)? { viewer }
 
-  package func close() {
-    presented = false
-    query = ""
-  }
-
-  private func run(_ script: String, _ arguments: [String: Any]) {
-    revision += 1
-    let token = revision
-    web?.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
-      guard let self, revision == token, case .success(let reply) = result,
-            let pair = reply as? [Int], pair.count == 2, (0...5000).contains(pair[0]),
-            (0...pair[0]).contains(pair[1]) else { return }
-      count = pair[0]
-      position = pair[1]
-    }
-  }
+  /// The page in WebKit that has the bar, if a page has it.
+  private var page: WKWebView? { (viewer as? WebPageFind)?.web }
 }

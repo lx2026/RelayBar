@@ -2,12 +2,15 @@ import PreviewSupport
 import Composition
 import CryptoKit
 import Foundation
+import ReaderCore
+import OpenSSHTestServer
 import HouseStyle
 import MarkdownRendering
 import RelayTransport
 import Testing
 
 @testable import MobileCore
+@testable import MobileUI
 
 private actor InitiallyLockedKeys: KeyProvider {
   let privateKey: P256.Signing.PrivateKey
@@ -56,29 +59,30 @@ private struct FakeConnection: HostConnection {
   func suspend() async {}
 }
 
+/// Waits until `value` answers, looking again between other main-actor work. It sets no deadline of its own: the
+/// main actor is shared by every test of the run, so a clock started here measures the run's load, not this test; the
+/// test's own time limit ends a wait that never answers.
 @MainActor private func waitFor<T>(_ value: () -> T?) async throws -> T {
-  let until = ContinuousClock.now + .seconds(15)
-  while ContinuousClock.now < until {
+  while true {
     if let value = value() { return value }
     try await Task.sleep(for: .milliseconds(10))
   }
-  throw CompositionError("Timed out waiting for the feature.")
 }
 
-@Test @MainActor func compositionAndHistory() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func compositionAndHistory() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let remote = FakeFiles()
   let (stream, events) = AsyncStream<ConnectionEvent>.makeStream()
-  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache")) {
+  let core = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins) {
     _, _, _ in
     FakeConnection(remote: remote, stream: stream)
   }
   do {
     await core.runtime.settled()
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     let profile = Profile(host: "example.invalid", account: "reader")
-    let pins = try #require(core.runtime.service(Trust.self))
+    let pins = core.trust
     try pins.update {
       $0[profile.id.uuidString] = .init(algorithm: "test", fingerprint: "test-pin")
     }
@@ -86,7 +90,7 @@ private struct FakeConnection: HostConnection {
       $0.hosts.append(profile)
       $0.lastHost = profile.id
     }
-    let demand = try #require(core.runtime.service(Demand.self))
+    let demand = core.demand
     let first = UUID()
     let second = UUID()
     #expect(core.runtime.status(profile.realm) == nil)
@@ -117,10 +121,10 @@ private struct FakeConnection: HostConnection {
     demand.show(nil, in: second)
     await core.runtime.settled()
     #expect(core.runtime.status(profile.realm) == nil)
-    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"))
+    let restart = try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins)
     do {
       await restart.runtime.settled()
-      let history = try #require(restart.runtime.service(Profiles.self)?.value.history)
+      let history = restart.profiles.value.history
       #expect(history.count == 1 && history[0].position == position)
       #expect(try await restart.savedDocument(doc.path, profile: profile)?.title == "Modified")
       try await restart.cache.clear(profile.id)
@@ -179,7 +183,7 @@ private struct FakeConnection: HostConnection {
     for name in ["ordinary", "extended"] {
       let data = try Data(
         contentsOf: apps.appending(
-          path: "Frame/Tests/FrameKitTests/Fixtures/markdown/" + name + ".md"))
+          path: "RelayBar/Tests/ReaderKitTests/Fixtures/markdown/" + name + ".md"))
       let doc = try await Format.markdown.render(
         path: name + ".md",
         file: .init(
@@ -189,7 +193,7 @@ private struct FakeConnection: HostConnection {
         path: "Packages/AppComposition/Tests/MarkdownRenderingTests/ReferencePages")
       let reference = try String(
         contentsOf: references.appending(path: name + ".html"), encoding: .utf8)
-      // Frame preserves the relative image where the standalone preview uses a placeholder.
+      // The Mac reader preserves the relative image where the standalone preview uses a placeholder.
       let expected = reference.replacingOccurrences(
         of: "<strong>Image not loaded:</strong> Colour bands from the run",
         with: #"<img src="diagram.png" alt="Colour bands from the run" />"#)
@@ -208,8 +212,8 @@ private struct FakeConnection: HostConnection {
     }
   }
 
-  @Test @MainActor func openSSHContinueReading() async throws {
-    let server = try OpenSSHFixture()
+  @Test(.timeLimit(.minutes(2))) @MainActor func openSSHContinueReading() async throws {
+    let server = try OpenSSHFixture(forwarding: false)
     defer { server.cleanup() }
     try await server.start()
     let url = server.folder.appending(path: "report.md")
@@ -219,17 +223,17 @@ private struct FakeConnection: HostConnection {
     let store = server.folder.appending(path: "mobile")
     let cache = server.folder.appending(path: "cache")
     let keys = InitiallyLockedKeys(server.signingKey)
-    let core = try MobileComposition(directory: store, cache: cache, keys: keys)
+    let core = try MobileComposition(directory: store, cache: cache, plugins: MobileComposition.plugins, keys: keys)
     let profile = Profile(host: "127.0.0.1", account: NSUserName(), port: server.port)
     let scene = UUID()
     do {
       await core.runtime.settled()
-      let prefs = try #require(core.runtime.service(Profiles.self))
+      let prefs = core.profiles
       try prefs.update {
         $0.hosts.append(profile)
         $0.lastHost = profile.id
       }
-      core.runtime.service(Demand.self)?.show(profile.id, in: scene)
+      core.demand.show(profile.id, in: scene)
       let auth = try await waitFor {
         core.runtime.service(AuthenticationPort.self, realm: profile.realm)
       }
@@ -302,13 +306,13 @@ private struct FakeConnection: HostConnection {
       throw error
     }
     await core.runtime.shutdown()
-    let restart = try MobileComposition(directory: store, cache: cache, keys: keys)
+    let restart = try MobileComposition(directory: store, cache: cache, plugins: MobileComposition.plugins, keys: keys)
     do {
       await restart.runtime.settled()
-      let restored = try #require(restart.runtime.service(Profiles.self)?.value)
+      let restored = restart.profiles.value
       #expect(restored.lastHost == profile.id)
       let visit = try #require(restored.history.first)
-      restart.runtime.service(Demand.self)?.show(restored.lastHost, in: scene)
+      restart.demand.show(restored.lastHost, in: scene)
       let next = try await waitFor { restart.runtime.service(Readers.self, realm: profile.realm) }
       #expect(try await next.open(visit.path).title == visit.title)
     } catch {
@@ -319,7 +323,7 @@ private struct FakeConnection: HostConnection {
   }
 #endif
 
-@Test @MainActor func trustAndPreferenceVersion() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func trustAndPreferenceVersion() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let profile = Profile(host: "example.invalid", account: "reader")
@@ -345,16 +349,16 @@ private struct FakeConnection: HostConnection {
   let future = Data(#"{"version":99,"preferences":{}}"#.utf8)
   try future.write(to: url)
   #expect(throws: (any Error).self) {
-    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"))
+    try MobileComposition(directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins)
   }
   #expect(try Data(contentsOf: url) == future)
 }
 
-@Test func schemeServesDocumentAndAssets() async throws {
+@Test @MainActor func schemeServesDocumentAndAssets() async throws {
   let host = try DemoHost()
-  let scheme = DocumentScheme(path: DemoHost.folder + "/notes/comparison.md")
-  let (main, data) = try await scheme.response(
-    for: scheme.mainURL, html: "<article>Test</article>", files: host)
+  let page = DocumentSchemeHandler(path: DemoHost.folder + "/notes/comparison.md", html: "<article>Test</article>", files: host)
+  let scheme = page.scheme
+  let (main, data) = try #require(try await page.answer(URLRequest(url: scheme.mainURL)))
   #expect(
     main.mimeType == "text/html"
       && String(decoding: data, as: UTF8.self) == "<article>Test</article>")
@@ -363,12 +367,12 @@ private struct FakeConnection: HostConnection {
     ("../notes.txt", "text/plain"),
   ] {
     let url = try #require(URL(string: relative, relativeTo: scheme.mainURL)?.absoluteURL)
-    let (response, bytes) = try await scheme.response(for: url, html: "", files: host)
+    let (response, bytes) = try #require(try await page.answer(URLRequest(url: url)))
     #expect(response.mimeType == mime && !bytes.isEmpty)
   }
   let foreign = try #require(URL(string: "https://example.invalid/report.md"))
   await #expect(throws: URLError.self) {
-    try await scheme.response(for: foreign, html: "", files: host)
+    try await page.answer(URLRequest(url: foreign))
   }
   await #expect(throws: (any Error).self) {
     try await AssetFolder(document: "/doc.md", files: host).read(relative: "../report.md")
@@ -409,7 +413,7 @@ private struct FakeConnection: HostConnection {
   #expect(await cache.cached(key) == nil)
 }
 
-@Test @MainActor func queuedTrustCannotReplacePinOrStrandWaiter() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func queuedTrustCannotReplacePinOrStrandWaiter() async throws {
   let pins = PreferenceStore<[String: Identity]>(url: nil, initial: [:])
   try pins.load()
   let auth = SignIn(Profile(host: "example.invalid", account: "reader"), pins)
@@ -441,50 +445,82 @@ private struct FakeConnection: HostConnection {
   #expect(try HostEndpoint("reader@host").port == 22)
 }
 
-@Test @MainActor func contributionsFollowTheirHostRealm() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func contributionsFollowTheirHostRealm() async throws {
   let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let demo = try DemoHost()
-  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache")) { _, _, _ in
+  let core = try MobileComposition(directory: dir, cache: dir.appending(path: "cache"), plugins: MobileComposition.plugins) { _, _, _ in
     demo
   }
   do {
     let profile = try await demo.install(in: core)
-    core.runtime.service(Demand.self)?.show(profile.id, in: UUID())
+    core.demand.show(profile.id, in: UUID())
     let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
-    let prefs = try #require(core.runtime.service(Profiles.self))
+    let prefs = core.profiles
     let doc = try await reader.open(DemoHost.image)
     #expect(doc.details["Prompt"]?.contains("poster") == true)
-    let locations = try #require(core.runtime.service(Locations.self, realm: profile.realm))
-    let actions = try #require(core.runtime.service(FileActions.self, realm: profile.realm))
-    let sections = try #require(core.runtime.service(Sections.self, realm: profile.realm))
-    let fav = try #require(actions.entries.first { $0.id == "favourite" })
+    let locations = core.runtime.contributions(Locations.self, realm: profile.realm)
+    let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+    let sections = core.runtime.contributions(Sections.self, realm: profile.realm)
+    let fav = try #require(actions.entries.first { $0.id == "pin-place" })
     let places = prefs.value.places(for: profile.id).map(\.path)
-    try fav.perform(doc.path) {}
+    let shown = ViewerFile(id: doc.path, name: doc.title, kind: "image", place: .host(source: "", path: doc.path), size: 0,
+                           modified: nil, stamp: "")
+    try await fav.run(FileActionContext(scope: .row(shown), placement: .rowMenu(order: 2, separatorBefore: false),
+                                        host: TestActionHost()))
     #expect(prefs.value.places(for: profile.id).map(\.path) == places + [doc.path])
+    // The actions sit where their placements say: the menu shows Unpin, now pinned, then Open; a tap on the row opens;
+    // the reader's bar has Pin alone, with its symbol.
+    let registry = FileActionRegistry(actions.entries)
+    let context = FileActionContext(scope: .row(shown), placement: .rowMenu(order: 0, separatorBefore: false), host: TestActionHost())
+    let row = registry.rowMenu { FileActionContext(scope: .row(shown), placement: $0, host: TestActionHost()) }
+    #expect((row.items + [row.primary].compactMap { $0 }).map { $0.action.title($0.context) } == ["Unpin", "Open"])
+    #expect(registry.items(for: .primary).map(\.action.id) == ["open"])
+    #expect(registry.items(for: .viewerBar(order: 0)).map(\.action.id) == ["pin-place"])
+    #expect(fav.symbol?(context) == "pin.fill")
     #expect(
       sections.entries.sorted { $0.order < $1.order }.map(\.id) == [
         "continue", "places", "recent", "services",
       ])
     #expect(
       locations.entries.first { $0.id == "prompt" }?.resolve("prompt:poster") == .path(doc.path))
+    // The text kept is Prompt Search's shared text, as RelayBar's library search reads it: here the PNG's text chunks.
+    let chunks = PNGTextReader.read(data: doc.file.data)
+    let expected = await PromptText.read(companions: [String](), read: { $0 }, chunks: { chunks }).text
+    #expect(!expected.isEmpty)
+    #expect(doc.promptText == expected)
+    #expect(prefs.value.prompts?[profile.id]?[doc.path] == PromptSearchFeature.kept(doc))
+    #expect(PromptSearchFeature.kept(doc)?.contains(String(expected.prefix(4096))) == true)
     #expect(
       [0, DocumentCache.thumbnailSourceLimit].contains(
         core.runtime.service(ThumbnailLimit.self, realm: profile.realm) ?? -1)
     )
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") != nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv") != nil)
-    #expect(core.runtime.service(Pages.self)?.entries.count == 6)
-    #expect(core.runtime.service(PaperSurface.self) == .paper)
+    #expect(core.runtime.contributions(Pages.self).entries.count == 6)
+    #expect(PaperAppearance.form(core.runtime.placements) == .paper)
+    // What the host's screens draw: the catalog both read gives paper, and Places lists the pinned document.
+    let catalog = core.catalog(for: profile)
+    #expect(catalog.form == .paper)
+    #expect(catalog.canPin && prefs.value.places(for: profile.id).map(\.path).contains(doc.path))
+    // What Places reads, the host workspace's pinned list, holds the document.
+    let screen = { HostWorkspace(
+      core: core, profile: profile, profiles: core.profiles, initialRoute: nil, choose: { _ in }, resume: { _, _ in },
+      add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions()) }
+    #expect(screen().pinned.map(\.path).contains(doc.path))
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "file.json") != nil)
     try prefs.update { value in
-      for option in MobileComposition.plugins { value.plugins.set(option, enabled: false) }
+      for option in MobileComposition.plugins.descriptors { value.plugins.set(option, enabled: false) }
     }
     await core.runtime.settled()
-    #expect(core.runtime.service(PaperSurface.self) == nil)
-    #expect(prefs.value.places(for: profile.id).isEmpty)
+    #expect(PaperAppearance.form(core.runtime.placements) == .standard)
+    #expect(!core.declarations(for: profile).declares(MobileDeclarations.PinsPlaces.self))
+    // With every plugin off the screens draw the standard form and Places lists nothing, from the same catalog.
+    #expect(catalog.form == .standard)
+    #expect(!catalog.canPin)
+    #expect(screen().pinned.isEmpty, "what Places reads lists nothing")
     #expect(!locations.entries.contains { $0.id == "prompt" })
-    #expect(!actions.entries.contains { $0.id == "favourite" })
+    #expect(!actions.entries.contains { $0.id == "pin" })
     #expect(core.runtime.service(ThumbnailLimit.self, realm: profile.realm) == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.ipynb") == nil)
     #expect(core.runtime.service(Formats.self)?.descriptor(for: "report.tsv")?.id == "text")
@@ -504,7 +540,7 @@ private struct FakeConnection: HostConnection {
   #expect(PNGTextReader.read(data: data) == ["Author": "café", "Prompt": "blue 海"])
 }
 
-@Test @MainActor func passwordAndTrustRequestsShareAQueue() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func passwordAndTrustRequestsShareAQueue() async throws {
   let pins = PreferenceStore<[String: Identity]>(url: nil, initial: [:])
   try pins.load()
   let auth = SignIn(
@@ -529,7 +565,7 @@ private struct FakeConnection: HostConnection {
   let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   var core: MobileComposition? = try MobileComposition(
-    directory: directory, cache: directory.appending(path: "cache"))
+    directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins)
   let runtime = try #require(core?.runtime)
   await runtime.settled()
   let released = { [weak core] in core == nil }
@@ -555,22 +591,22 @@ private struct FakeConnection: HostConnection {
   )
 }
 
-@Test func htmlAssetsStayInResolvedDocumentFolder() async throws {
+@Test @MainActor func htmlAssetsStayInResolvedDocumentFolder() async throws {
   let files = FakeFiles()
-  let page = DocumentScheme(path: "/notes/report.html", folderOnly: true)
-  let good = try #require(URL(string: "art.png", relativeTo: page.mainURL)?.absoluteURL)
-  _ = try await page.response(for: good, html: "", files: files)
-  _ = try await page.response(for: good, html: "", files: files)
+  let page = DocumentSchemeHandler(path: "/notes/report.html", html: "", files: files, folderOnly: true)
+  let good = try #require(URL(string: "art.png", relativeTo: page.scheme.mainURL)?.absoluteURL)
+  _ = try await page.answer(URLRequest(url: good))
+  _ = try await page.answer(URLRequest(url: good))
   for target in ["link.png", "../other.png"] {
-    let url = try #require(URL(string: target, relativeTo: page.mainURL)?.absoluteURL)
+    let url = try #require(URL(string: target, relativeTo: page.scheme.mainURL)?.absoluteURL)
     await #expect(throws: URLError.self) {
-      try await page.response(for: url, html: "", files: files)
+      try await page.answer(URLRequest(url: url))
     }
   }
   #expect(await files.reads == 1)
 }
 
-@Test @MainActor func endpointPinsAreSharedAndConflictsNameTheProfile() async throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func endpointPinsAreSharedAndConflictsNameTheProfile() async throws {
   let owner = Profile(host: "server.example.", account: "first")
   let guest = Profile(host: "SERVER.example", account: "second")
   let key = Identity(algorithm: "test", fingerprint: "one")
@@ -619,9 +655,9 @@ private struct FakeConnection: HostConnection {
   try store.load()
   try store.update { $0.favourites = [host: ["/notes/a.md", "/notes/b.md"]] }
   let core = try MobileComposition(
-    directory: folder, cache: folder.appending(path: "cache"), keys: DemoKeys())
+    directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys())
   await core.runtime.settled()
-  let prefs = try #require(core.runtime.service(Profiles.self))
+  let prefs = core.profiles
   #expect(prefs.value.places(for: host).map(\.path) == ["/notes/a.md", "/notes/b.md"])
   #expect(prefs.value.favourites == nil)
   let reopened = PreferenceStore(url: store.url, initial: Preferences())
@@ -652,4 +688,125 @@ private struct FakeConnection: HostConnection {
   #expect(entries.first?.place.directory == true)
   #expect(entries.last?.place.directory == false)
   #expect(entries.contains { $0.place.path == DemoHost.report })
+}
+
+/// The preference document as build 44 and earlier wrote it, with each plugin's per-host values at the top level.
+private struct Build44Preferences: Encodable {
+  var hosts: [Profile] = []
+  var history: [Visit] = []
+  var pinnedPlaces: [UUID: [Place]]?
+  var pinnedServices: [UUID: [ServiceAddress]]?
+  var serviceTitles: [UUID: [UInt16: String]]?
+  var localhostChoices: [UUID: [UInt16: Bool]]?
+  var prompts: [UUID: [String: String]]?
+  var destinations: [UUID: Set<Destination>]?
+  var certificates: [UUID: [Destination: CertificateInfo]]?
+  var plugins = PluginChoices()
+  var hostPlugins: [UUID: PluginChoices]?
+}
+
+@Test func aDocumentSavedBeforePluginSettingsLoadsEveryHostsValuesAndForgetsThemWithTheHost() throws {
+  let host = Profile(host: "host", account: "account"), other = UUID()
+  let destination = Destination(name: "printer", port: 443)
+  let certificate = CertificateInfo(subject: "printer", fingerprint: "AA:BB")
+  var old = Build44Preferences(hosts: [host])
+  old.pinnedPlaces = [host.id: [Place(path: "/notes", directory: true)], other: [Place(path: "/runs", directory: nil)]]
+  old.pinnedServices = [host.id: [ServiceAddress(port: 8888, path: "/lab")]]
+  old.serviceTitles = [host.id: [8888: "JupyterLab"]]
+  old.localhostChoices = [host.id: [5173: true]]
+  old.prompts = [host.id: ["/a.png": "a cat"]]
+  old.destinations = [host.id: [destination]]
+  old.certificates = [host.id: [destination: certificate]]
+  var prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(old))
+  #expect(prefs.pinnedPlaces == old.pinnedPlaces)
+  #expect(prefs.pinnedServices == old.pinnedServices)
+  #expect(prefs.serviceTitles == old.serviceTitles)
+  #expect(prefs.localhostChoices == old.localhostChoices)
+  #expect(prefs.prompts == old.prompts)
+  #expect(prefs.destinations == old.destinations)
+  #expect(prefs.certificates == old.certificates)
+  // Saved again, the values are the plugins' own and the former keys are gone.
+  let saved = try JSONEncoder().encode(prefs)
+  let keys = Set((try JSONSerialization.jsonObject(with: saved) as? [String: Any] ?? [:]).keys)
+  #expect(keys.isDisjoint(with: [
+    "pinnedPlaces", "pinnedServices", "serviceTitles", "localhostChoices", "prompts", "destinations", "certificates",
+  ]))
+  #expect(keys.contains("pluginSettings"))
+  #expect(try JSONDecoder().decode(Preferences.self, from: saved) == prefs)
+  prefs.forget(host: host.id)
+  #expect(prefs.pinnedPlaces == [other: [Place(path: "/runs", directory: nil)]])
+  #expect(prefs.pinnedServices == [:] && prefs.serviceTitles == [:] && prefs.localhostChoices == [:])
+  #expect(prefs.prompts == [:] && prefs.destinations == [:] && prefs.certificates == [:])
+  #expect(prefs.pluginSettings.scopes(PromptSearchSettings.self).isEmpty)
+}
+
+/// A file action host that does nothing but answer no; it opens nothing, as a row's Open would.
+@MainActor final class TestActionHost: FileActionHost, FileOpening {
+  var targets: [ViewerFile] = []
+  var shownFile: ViewerFile?
+  var session: (any ViewerSession)?
+  var isBusy = false
+  func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool { true }
+  func confirm(_ question: ActionConfirmation) async -> Bool { false }
+  func report(_ error: Error) {}
+  func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
+  func openTitle(_ context: FileActionContext) -> String { "Open" }
+  func canOpen(_ context: FileActionContext) -> Bool { true }
+  func open(_ context: FileActionContext) {}
+}
+
+/// The mobile reader's scheme, byte for byte: no headers, the HTML page's content security policy in the page, and
+/// the budget an HTML page is held to; a Markdown page's pictures have none, as before the budget was shared.
+@Test @MainActor func theMobileSchemeKeepsItsPolicyAndPlainAnswers() async throws {
+  let policy = MobileScheme.policy
+  #expect(policy.scheme == "relay-document" && policy.headers == nil && policy.metaPolicy == nil)
+  #expect(policy.budget.requests == 128 && policy.budget.bytes == 64 << 20)
+  #expect(MobileScheme.markdownPolicy.budget.requests == .max && MobileScheme.markdownPolicy.budget.bytes == .max)
+  #expect(MobileScheme.htmlPolicy(internet: false).metaPolicy
+    == "default-src 'none'; img-src data: relay-document:; style-src 'unsafe-inline' relay-document:; font-src data: relay-document:; script-src 'unsafe-inline' relay-document:; media-src relay-document:; connect-src relay-document:; frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'")
+  #expect(MobileScheme.htmlPolicy(internet: true).metaPolicy
+    == "default-src 'none'; img-src data: relay-document: https: http:; style-src 'unsafe-inline' relay-document: https: http:; font-src data: relay-document: https: http:; script-src 'unsafe-inline' relay-document: https: http:; media-src relay-document: https: http:; connect-src relay-document: https: http:; frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'")
+  #expect(MobileScheme.htmlPolicy(internet: false).page("<p>x</p>")
+    == "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\""
+      + MobileScheme.htmlPolicy(internet: false).metaPolicy! + "\"><p>x</p>")
+
+  let page = DocumentSchemeHandler(path: "/notes/report.html", html: "<p>x</p>", files: FakeFiles(), folderOnly: true)
+  #expect(page.policy.budget.requests == 128)
+  let (main, data) = try #require(try await page.answer(URLRequest(url: page.scheme.mainURL)))
+  #expect(!(main is HTTPURLResponse) && main.mimeType == "text/html" && main.textEncodingName == "utf-8")
+  #expect(data == Data("<p>x</p>".utf8))
+  let image = try #require(URL(string: "art.png", relativeTo: page.scheme.mainURL)?.absoluteURL)
+  let (picture, _) = try #require(try await page.answer(URLRequest(url: image)))
+  #expect(!(picture is HTTPURLResponse) && picture.mimeType == "image/png" && picture.textEncodingName == nil)
+  #expect(DocumentSchemeHandler(path: "/notes/a.md", html: "", files: nil).policy.budget.requests == .max)
+}
+
+/// The plugins keep the ids build 44 saved its choices under, so the app's and each host's choices written by build 44
+/// read as before: every plugin build 44 had, flipped from its default for the app, and back again for one host. A
+/// plugin added since is not in such a file and is not asked about.
+@Test func build44PluginChoicesLoadForTheAppAndEachHost() throws {
+  let build44 = [
+    "data-saver", "delete-undo", "favorites", "file-search", "host-network", "html-scripts", "localhost", "log-follow",
+    "more-images", "notebook-preview", "paper", "pinned-services", "prompt-search", "service-labels", "table-preview",
+  ]
+  let plugins = try build44.map { id in
+    try #require(MobileComposition.plugins.descriptors.first { $0.id == id || $0.formerIDs.contains(id) }, "\(id)")
+  }
+  let host = Profile(host: "host", account: "account")
+  // Saved under the ids build 44 wrote.
+  let app = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, !$1.isOnByDefault) })
+  let own = Dictionary(uniqueKeysWithValues: zip(build44, plugins).map { ($0, $1.isOnByDefault) })
+  // Choices as build 44 encoded them: a plain object of ids.
+  func choices(_ overrides: [String: Bool]) throws -> PluginChoices {
+    try JSONDecoder().decode(PluginChoices.self, from: JSONSerialization.data(withJSONObject: overrides))
+  }
+  var old = Build44Preferences(hosts: [host])
+  old.plugins = try choices(app)
+  old.hostPlugins = [host.id: try choices(own)]
+  let prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(old))
+  for plugin in plugins {
+    #expect(prefs.plugins.isEnabled(plugin) == !plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: host.id) == plugin.isOnByDefault, "\(plugin.id)")
+    #expect(prefs.enabled(plugin, host: UUID()) == !plugin.isOnByDefault, "\(plugin.id)")
+  }
 }

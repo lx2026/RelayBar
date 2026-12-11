@@ -1,0 +1,42 @@
+#if os(macOS)
+import AppKit
+import Composition
+import CompositionFixtures
+@testable import CompositionUI
+import Foundation
+import ReaderCore
+import SwiftUI
+import Testing
+
+@testable import MobileCore
+
+/// Plugins defined only in this test target, mounted through the app's reader plugins input in each host's realm. No
+/// production file or screen names them.
+enum MobileScreenTestPlugins {
+  static let heading = PluginHeading(title: "Tests", position: 100)
+  static let field = "mobile-screen-test-field"
+  static let reason = "The sample feature could not start."
+  /// Adds an extension to the image kind, which stays in effect, while its own feature fails to start. Off app-wide,
+  /// on for the demo host: a failure beside a host's own choice.
+  static let failing = PluginDescriptor(
+    id: "mobile-screen-test-failing", title: "Failing Sample", summary: "Its feature cannot start.",
+    symbol: "testtube.2", isOnByDefault: false, group: heading, position: 30)
+
+  static let plugins: [Plugin] = [
+    SampleKindPlugin.screenPlugin,
+    Plugin(
+      describedBy: failing, declares: failingExtension.declarations(), parts: [failingExtension],
+      nodes: [.at(ReaderSite.self) { _ in [FeatureNode("mobile-screen-test.failing") { Failing() }] }]),
+  ]
+  static let failingExtension = ReaderExtension(
+    id: "mobile-screen-test-failing",
+    additions: [KindAddition(id: "mobile-screen-test-addition", kind: "image", extensions: ["mscrtst"])])
+
+  struct Failing: Feature {
+    @MainActor func run(_ context: FeatureContext) async throws {
+      throw CompositionError(MobileScreenTestPlugins.reason)
+    }
+  }
+}
+
+#endif

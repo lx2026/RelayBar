@@ -1,3 +1,4 @@
+import Composition
 import HouseStyle
 import MobileCore
 import SwiftUI
@@ -77,6 +78,8 @@ struct OpenServices: View {
   let disconnect: () -> Void
   var showHosts: (() -> Void)? = nil
   var preview: (Profile, ServiceAddress) -> ServicePreview? = { _, _ in nil }
+  /// The plugin a website needs on its host while that plugin's node is not mounted there.
+  var missing: (Profile, ServiceAddress) -> PluginDescriptor? = { _, _ in nil }
   let done: () -> Void
   let new: () -> Void
   let open: (Profile, ServiceAddress) -> Void
@@ -135,7 +138,7 @@ struct OpenServices: View {
                               ?? "Website"
                           )
                           .mobileFont(16, .semibold)
-                          if let plugin = data.missingPlugin(for: address, host: host.id) {
+                          if let plugin = missing(host, address) {
                             Text("Turn on " + plugin.title).secondaryText()
                           }
                           Text(

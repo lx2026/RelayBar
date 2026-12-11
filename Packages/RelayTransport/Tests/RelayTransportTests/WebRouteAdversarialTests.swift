@@ -46,7 +46,7 @@ private func probe<R: Sendable>(_ port: UInt16, _ body: @escaping @Sendable (Pee
         }
     return try await socket.executeThenClose { input, output in
         let peer = Peer(channel: socket.channel, input: SocketReader(input), output: output)
-        let timer = peer.timeout(.seconds(5))
+        let timer = peer.timeout(.seconds(30))  // only catches a hang
         defer { timer.cancel() }
         return try await body(peer)
     }

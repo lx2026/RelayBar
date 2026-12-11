@@ -37,6 +37,7 @@ Each saved item is a forwarding profile: one SSH connection plus an ordered, non
 - Editing an active profile stops it before replacing its definition.
 - Changing only a group tag, moving a profile, renaming a group, or ungrouping members is metadata-only and preserves process phase, retries, pending browser work, runtime ports, and process ownership.
 - Deleting a profile cancels its connection, control operation, retry, pending browser launch, runtime ports, and owned temporary artifacts.
+- A profile's connection is one SSH master, started with the options and the kind of private control folder the reader's remote-file sessions use, plus the profile's own ([Process lifecycle](process-lifecycle.md#launch)).
 - Definitions persist immediately after add, edit, delete, move, rename, or ungroup operations.
 - With the Website Labels plugin on, a running profile's row shows what answered on its browser rule after the host: `<host> · <name>`, `· responding` when the page has no recognisable name, or `· no response`. The name is a recognised product (ComfyUI, Jupyter, TensorBoard, Stable Diffusion WebUI, Open WebUI, Gradio) or the page title. In the row's rule menu a labelled rule's title gains ` · <name>`. Labels disappear when the profile stops running. With the plugin off the list is unchanged. The request limits are in [Security boundaries](../shared/security-boundaries.md).
 

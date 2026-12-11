@@ -1,5 +1,5 @@
+import PreviewSupport
 import Composition
-import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -37,22 +37,28 @@ package actor DocumentCache {
   }
   private var previewSlots = 4
   private var previewWaiters: [(id: UUID, ready: CheckedContinuation<Bool, Never>)] = []
-  private var thumbnailSlots = 2
-  private var thumbnailWaiters: [CheckedContinuation<Void, Never>] = []
+  private let thumbnailSlots = AsyncSemaphore(slots: 2)
   private var records: [String: Record] = [:]
   private var generations: [UUID: UInt64] = [:]
   private let directory: URL
+  /// Where a file too large to keep is put while it is mapped: beside the cache's own `v2` folder, inside the
+  /// folder the cache was given, so the cache's clean-up of `v2` never meets it and nothing outside the cache's
+  /// folder is touched by clearing it.
+  package nonisolated let transientFolder: URL
   private let budget: Int
   private var index: URL { directory.appending(path: "index.json") }
 
   package init(directory: URL, budget: Int = 256 << 20) {
     self.directory = directory.appending(path: "v2")
+    self.transientFolder = directory.appending(path: "transient")
     self.budget = max(0, budget)
     if let data = try? Data(contentsOf: self.directory.appending(path: "index.json")),
       let saved = try? JSONDecoder().decode([String: Record].self, from: data)
     {
       records = saved
     }
+    // A temporary file left by a reader that stopped before removing it.
+    try? FileManager.default.removeItem(at: transientFolder)
     let live = Set(records.values.map { $0.name.uuidString })
     for url
       in (try? FileManager.default.contentsOfDirectory(
@@ -65,7 +71,7 @@ package actor DocumentCache {
   private func id(_ key: CacheIdentity) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    return SHA256.hash(data: try encoder.encode(key)).map { String(format: "%02x", $0) }.joined()
+    return ContentDigest.sha256Hex(try encoder.encode(key))
   }
 
   private func commit(_ next: [String: Record]) throws {
@@ -158,7 +164,15 @@ package actor DocumentCache {
     }
   }
 
-  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int) async throws -> CachedFile {
+  /// Reads the file at `key`, from the cache when its stamp still matches. A file larger than `keepsAtMost` opens but
+  /// is not kept for offline reading: its bytes are put in a temporary file that is mapped and removed at once, so
+  /// its space is given back when the reader lets go of it.
+  ///
+  /// `held` is the file a reader's screen still holds, as one too large to keep: while its stamp matches, it is used
+  /// again rather than read whole again, as when the screen comes back from the background or the host reconnects.
+  func load(_ key: CacheIdentity, files: any RemoteFiles, limit: Int, keepsAtMost: Int? = nil, held: CachedFile? = nil)
+    async throws -> CachedFile
+  {
     let generation = generations[key.profile, default: 0]
     let stamp = try await files.stat(key.path)
     guard !stamp.directory, stamp.size ?? 0 <= UInt64(limit) else {
@@ -168,17 +182,34 @@ package actor DocumentCache {
     if stamp.modified != nil, stamp.size != nil, let previous = hit(identifier, matching: stamp) {
       return previous
     }
+    if stamp.modified != nil, stamp.size != nil, let held, held.stamp == stamp, held.data.count <= limit {
+      return held
+    }
     let data = try await files.read(key.path, limit: limit)
     guard data.count <= limit, try await files.stat(key.path) == stamp,
       stamp.size.map({ $0 == data.count }) ?? true
     else { throw CompositionError("The file changed while it was being read. Open it again.") }
     try Task.checkCancellation()
+    if let keepsAtMost, data.count > keepsAtMost {
+      if records[identifier] != nil { try? commit(records.filter { $0.key != identifier }) }
+      return CachedFile(stamp: stamp, data: (try? transient(data)) ?? data, date: Date())
+    }
     let file = CachedFile(stamp: stamp, data: data, date: Date())
     // Caching is best effort: a full disk must not stop a document that has arrived from opening.
     if generation == generations[key.profile, default: 0] {
       try? store(file, key: identifier, profile: key.profile)
     }
     return file
+  }
+
+  /// `data` as a mapped temporary file, removed from the folder at once; the bytes stay readable until let go.
+  private func transient(_ data: Data) throws -> Data {
+    let folder = transientFolder
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try data.write(to: url)
+    return try Data(contentsOf: url, options: .alwaysMapped)
   }
 
   private func cancelPreview(_ id: UUID) {
@@ -238,18 +269,8 @@ package actor DocumentCache {
     let identifier = try id(key) + "-thumbnail"
     let generation = generations[key.profile, default: 0]
     if stamp.modified != nil, let cached = hit(identifier, matching: stamp) { return cached.data }
-    if thumbnailSlots > 0 {
-      thumbnailSlots -= 1
-    } else {
-      await withCheckedContinuation { thumbnailWaiters.append($0) }
-    }
-    defer {
-      if thumbnailWaiters.isEmpty {
-        thumbnailSlots += 1
-      } else {
-        thumbnailWaiters.removeFirst().resume()
-      }
-    }
+    await thumbnailSlots.acquire()
+    defer { thumbnailSlots.release() }
     try Task.checkCancellation()
     let original: Data
     if let ranged = files as? any RangeFiles {

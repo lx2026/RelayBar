@@ -49,7 +49,7 @@ struct SystemRecoveryEvents: RecoveryEvents {
 /// Reconnect on Wake. A wake or a returning network makes every waiting retry now instead of at the end
 /// of its backoff. Events are debounced, so a wake followed by a network change causes one retry.
 struct RecoveryFeature: Feature {
-    var debounce: Duration = .seconds(2)
+    @Constant var debounce: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
     @Constant var events: any RecoveryEvents
     @Need(RelayServices.Tunnels.self) var tunnels
 
@@ -63,7 +63,7 @@ struct RecoveryFeature: Feature {
                 wait?.cancel()
                 wait = try? context?.task("retry debounce") { [weak context] in
                     do {
-                        try await Task.sleep(for: debounce)
+                        try await debounce()
                     } catch {
                         return
                     }

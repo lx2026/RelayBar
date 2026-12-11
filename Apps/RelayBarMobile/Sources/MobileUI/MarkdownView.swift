@@ -8,16 +8,20 @@ enum HeadingTracking {
 }
 
 #if os(iOS)
+  import DocumentReview
   import HouseStyle
   import MarkdownRendering
   import MobileCore
+  import ReaderCore
   import SwiftUI
   import UniformTypeIdentifiers
   import WebKit
 
   struct MarkdownView: UIViewRepresentable {
     var find: ReaderFind? = nil
-    var comments: ReaderComments?
+    var tools: PageTools?
+    /// Learns whether a field inside the page has the focus, for the reader's keys.
+    var typing: PageTyping? = nil
     var literal = false
     var onReady: (WKWebView) async -> Void = { _ in }
     let html: String
@@ -29,7 +33,10 @@ enum HeadingTracking {
     let blocks: [String]
     @Binding var headings: [OutlineHeading]
     @Binding var jump: Int?
+    var onLink: (ReaderLink) -> Void = { _ in }
     var track: (Int?, Double) -> Void = { _, _ in }
+    /// Told once the page is on show at its reading position.
+    var onShown: () -> Void = {}
     let save: (ReadingPosition, String?) -> Void
 
     @Environment(\.dynamicTypeSize) var typeSize
@@ -37,17 +44,19 @@ enum HeadingTracking {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
       let config = WKWebViewConfiguration()
-      ReaderFind.install(in: config)
+      ReaderFind.install(in: config, typing: typing)
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "relay-document")
-      comments?.install(in: config)
+      tools?.install(in: config)
       let view = ReviewWebView(frame: .zero, configuration: config)
-      view.comments = comments
+      view.tools = tools
       view.navigationDelegate = context.coordinator
       view.scrollView.delegate = context.coordinator
       view.isOpaque = false
       view.backgroundColor = .clear
+      // Hidden until the page is at its reading position, so its top is never shown first (Task 119).
+      view.alpha = 0
       return view
     }
 
@@ -65,7 +74,7 @@ enum HeadingTracking {
         Task { @MainActor in
           jump = nil
           _ = try? await view.callAsyncJavaScript(
-            "document.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView()",
+            "document.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({behavior: (window.readerMotion || {}).smooth ? 'smooth' : 'auto'})",
             arguments: ["index": index], in: nil, contentWorld: .defaultClient)
         }
       }
@@ -82,24 +91,30 @@ enum HeadingTracking {
       var parent: MarkdownView
       var loaded: UUID?
       var restored = false
-      let handler: DocumentSchemeHandler
+      let handler: MobileCore.DocumentSchemeHandler
       var mainURL: URL { handler.scheme.mainURL }
       var nextCapture = ContinuousClock.now
       weak var web: WKWebView?
       init(_ parent: MarkdownView) {
         self.parent = parent
-        handler = DocumentSchemeHandler(
+        handler = MobileCore.DocumentSchemeHandler(
           path: parent.path, html: parent.pageHTML, files: parent.files)
       }
 
       func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
         -> WKNavigationActionPolicy
       {
-        if action.navigationType == .linkActivated, let url = action.request.url,
-          let index = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: parent.token),
-          parent.blocks.indices.contains(index)
-        {
-          UIPasteboard.general.string = parent.blocks[index]
+        if action.navigationType == .linkActivated, let url = action.request.url {
+          let link = ReaderLink.classify(url, page: mainURL, token: parent.token)
+          switch link {
+          case .copy(let index):
+            if parent.blocks.indices.contains(index) { UIPasteboard.general.string = parent.blocks[index] }
+          case .anchor(let fragment):
+            _ = try? await webView.callAsyncJavaScript(
+              ReaderLink.scrollScript, arguments: ["fragment": fragment], in: nil, contentWorld: .defaultClient)
+          default: parent.onLink(link)
+          }
+          return .cancel
         }
         return action.request.url == mainURL && action.navigationType == .other
           && action.targetFrame?.isMainFrame == true ? .allow : .cancel
@@ -131,8 +146,21 @@ enum HeadingTracking {
           parent.find?.attach(webView, literal: parent.literal)
           await parent.onReady(webView)
           restored = true
+          reveal(webView)
           capture()
         }
+      }
+      func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { reveal(webView) }
+      func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        reveal(webView)
+      }
+      /// Fades the page in where it will be read.
+      func reveal(_ webView: WKWebView) {
+        guard webView.alpha < 1 else { return }
+        UIView.animate(withDuration: Motion.fadeDuration(Motion.content), delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+          webView.alpha = 1
+        }
+        parent.onShown()
       }
       func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ContinuousClock.now >= nextCapture, restored else { return }

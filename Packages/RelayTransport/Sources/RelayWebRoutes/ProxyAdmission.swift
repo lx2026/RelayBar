@@ -33,11 +33,11 @@ actor ProxyAdmission {
             return true
         }
         guard queue.count < limits.queuedOpens else { return false }
-        let deadline = ContinuousClock.now + limits.queueTimeout
+        let clock = limits.clock, deadline = clock.now() + limits.queueTimeout
         return await withTaskCancellationHandler {
             await withCheckedContinuation { result in
                 let timer = Task {
-                    do { try await Task.sleep(until: deadline, clock: .continuous) }
+                    do { try await clock.sleep(deadline) }
                     catch { return }
                     withdraw(id)
                 }
@@ -70,7 +70,7 @@ actor ProxyAdmission {
         while available && !queue.isEmpty {
             let waiter = queue.removeFirst()
             waiter.timer.cancel()
-            let admitted = ContinuousClock.now < waiter.deadline
+            let admitted = limits.clock.now() < waiter.deadline
             if admitted { reserve(waiter.id) }
             waiter.result.resume(returning: admitted)
         }

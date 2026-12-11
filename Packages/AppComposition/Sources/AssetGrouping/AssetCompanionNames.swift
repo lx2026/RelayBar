@@ -1,4 +1,5 @@
 import PreviewSupport
+import ReaderCore
 import Foundation
 
 /// Shared filename grouping, independent of companion extension or suffix vocabulary.
@@ -8,13 +9,16 @@ public enum AssetCompanionNames {
     return PreviewFileTypes.markdown.contains(ext) || PreviewFileTypes.html.contains(ext)
   }
   public static func isPrimary(_ path: String) -> Bool { isMedia(path) || isDocument(path) }
-  public static func isMedia(_ path: String) -> Bool {
-    isMedia(path, extendedImages: true)
+  /// Whether a file owns companions wherever every shipped kind addition is on: how archives, exports and a host's
+  /// listing group files, which do not change with a place's plugins.
+  public static func isMedia(_ path: String) -> Bool { isMedia(path, media: allMedia) }
+  /// Whether a file owns companions in a place whose media extensions are `media` (`PlaceKinds.mediaExtensions`).
+  public static func isMedia(_ path: String, media: Set<String>) -> Bool {
+    media.contains((path as NSString).pathExtension.lowercased())
   }
-  public static func isMedia(_ path: String, extendedImages: Bool) -> Bool {
-    let ext = (path as NSString).pathExtension.lowercased()
-    return PreviewFileTypes.images(extended: extendedImages).contains(ext) || PreviewFileTypes.video.contains(ext)
-  }
+  /// Images and video, with every shipped kind addition's extensions.
+  private static let allMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
+    .union(KindAddition.shipped.flatMap(\.extensions))
   /// Extensions that could own companions when v1 archives were introduced.
   public static let originalArchiveMedia = PreviewFileTypes.coreImages.union(PreviewFileTypes.video)
   public static let originalArchivePrimaries = originalArchiveMedia.union(PreviewFileTypes.html).union(["md", "markdown"])
@@ -36,18 +40,29 @@ public enum AssetCompanionNames {
     groups(media: media, files: files, excluding: isPrimary)
   }
 
+  /// Names are matched as before, as Swift characters, and a match must then be the owner's own bytes: two Unicode
+  /// spellings of one name are two files on the host. An owner whose name has another spelling among the owners is
+  /// ambiguous and gets no companions, so a group, and anything deleted or archived with it, never takes a file that
+  /// belongs to the other spelling. (A byte compare here rather than DocumentReview's `isSamePath`, which this target
+  /// does not depend on.)
   private static func groups(media: [String], files: [String], excluding primary: (String) -> Bool) -> [String: [String]] {
+    func sameBytes(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
     let owners = media.filter(isMedia)
-    let exact = Set(owners)
+    let exact = Dictionary(grouping: owners) { $0 }
     let stems = Dictionary(grouping: owners) { ($0 as NSString).deletingPathExtension }
     var result: [String: [String]] = [:]
-    for file in files where !primary(file) && !exact.contains(file) && !(file as NSString).lastPathComponent.hasPrefix(".") {
+    for file in files where !primary(file) && exact[file] == nil && !(file as NSString).lastPathComponent.hasPrefix(".") {
       var prefix = file
       while !(prefix as NSString).pathExtension.isEmpty {
         prefix = (prefix as NSString).deletingPathExtension
-        if exact.contains(prefix) { result[prefix, default: []].append(file); break }
+        if let same = exact[prefix] {
+          if same.allSatisfy({ sameBytes($0, prefix) }) { result[same[0], default: []].append(file) }
+          break
+        }
         if let owners = stems[prefix] {
-          if owners.count == 1 { result[owners[0], default: []].append(file) }
+          if owners.count == 1, sameBytes((owners[0] as NSString).deletingPathExtension, prefix) {
+            result[owners[0], default: []].append(file)
+          }
           break
         }
       }

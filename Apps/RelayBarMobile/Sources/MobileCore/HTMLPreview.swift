@@ -1,3 +1,6 @@
+import Composition
+import ReaderCore
+import DocumentReview
 import Foundation
 import Network
 import RelayWebRoutes
@@ -8,25 +11,22 @@ import WebKit
   package let web: WKWebView
   package let handler: DocumentSchemeHandler
   package var onReady: ((WKWebView) async -> Void)?
+  /// A tapped link the page does not keep to itself (Task 117).
+  package var onLink: ((ReaderLink) -> Void)?
   package weak var find: ReaderFind?
   private let demoProxy: SOCKSProxy?
   private let host: String?
   private let internet: Bool
-  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil) async throws
+  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, tools: PageTools? = nil,
+                    typing: PageTyping? = nil) async throws
   {
     self.host = host
     self.internet = internet
-    let sources = internet ? "relay-document: https: http:" : "relay-document:"
-    let csp =
-      "default-src 'none'; img-src data: \(sources); style-src 'unsafe-inline' \(sources); font-src data: \(sources); script-src 'unsafe-inline' \(sources); media-src \(sources); connect-src \(sources); frame-src 'none'; form-action 'none'; base-uri 'none'; worker-src 'none'; webrtc 'block'"
     handler = DocumentSchemeHandler(
       // As on the Mac: a leading doctype keeps the page out of quirks mode once the policy precedes it.
-      path: path,
-      html: "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\">"
-        + html,
-      files: files, folderOnly: true)
+      path: path, html: MobileScheme.htmlPolicy(internet: internet).page(html), files: files, folderOnly: true)
     let config = WKWebViewConfiguration()
-    ReaderFind.install(in: config)
+    ReaderFind.install(in: config, typing: typing)
     config.websiteDataStore = .nonPersistent()
     if let demo = files as? DemoHost {
       let server = try await SOCKSProxy.start(privateName: DemoHost.referenceHost, opener: demo)
@@ -46,11 +46,11 @@ import WebKit
     config.userContentController.addUserScript(WKUserScript(
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     config.defaultWebpagePreferences.allowsContentJavaScript = scripts
-    config.setURLSchemeHandler(handler, forURLScheme: "relay-document")
-    comments?.install(in: config)
+    config.setURLSchemeHandler(handler, forURLScheme: MobileScheme.policy.scheme)
+    tools?.install(in: config)
     #if os(iOS)
       let reader = ReviewWebView(frame: .zero, configuration: config)
-      reader.comments = comments
+      reader.tools = tools
       web = reader
     #else
       web = WKWebView(frame: .zero, configuration: config)
@@ -103,7 +103,28 @@ import WebKit
   package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
     -> WKNavigationActionPolicy
   {
-    action.targetFrame?.isMainFrame == true && action.request.url == handler.scheme.mainURL
+    if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true,
+      let url = action.request.url
+    {
+      let link = ReaderLink.classify(url, page: handler.scheme.mainURL, token: "")
+      if case .anchor(let fragment) = link {
+        _ = try? await webView.callAsyncJavaScript(
+          ReaderLink.scrollScript, arguments: ["fragment": fragment], in: nil, contentWorld: .defaultClient)
+      } else {
+        onLink?(link)
+      }
+      return .cancel
+    }
+    return action.targetFrame?.isMainFrame == true && action.request.url == handler.scheme.mainURL
       ? .allow : .cancel
   }
 }
+
+
+package enum HTMLScripts: ServiceKey { package typealias Value = Bool }
+/// HTML Scripts: lets the reader run a page's scripts in this realm.
+struct HTMLScriptsFeature: Feature {
+  @Offer(HTMLScripts.self) var scripts
+  func run(_ context: FeatureContext) async throws { scripts.set(true) }
+}
+

@@ -1,36 +1,26 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import ImageIO
+import MarkdownRendering
 import MobileCore
+import ReaderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct OriginalFile: Transferable {
+struct OriginalFile: Transferable {
   let url: URL
   static var transferRepresentation: some TransferRepresentation {
     FileRepresentation(exportedContentType: .data) { SentTransferredFile($0.url) }
   }
 }
 
-struct ReaderMarks: Hashable {
-  let words: [String]
-  let line: Int
-}
-
-extension EnvironmentValues {
-  @Entry var readerMarks: ReaderMarks?
-}
-
-struct OutlineHeading {
-  let text: String
-  let level: Int
-}
 
 private struct ReaderUpdate: Equatable {
   var generation: Int
-  var choices: PluginChoices
-  var local: PluginChoices?
+  /// The plugins the running tree mounts for the host, so the page opens again when one comes or goes.
+  var mounted: [String]
 }
 
 struct ReaderScreen: View {
@@ -39,26 +29,35 @@ struct ReaderScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var reader: ServicePort<Reader>
+  /// The form the host's documents are drawn in, from what its realm's plugins declare: the source the host's scenes
+  /// read too, right before the reader loads.
+  private var paperForm: HouseForm { core.catalog(for: profile).form }
   @ObservedObject var scriptPort: ServicePort<Bool>
   @ObservedObject var files: ServicePort<any RemoteFiles>
   @Environment(\.readerMarks) private var marks
   @Environment(\.galleryRows) var facts
   @State private var siblings: [String] = []
   @State private var position: String?
+  @StateObject private var questions = ActionQuestions()
   @Environment(\.padReader) private var pad
   @Environment(\.readerControls) private var controls
   @Environment(\.readerFocused) var focused
   @Environment(\.renderingGallery) var snapshot
   @Environment(\.splitReader) private var split
   var openFolder: (String) -> Void = { _ in }
+  /// Opens a file a link in the page points to.
+  var openDocument: (String) -> Void = { _ in }
   var orderedPaths: [String] = []
-  @State private var currentHeading: Int?
-  @State private var progress = 0.0
   @State private var width: CGFloat = 0
   var galleryOutline = false
   var galleryHeadings: [String] = []
   var galleryInternet: Bool?
-  @State private var preview: HTMLPreview?
+  /// A link's notice or a video download's progress, for the screen gallery.
+  var galleryNotice: String?
+  var galleryFetched: Int64?
+  /// The reader's message in place of a file, for the screen gallery.
+  var galleryError: String?
+  @State private var mountedPlugins: [String] = []
   @State private var local: URL?
   @State private var playbackURL: URL?
   @State private var exporting = false
@@ -67,25 +66,41 @@ struct ReaderScreen: View {
   var galleryImage: CGImage? = nil
   @State var document: ReadDocument?
   @Environment(\.scenePhase) private var phase
-  @StateObject var comments = ReaderComments()
+  /// The tools on the page, one of each the app's plugins declare.
+  @StateObject var pageTools = PageTools(MobileComposition.plugins.pageTools)
   @StateObject var find = ReaderFind()
+  /// The viewer on show, made from the definition of the file's viewer.
+  @StateObject var stage = ViewerStage()
   @FocusState private var findFocused: Bool
+  /// Whether a field inside the page on show has the focus, and whether any other field of the app has: the reader's
+  /// keys are never taken while text is typed (`ReaderKeyRoute`).
+  @StateObject private var pageTyping = PageTyping()
+  @StateObject private var textEntry = TextEntryWatch()
   @State private var clearedMarks: ReaderMarks?
-  @State private var source = false
   @State private var outline = false
-  @State private var headings: [OutlineHeading] = []
-  @State private var jump: Int?
   @State private var error = ""
+  /// A short notice for a link the reader did not open; it goes after seven seconds, as in RelayBar.
+  @State private var notice: String?
+  @State private var noticeTimer: Task<Void, Never>?
+  /// Bytes of a video downloaded so far, while it is being downloaded.
+  @State private var fetched: Int64?
+  // Not private: it has no property wrapper, so Swift 6.2 counts it in the memberwise initializer and makes that private.
+  var openLink = ScreenEffects.LinkOpener()
+  /// Told when the file is drawn, so the file before can give way to it (Task 119).
+  @Environment(\.contentSwap) private var contentSwap
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let doc = document {
+        let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+        let session = stage.session(for: doc)
+        let host = actionHost(doc)
         Group {
           HStack {
             if let inset = controls?.leadingInset, inset > 0 {
               Color.clear.frame(width: inset - 8, height: 1)
             }
-            if let controls {
+            if controls != nil {
               let parent = (path as NSString).deletingLastPathComponent
               let paths = orderedPaths.contains(path) ? orderedPaths : siblings
               if !split && (width >= 820 || width == 0) {
@@ -96,22 +111,19 @@ struct ReaderScreen: View {
                     .lineLimit(1)
                 }.accessibilityLabel("Back to " + parent)
                 if let i = paths.firstIndex(of: path) {
-                  IconButton(label: "Previous file", symbol: "chevron.up", circle: false) {
-                    controls.open(paths[i - 1])
-                  }.disabled(i == 0)
+                  // Previous and Next either side of the file's position.
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                                    including: { $0.order ?? 0 < 1 }, content: navigationButton)
                   Text("\(i + 1) of \(paths.count)").secondaryText().fixedSize()
-                  IconButton(label: "Next file", symbol: "chevron.down", circle: false) {
-                    controls.open(paths[i + 1])
-                  }.disabled(i + 1 == paths.count)
+                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                                    including: { $0.order ?? 0 >= 1 }, content: navigationButton)
                 }
               } else {
                 Menu {
                   Button("Back to " + (parent as NSString).lastPathComponent) { openFolder(parent) }
                   if let i = paths.firstIndex(of: path) {
                     Text("\(i + 1) of \(paths.count)")
-                    Button("Previous file") { controls.open(paths[i - 1]) }.disabled(i == 0)
-                    Button("Next file") { controls.open(paths[i + 1]) }.disabled(
-                      i + 1 == paths.count)
+                    PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
                   }
                 } label: {
                   Glyph("chevron.left").frame(width: 32, height: 44)
@@ -132,7 +144,7 @@ struct ReaderScreen: View {
                 openFolder((path as NSString).deletingLastPathComponent)
               } label: {
                 Text(
-                  doc.isImage
+                  Self.captionsImage(doc)
                     ? imageCaption(path, position: facts[path]?.position ?? position)
                     : displayPath(
                       (path as NSString).deletingLastPathComponent,
@@ -141,58 +153,64 @@ struct ReaderScreen: View {
               }.accessibilityLabel("Open folder " + (path as NSString).deletingLastPathComponent)
             }
             Spacer()
-            if doc.isImage {
-              if let actions = core.runtime.service(FileActions.self, realm: profile.realm) {
-                Entries(registry: actions) { entries in
-                  if let favourite = entries.first(where: { $0.id == "favourite" }) {
-                    let saved = profiles.value.places(for: profile.id).contains { $0.path == path }
-                    IconButton(
-                      label: saved ? "Unpin" : "Pin",
-                      symbol: saved ? "pin.fill" : "pin", circle: false
-                    ) {
-                      do { try favourite.perform(path) {} } catch {
-                        self.error = error.localizedDescription
+            switch Self.barControl(doc) {
+            case .pin:
+              // The file on show's actions on the bar, such as Pin, each by its symbol: an action placed here without
+              // one is refused when it is given.
+              PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
+                IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                  action.start(context)
+                }.card(22)
+              }
+            case .outline:
+              // The outline, as a Markdown file's, for a viewer with no Source switch.
+              if !pad && !split && session.outline != nil {
+                Button {
+                  outline = true
+                } label: {
+                  Glyph("list.bullet").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("On this page").buttonStyle(.plain).card(22)
+              }
+            case .sourceSwitch:
+              if let toggle = session.sourceToggle {
+                let source = toggle.showsSource
+                if pad && !split && width >= 700 {
+                  HStack(spacing: 0) {
+                    ForEach([false, true], id: \.self) { value in
+                      Button {
+                        toggle.setShowsSource(value)
+                      } label: {
+                        Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
+                          .padding(.horizontal, 12).frame(height: 30)
+                          .background(
+                            value == source ? HouseColor.card : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7))
+                      }.accessibilityAddTraits(value == source ? .isSelected : [])
+                    }
+                  }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
+                } else if !split {
+                  HStack(spacing: 0) {
+                    if !pad && session.outline != nil {
+                      Button {
+                        outline = true
+                      } label: {
+                        Glyph("list.bullet").frame(width: 44, height: 44)
                       }
-                    }.card(22)
-                  }
+                      .accessibilityLabel("On this page")
+                    }
+                    Button {
+                      toggle.setShowsSource(!source)
+                    } label: {
+                      Glyph(
+                        source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
+                      ).frame(width: 44, height: 44)
+                    }.accessibilityLabel(source ? "Show rendered" : "Show source")
+                  }.buttonStyle(.plain).card(22)
                 }
               }
-            } else if doc.html != nil {
-              if pad && !split && width >= 700 {
-                HStack(spacing: 0) {
-                  ForEach([false, true], id: \.self) { value in
-                    Button {
-                      source = value
-                    } label: {
-                      Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
-                        .padding(.horizontal, 12).frame(height: 30)
-                        .background(
-                          value == source ? HouseColor.card : Color.clear,
-                          in: RoundedRectangle(cornerRadius: 7))
-                    }.accessibilityAddTraits(value == source ? .isSelected : [])
-                  }
-                }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
-              } else if !split {
-                HStack(spacing: 0) {
-                  if !pad && !doc.isHTML {
-                    Button {
-                      outline = true
-                    } label: {
-                      Glyph("list.bullet").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("On this page")
-                  }
-                  Button {
-                    source.toggle()
-                  } label: {
-                    Glyph(
-                      source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
-                    ).frame(width: 44, height: 44)
-                  }.accessibilityLabel(source ? "Show rendered" : "Show source")
-                }.buttonStyle(.plain).card(22)
-              }
             }
-            if pad, width < 1000 || focused, doc.html != nil, !doc.isHTML, !source {
+            if pad, width < 1000 || focused, Self.offersOutline(session) {
               IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
                 outline.toggle()
               }
@@ -206,44 +224,15 @@ struct ReaderScreen: View {
                 label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                 action: controls.split)
             }
-            if !doc.isVideo && !doc.isImage && files.value?.reviewFiles != nil {
-              Button {
-                comments.listed = true
-              } label: {
-                HStack(spacing: 4) {
-                  Image(systemName: "text.bubble")
-                  Text(String(comments.entries.filter { $0.status == .open }.count)).monospacedDigit()
-                }.mobileFont(15, .medium).fixedSize().mobileControlTarget()
-              }.accessibilityLabel("Comments, " + String(comments.entries.filter { $0.status == .open }.count) + " open")
-              .popover(isPresented: $comments.listed) {
-                ReaderCommentList(comments: comments).frame(idealWidth: 420, idealHeight: 560).presentationCompactAdaptation(.sheet)
-              }
-              .popover(isPresented: Binding(get: { comments.draft != nil }, set: { if !$0 { comments.draft = nil } })) {
-                if let draft = comments.draft {
-                  ReaderCommentEditor(quote: draft.quote.exact, bodyText: "", comments: comments, save: comments.add)
-                    .commentEditorPresentation()
-                }
+            if Self.takesPageTools(doc) {
+              ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
+                made.views.button(made.tool)
               }
             }
             #if os(iOS)
               Menu {
-                if !doc.isImage && !doc.isVideo {
-                  Button("Find in Document") {
-                    find.presented = true
-                    findFocused = true
-                  }.keyboardShortcut("f")
-                }
-                if let marks, clearedMarks != marks {
-                  Button("Clear search highlights") {
-                    clearedMarks = marks
-                    find.clearMarks()
-                  }
-                }
-                if comments.selection != nil {
-                  Button("Comment on selection") { comments.begin() }
-                }
-                Button("Share file") { prepare(doc, share: true) }
-                Button("Save to Files") { prepare(doc, share: false) }
+                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false), host: host,
+                                  content: menuItem)
               } label: {
                 Glyph("ellipsis.circle").frame(width: 44, height: 44)
               }
@@ -251,14 +240,18 @@ struct ReaderScreen: View {
             #else
               Glyph("ellipsis.circle").frame(width: 44, height: 44)
             #endif
-            if let controls, !split {
-              IconButton(
-                label: focused ? "Leave Focus" : "Focus",
-                symbol: "arrow.up.left.and.arrow.down.right", circle: false, action: controls.focus)
+            PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }
             }
+          }.background {
+            let route = Self.keyRoute(doc, session: session, typing: typing, page: pageTyping)
+            ReaderShortcuts(registry: actions, host: host, route: route)
+            ReaderKeyPresses(registry: actions, host: host, route: route)
           }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
         }
-        if find.presented && !doc.isImage && !doc.isVideo {
+        if find.presented && Self.findsText(doc) {
           HStack(spacing: 4) {
             HStack(spacing: 6) {
               Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
@@ -268,167 +261,103 @@ struct ReaderScreen: View {
                 TextField("Find in document", text: $find.query)
                   .focused($findFocused).onSubmit { find.step(1) }
               }
-              if !find.query.isEmpty {
-                Text(find.count == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : find.count.formatted())")
+              if !find.query.isEmpty && !find.searching {
+                Text((find.count ?? 0) == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : (find.count ?? 0).formatted())")
                   .secondaryText().monospacedDigit().fixedSize()
               }
             }.mobileFont(16).padding(.horizontal, 10).frame(minHeight: 44).card(12)
-            IconButton(label: "Previous match", symbol: "chevron.up", circle: false) { find.step(-1) }
-              .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(find.count == 0)
-            IconButton(label: "Next match", symbol: "chevron.down", circle: false) { find.step(1) }
-              .keyboardShortcut("g").disabled(find.count == 0)
+            PlacedFileActions(registry: actions, place: .findBar(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
+            }
             Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
           }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .onAppear { if !snapshot { findFocused = true } }
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
         if pad { Hairline() }
-        if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
+        ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
+          made.views.notice?(made.tool)
+        }
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
-        if doc.isHTML && !source {
-          let allowed =
-            galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?
-            .allowsInternetResources ?? false
-          let scripts = scriptPort.value == true
-          Button(
-            allowed
-              ? "Internet resources allowed · Turn off" : "Allow internet resources for this host"
-          ) {
-            do {
-              try profiles.update { value in
-                if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
-                  value.hosts[i].allowsInternetResources = !allowed
-                }
-              }
-            } catch { self.error = error.localizedDescription }
-          }.secondaryText().padding(10)
-          if let galleryImage {
-            Image(decorative: galleryImage, scale: 1).resizable()
-          } else {
-            ZStack {
-              if let preview {
-                ServiceWebView(web: preview.web).id(ObjectIdentifier(preview))
-              } else {
-                ProgressView()
-              }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-              .id(files.generation).task(id: [allowed, scripts, files.value != nil]) {
-                preview?.web.stopLoading()
-                preview = nil
-                do {
-                  let page = try await HTMLPreview(
-                    path: path, html: doc.source, files: files.value, scripts: scripts,
-                    internet: allowed, host: profile.host, comments: comments)
-                  page.find = find
-                  page.onReady = { web in await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles) }
-                  try await page.load()
-                  try Task.checkCancellation()
-                  preview = page
-                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-              }
-          }
-        } else if doc.isVideo {
-          #if os(iOS)
-            if let files = files.value,
-              let media = try? MediaSource(path: path, stamp: doc.file.stamp, files: files)
-            {
-              VideoReader(loader: VideoLoader(media), local: playbackURL) {
-                prepare(doc, share: nil)
-              }
-            } else {
-              Text("Waiting for video…")
-            }
-          #endif
-        } else if doc.isImage {
-          ImagePage(doc: doc, image: galleryImage)
-        } else if let html = doc.html, !source {
-          GeometryReader { geo in
-            HStack(alignment: .top, spacing: 0) {
-              #if os(iOS)
-                MarkdownView(
-                  find: find, comments: comments, onReady: { web in
-                    await comments.attach(web, document: doc, literal: false, files: files.value?.reviewFiles)
-                    if let marks, marks != clearedMarks, !(await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: false)) {
-                      source = true
-                    }
-                  }, html: html, id: doc.id, path: path, files: files.value, position: doc.position,
-                  token: doc.token, blocks: doc.codeBlocks,
-                  headings: $headings, jump: $jump,
-                  track: {
-                    currentHeading = $0
-                    progress = $1
-                  }, save: save).id(files.generation)
-              #else
-                if let galleryImage {
-                  Image(decorative: galleryImage, scale: 1).resizable().frame(
-                    maxWidth: .infinity, maxHeight: .infinity)
-                }
-              #endif
-              if pad, !focused, geo.size.width >= 1000, !entries.isEmpty, !galleryOutline {
-                Divider()
-                outlineView(doc).frame(width: 288)
-              }
-            }.overlay(alignment: .topTrailing) {
-              if pad && galleryOutline {
-                outlineView(doc).frame(width: 310, height: 620).background(
-                  HouseColor.card, in: RoundedRectangle(cornerRadius: 14)
-                ).shadow(radius: 6).padding(12)
-              }
-            }
-          }
-        } else {
-          #if os(iOS)
-            let form: HouseForm = profiles.value.enabled(PaperAppearance.plugin, host: profile.id)
-              ? .paper : .standard
-            let html = plainTextPage(doc.source, form: form)
-            MarkdownView(
-              find: find, comments: comments, literal: true, onReady: { web in
-                await comments.attach(web, document: doc, literal: true, files: files.value?.reviewFiles)
-                if let marks, marks != clearedMarks { _ = await find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true) }
-              }, html: html, id: doc.id, path: path, files: nil, position: doc.position,
-              token: "", blocks: [], headings: .constant([]), jump: .constant(nil)
-            ) { position, excerpt in
-              if doc.html == nil { save(position, excerpt) }
-            }.id(files.generation)
-          #else
-            Text(doc.source).font(.body.monospaced())
-          #endif
+        if let view = ReaderViewers.view(doc.viewerDefinition.id) {
+          view.make(session, ViewerChrome(showsRail: false, pad: pad, focused: focused, ready: { contentSwap.ready() }))
+            .environment(\.readerViewerHost, viewerHost(doc))
         }
         if files.value == nil {
           Text("Saved copy from \(doc.file.date.formatted(.relative(presentation: .named)))")
             .secondaryText().padding(.horizontal, 12).padding(.vertical, 6).card(15).frame(
               maxWidth: .infinity)
         }
-      } else if error.isEmpty {
+      } else if error.isEmpty && galleryError == nil {
         Text("Opening document…").secondaryText().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      if !error.isEmpty { Text(error).padding(20) }
+      if let message = galleryError ?? (error.isEmpty ? nil : error) {
+        // On iPad, clear of the sidebar button, as the reader's own bar is when a file is on show.
+        Text(message).padding(20).padding(.leading, max((controls?.leadingInset ?? 0) - 8, 0))
+      }
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
-    .onChange(of: files.generation) { comments.disconnect() }
+    // The find bar takes its room sliding down, and the page makes room with it (Task 119).
+    .animation(Motion.movement(Motion.space), value: find.presented)
+    .clipped()
+    .overlay(alignment: .bottom) {
+      if let notice = notice ?? galleryNotice {
+        Text(notice).mobileFont(15).multilineTextAlignment(.center)
+          .padding(.horizontal, 16).padding(.vertical, 12).card(14)
+          .frame(maxWidth: 560).padding(16)
+          .accessibilityAddTraits(.isStaticText)
+          .onTapGesture { self.notice = nil }
+          .transition(Motion.floating())
+      }
+    }
+    .onAppear { pageTools.connect(files.value?.reviewFiles) }
+    .onChange(of: files.generation) { pageTools.connect(files.value?.reviewFiles, changed: true) }
+    // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
+    .onChange(of: document?.id) {
+      guard let document else { return }
+      if Self.readyWhenOpened(document) { contentSwap.ready() }
+    }
+    .onChange(of: error) { if !error.isEmpty { contentSwap.ready() } }
+    .onAppear { if snapshot || galleryImage != nil { contentSwap.ready() } }
+    // The placements a published value sends, before it is stored.
+    .onReceive(core.runtime.$placements) { placements in
+      let next = MobileComposition.mounted(placements, host: profile)
+      if next != mountedPlugins { mountedPlugins = next }
+    }
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
       repeat {
-        await comments.refresh()
+        await pageTools.refresh()
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
       } while !Task.isCancelled
     }
     .task(
       id: ReaderUpdate(
-        generation: reader.generation, choices: profiles.value.plugins,
-        local: profiles.value.hostPlugins?[profile.id])
+        generation: reader.generation, mounted: mountedPlugins)
     ) {
       do {
         if snapshot { return }
         if let live = reader.value {
-          let result = try await live.open(path)
+          // The bytes on show are handed back, so a file too large to keep offline is not fetched whole again.
+          pageTools.show(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
+          let result = try await live.open(path, holding: document?.file)
           try Task.checkCancellation()
           if document?.file.stamp != result.file.stamp
             || (document?.html == nil) != (result.html == nil)
           {
+            // On opening, a table or notebook with an open comment only its text holds shows as text, as the Mac
+            // reader does; the switch stays to show it rendered.
+            if document == nil, result.rendersStructured, let wish = pageTools.opening(),
+               await wish(result.file.data, (result.path as NSString).pathExtension, result.source) {
+              try Task.checkCancellation()
+              stage.session(for: result).sourceToggle?.setShowsSource(true)
+            }
             document = result
           }
           error = ""
@@ -448,11 +377,11 @@ struct ReaderScreen: View {
     .task(id: files.generation) {
       guard let service = files.value else { return }
       if let rows = try? await service.list((path as NSString).deletingLastPathComponent) {
-        let extended = profiles.value.enabled(PreviewPlugins.moreImages, host: profile.id)
+        let kinds = core.placeKinds(for: profile)
         let order = profiles.value.folderOrder?[profile.id] ?? .modified
-        position = imagePosition(path, rows: rows, extended: extended, order: order)
+        position = imagePosition(path, rows: rows, kinds: kinds, order: order)
         let parent = (path as NSString).deletingLastPathComponent as NSString
-        siblings = sortedFolderFiles(groupedRows(rows, extendedImages: extended), order: order)
+        siblings = sortedFolderFiles(groupedRows(rows, kinds: kinds), order: order)
         .filter { !$0.stamp.directory && !$0.name.hasPrefix(".") }.map {
           parent.appendingPathComponent($0.name)
         }
@@ -467,15 +396,15 @@ struct ReaderScreen: View {
       }
     }
     #if os(iOS)
-      .fileExporter(
-        isPresented: $exporting, item: local.map(OriginalFile.init), contentTypes: [.data],
-        defaultFilename: (path as NSString).lastPathComponent
-      ) { result in
-        if case .failure(let error) = result { self.error = error.localizedDescription }
+      .savingToFiles($exporting, file: local, name: (path as NSString).lastPathComponent) {
+        self.error = $0.localizedDescription
       }
-      .sheet(isPresented: $sharing) { if let local { ActivitySheet(file: local) } }
+      .sharing($sharing, file: local)
+      .modifier(ActionQuestionDialog(questions: questions))
       .onDisappear {
+        stage.close()
         preparing?.cancel()
+        noticeTimer?.cancel()
         if let local { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
       }
     #endif
@@ -488,26 +417,23 @@ struct ReaderScreen: View {
       if let doc = document { outlineView(doc) }
     }
   }
-  private var entries: [OutlineHeading] {
-    galleryHeadings.isEmpty
-      ? headings
-      : galleryHeadings.map { text in
-        let level = text.prefix { $0 == "#" }.count
-        return OutlineHeading(
-          text: String(text.dropFirst(level)).trimmingCharacters(in: .whitespaces),
-          level: max(1, level))
-      }
+  /// "On this page" of the viewer on show, or the screen gallery's headings.
+  private func entries(_ model: (any OutlineModel)?) -> [OutlineEntry] {
+    guard !galleryHeadings.isEmpty else { return model?.entries ?? [] }
+    return galleryHeadings.map { text in
+      let level = text.prefix { $0 == "#" }.count
+      return OutlineEntry(title: String(text.dropFirst(level)).trimmingCharacters(in: .whitespaces), level: max(1, level))
+    }
   }
   private func outlineView(_ doc: ReadDocument) -> some View {
-    let entries = self.entries
-    let selected = currentHeading ?? entries.firstIndex { $0.text == doc.position.heading } ?? 0
+    let model = stage.session(for: doc).outline
+    let entries = entries(model)
+    let selected = model?.active ?? entries.firstIndex { $0.title == doc.position.heading } ?? 0
     return VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
         Spacer()
-        Text(
-          "\(max(0, Int(ceil(Double(doc.wordCount) * (1 - min(1, max(0, progress))) / 220)))) min left"
-        ).secondaryText()
+        Text(model?.label ?? "").secondaryText()
         if !pad { Button("Done") { outline = false } }
       }.padding(.horizontal, 12)
       Hairline()
@@ -518,11 +444,10 @@ struct ReaderScreen: View {
               let entry = entries[i]
               let active = i == selected
               Button {
-                source = false
-                jump = i
+                model?.go(i)
                 outline = false
               } label: {
-                Text(entry.text).mobileFont(15, active ? .semibold : .regular)
+                Text(entry.title).mobileFont(15, active ? .semibold : .regular)
                   .multilineTextAlignment(
                     .leading
                   )
@@ -545,6 +470,117 @@ struct ReaderScreen: View {
     }.padding(12)
   }
 
+  /// The file on show as its actions see it, with what the screen does for each: finding, commenting, saving,
+  /// sharing and clearing highlights; stepping through the folder and Focus while the reader sits beside it.
+  func actionHost(_ doc: ReadDocument) -> MobileActionHost {
+    var services: [Any] = [
+      ReaderActionServices(
+        findsText: Self.findsText(doc),
+        openFind: {
+          find.presented = true
+          findFocused = true
+        },
+        canStepMatch: find.canStep, stepMatch: { find.step($0) },
+        commenting: pageTools.first(Commenting.self),
+        hasMarks: marks.map { clearedMarks != $0 } ?? false,
+        clearMarks: {
+          clearedMarks = marks
+          find.clearMarks()
+        },
+        prepare: { share in
+          #if os(iOS)
+            prepare(doc, share: share)
+          #endif
+        })
+    ]
+    services += Self.placeServices(path: path, paths: orderedPaths.contains(path) ? orderedPaths : siblings,
+                                   controls: controls, split: split, focused: focused)
+    return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
+                            session: stage.session(for: doc), questions: questions, services: services,
+                            failure: { self.error = $0 })
+  }
+
+  /// What the view of the viewer on show is given.
+  func viewerHost(_ doc: ReadDocument) -> ReaderViewerHost {
+    let allowed = galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
+    return ReaderViewerHost(
+      path: path, files: files.value, filesGeneration: files.generation, host: profile.host, find: find,
+      tools: pageTools, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
+      internet: allowed,
+      toggleInternet: {
+        do {
+          try profiles.update { value in
+            if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
+              value.hosts[i].allowsInternetResources = !allowed
+            }
+          }
+        } catch { self.error = error.localizedDescription }
+      },
+      scripts: scriptPort.value == true, follow: follow, save: save, fail: { self.error = $0 },
+      outline: { AnyView(outlineView(doc)) }, hasOutline: !entries(stage.session(for: doc).outline).isEmpty,
+      playback: playbackURL, fetched: fetched,
+      play: {
+        #if os(iOS)
+          prepare(doc, share: nil)
+        #endif
+      },
+      cancel: { preparing?.cancel() }, galleryOutline: galleryOutline, galleryImage: galleryImage,
+      galleryFetched: galleryFetched)
+  }
+
+  /// What the reader beside a folder gives its actions: stepping through `paths` while it has the iPad's controls and
+  /// the file is among them, and Focus while it is not one of two readers side by side.
+  static func placeServices(path: String, paths: [String], controls: PadControls?, split: Bool, focused: Bool) -> [Any] {
+    guard let controls else { return [] }
+    var services: [Any] = []
+    if let index = paths.firstIndex(of: path) {
+      services.append(FolderStepping(paths: paths, index: index, open: controls.open))
+    }
+    if !split { services.append(ReaderFocus(isFocused: focused, toggle: controls.focus)) }
+    return services
+  }
+
+  /// Previous or Next beside the file's position.
+  func navigationButton(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
+    IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+      action.start(context)
+    }.disabled(!action.isEnabled(context))
+  }
+
+  /// An action as a menu item, with its shortcut where the item takes it, such as ⌘F for Find in Document.
+  func menuItem(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
+    Button(action.title(context)) { action.start(context) }
+      .actionShortcut(Self.shortcut(action, context))
+      .disabled(!action.isEnabled(context))
+  }
+
+  /// The reader as the one key rule of both apps reads it (`ReaderKeyRoute`): a viewer on the media stage, a document,
+  /// or a page that takes its own keys, such as a file's own web page; and whether text is typed.
+  /// The page's typing counts only while its web view has the keyboard.
+  static func keyRoute(_ doc: ReadDocument, session: any ViewerSession, typing: Bool, page: PageTyping? = nil)
+    -> ReaderKeyRoute {
+    let showing: ReaderKeyRoute.Showing =
+      doc.viewerDefinition.presentation == .stage ? .media : session.takesOwnKeys ? .webPage : .document
+    return ReaderKeyRoute(showing: showing, typing: typing, pageTyping: page?.isTyping == true,
+                          pageFocused: page?.hasFocus == true)
+  }
+
+  /// Whether text is typed in the reader's own fields: the find field, a tool on the page such as the comment editor, or
+  /// any other field of the app. A field inside the page is the key rule's to weigh (`keyRoute`).
+  static func typing(findFocused: Bool, toolTyping: Bool, editingText: Bool) -> Bool {
+    findFocused || toolTyping || editingText
+  }
+
+  private var typing: Bool {
+    Self.typing(findFocused: findFocused, toolTyping: pageTools.isTyping, editingText: textEntry.isEditing)
+  }
+
+  /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More
+  /// on iPad (`AppSurfaces.mobile`).
+  static func shortcut(_ action: FileActionContribution, _ context: FileActionContext) -> KeyShortcut? {
+    AppSurfaces.mobile.drawnShortcut(action, at: context.placement)
+  }
+
   #if os(iOS)
     func prepare(_ doc: ReadDocument, share: Bool?) {
       guard preparing == nil else { return }
@@ -553,12 +589,16 @@ struct ReaderScreen: View {
         do {
           if local == nil {
             let result: URL
-            if doc.isVideo {
+            switch Self.sharedFile(doc) {
+            case .playerFile:
               guard let files = files.value else { throw URLError(.notConnectedToInternet) }
               let source = try MediaSource(path: path, stamp: doc.file.stamp, files: files)
+              fetched = 0
+              defer { fetched = nil }
               result = try await DownloadTracker.shared.download(
-                source, core: core, profile: profile.id)
-            } else {
+                source, core: core, profile: profile.id
+              ) { fetched = $0 }
+            case .heldBytes:
               let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
               try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: false)
@@ -568,7 +608,8 @@ struct ReaderScreen: View {
             local = result
           }
           if let share {
-            if share { sharing = true } else { exporting = true }
+            if let local, share, ScreenEffects.presentsShareSheet(local) { sharing = true }
+            if let local, !share, ScreenEffects.presentsSaveToFiles(local) { exporting = true }
           } else {
             playbackURL = local
           }
@@ -576,6 +617,36 @@ struct ReaderScreen: View {
       }
     }
   #endif
+  /// A tapped link, as RelayBar's reader takes it (Task 117). Copy and a jump within the page are done by the page.
+  func follow(_ link: ReaderLink) {
+    switch link {
+    case .copy, .anchor: return
+    case .external(let url): openLink(url)
+    case .refused(let message): show(message)
+    case .file(let target):
+      Task {
+        let result: ReaderLink =
+          if let service = files.value { await ReaderLink.open(target, from: path, files: service) }
+          else { ReaderLink.refused(ReaderLinkNotice.missing((target as NSString).lastPathComponent)) }
+        switch result {
+        case .file(let opened): openDocument(opened)
+        case .refused(let message): show(message)
+        default: break
+        }
+      }
+    }
+  }
+  private func show(_ message: String) {
+    noticeTimer?.cancel()
+    notice = message
+    #if os(iOS)
+      UIAccessibility.post(notification: .announcement, argument: message)
+    #endif
+    noticeTimer = Task {
+      try? await Task.sleep(for: .seconds(7))
+      if !Task.isCancelled { notice = nil }
+    }
+  }
   func save(_ position: ReadingPosition, _ excerpt: String?) {
     guard
       let index = profiles.value.history.firstIndex(where: {
@@ -596,96 +667,33 @@ struct ReaderScreen: View {
   }
 }
 
-struct ImagePage: View {
-  let doc: ReadDocument
-  @State var image: CGImage?
-  @Environment(\.padReader) private var pad
-  var body: some View {
-    VStack(spacing: 0) {
-      if let image {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().padding(20).frame(
-          maxWidth: .infinity, maxHeight: .infinity
-        )
-        .accessibilityLabel(doc.title)
-      }
-      PageScroll {
-        VStack(alignment: .leading, spacing: 8) {
-          if !pad {
-            Capsule().fill(HouseColor.fill).frame(width: 36, height: 5).frame(maxWidth: .infinity)
-          }
-          if !pad {
-            Text(doc.title).mobileFont(17, .semibold)
-            Text(
-              [
-                doc.details["Dimensions"], (doc.path as NSString).pathExtension.uppercased(),
-                ByteCountFormatter.string(
-                  fromByteCount: Int64(doc.file.data.count), countStyle: .file),
-              ].compactMap { $0 }.joined(separator: " · ")
-            ).secondaryText()
-          }
-          let details = doc.imageDetails
-          ForEach(details.prompts) { row in
-            Text(row.label).secondaryText().padding(.top, 6)
-            Text(row.value).mobileFont(15).textSelection(.enabled)
-          }
-          let identity = pad ? [
-            MetadataRow(label: "Dimensions", value: doc.details["Dimensions"] ?? ""),
-            MetadataRow(label: "File size", value: ByteCountFormatter.string(fromByteCount: Int64(doc.file.data.count), countStyle: .file))
-          ] : []
-          LazyVGrid(
-            columns: pad
-              ? Array(repeating: GridItem(.flexible()), count: 2)
-              : [GridItem(.adaptive(minimum: 85), alignment: .topLeading)], alignment: .leading,
-            spacing: 8
-          ) {
-            ForEach(details.rows + details.capture + identity) { row in
-              if pad {
-                VStack(spacing: 5) {
-                  Hairline()
-                  HStack {
-                    Text(row.label).secondaryText()
-                    Spacer()
-                    Text(row.value).mobileFont(14)
-                  }
-                }
-              } else {
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(row.label).secondaryText()
-                  Text(row.value).mobileFont(15).textSelection(.enabled)
-                }
-              }
-            }
-          }.padding(.top, 6)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(
-          .vertical, 8)
-      }.frame(maxHeight: pad ? 218 : 207).background(
-        HouseColor.card,
-        in: UnevenRoundedRectangle(topLeadingRadius: pad ? 0 : 24, topTrailingRadius: pad ? 0 : 24))
-    }.background(HouseColor.stage).task(id: doc.id) {
-      let data = doc.file.data
-      let thumbnail = await Task.detached {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-          return nil as CGImage?
-        }
-        return CGImageSourceCreateThumbnailAtIndex(
-          source, 0,
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 3072,
-          ] as CFDictionary)
-      }.value
-      image = thumbnail
-    }
+extension ReaderScreen {
+  /// What the file's viewer can do for its kind.
+  static func capabilities(_ doc: ReadDocument) -> ViewerCapabilities { doc.viewerDefinition.capabilities(doc.kind.id) }
+  /// The tools on the page, such as Comments.
+  static func takesPageTools(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.pageTools) }
+  /// The find bar.
+  static func findsText(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.find) }
+  /// What needs no page drawn is ready once it is read, such as a video.
+  static func readyWhenOpened(_ doc: ReadDocument) -> Bool { doc.viewerDefinition.readiness == .whenOpened }
+  /// The caption under the title: the file's place among its folder's media, or else the folder.
+  static func captionsImage(_ doc: ReadDocument) -> Bool { capabilities(doc).contains(.placeInFolder) }
+  /// The control at the end of the top bar: the file's own actions, such as Pin, for a viewer that places the file in
+  /// its folder; the outline for a viewer with one and no Source switch; else the Source switch where the session
+  /// offers one.
+  enum BarControl: String { case pin, outline, sourceSwitch }
+  static func barControl(_ doc: ReadDocument) -> BarControl {
+    let capabilities = capabilities(doc)
+    if capabilities.contains(.placeInFolder) { return .pin }
+    return capabilities.contains(.outline) && !capabilities.contains(.sourceToggle) ? .outline : .sourceSwitch
+  }
+  /// The iPad's On this page button: while the session offers an outline and does not show the source.
+  static func offersOutline(_ session: any ViewerSession) -> Bool {
+    session.outline != nil && session.sourceToggle?.showsSource != true
+  }
+  /// What is shared, saved or played: what the viewer fetches for a player, or else the bytes on show.
+  enum SharedFile: String { case playerFile, heldBytes }
+  static func sharedFile(_ doc: ReadDocument) -> SharedFile {
+    doc.viewerDefinition.remote.fetch == .playerFile ? .playerFile : .heldBytes
   }
 }
-
-#if os(iOS)
-  private struct ActivitySheet: UIViewControllerRepresentable {
-    let file: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-      UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-  }
-#endif

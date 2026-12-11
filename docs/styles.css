@@ -19,7 +19,7 @@
   --button-ink: #ffffff;
   --menu-bar: rgba(255, 255, 255, 0.55);
   --menu-bar-open: rgba(37, 40, 35, 0.14);
-  --band: #252823; /* Frame's own dark */
+  --band: #252823; /* the reader's own dark */
   --band-ink: #eeefeb;
   --band-muted: #c9cdc3;
   --shadow: rgba(37, 40, 35, 0.3);
@@ -406,7 +406,7 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-/* Frame: a dark band, the colour of its icon, with the window breaking out. */
+/* The reader: a dark band, the colour of its paper in the dark, with the window breaking out. */
 
 .band {
   margin-bottom: 72px;

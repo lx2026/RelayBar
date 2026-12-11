@@ -1,4 +1,4 @@
-/// Shared expectations for the grouping library, Frame scanner and RelayBar's fixed Python helper.
+/// Shared expectations for the grouping library, the reader's scanner and RelayBar's fixed Python helper.
 public struct CompanionGroupingFixture: Sendable {
     public let name: String
     public let files: [String]

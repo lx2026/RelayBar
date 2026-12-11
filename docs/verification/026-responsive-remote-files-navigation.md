@@ -96,11 +96,11 @@ could not fit Darwin's 104-byte `sockaddr_un.sun_path`.
 The corrected implementation uses the short, suffix-aware design above.
 Focused strict tests passed all eight session cases. A real
 `SFTPRemoteFileService` run then listed `/` through its shared SSH master
-against `spark-422e.local` in 5.61 seconds.
+against `example-host.local` in 5.61 seconds.
 
 ## Live SSH evidence
 
-The corrected build was exercised against `spark-422e.local` through the
+The corrected build was exercised against `example-host.local` through the
 installed, notarized application and direct OpenSSH instrumentation:
 
 - a cold direct SFTP listing of `/` took 5.58 seconds;
@@ -111,7 +111,7 @@ installed, notarized application and direct OpenSSH instrumentation:
 - a verbose warm SFTP trace contained multiplexed-session requests and no new
   key exchange, authentication, or public-key offer;
 - six nested folders were listed through the same master, from
-  `/home/linxy97/workspace` through
+  `/home/reader/workspace` through
   `previews/entryway/coat-racks`;
 - the live service retrieved a 6,651-byte Markdown preview, an 11,373-byte
   640 × 640 JPEG preview, and a separate 6,651-byte Markdown download;

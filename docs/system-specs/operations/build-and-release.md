@@ -2,9 +2,12 @@
 
 ## Requirements
 
-- macOS 13 or newer
-- Full Xcode with Swift 6.2 or newer and the macOS SDK
-- macOS 14 or newer for Frame
+- macOS 14 or newer (the current source; published builds up to 2.0.0 Beta 6 run on macOS 13)
+- Full Xcode with Swift 6.2 or newer and the macOS SDK. `RelayBar.xcodeproj` is in project format 77: its
+  `objectVersion` went from 56 to 77 in Task 120 (commit `6025f6f`) so that `Sources/RelayBar/Plugins` is a folder
+  the target keeps in step with the disk, and format 77 with synchronised folders needs Xcode 16 or newer (built
+  here with Xcode 27.2). `XcodeProjectSourcesTests` exempts that one folder, by its path, from the check that every
+  other source file is listed in the project.
 - Developer ID Application certificate for packaged builds
 - Sparkle's EdDSA private key in the login Keychain under account
   `com.lx2026.RelayBar`
@@ -18,16 +21,17 @@ configuration, while its credentials remain in Keychain. Sparkle's
 
 ## Commands
 
-- `./scripts/test.sh` runs shared-package and both app suites; pass `relaybar`, `frame`, or `shared` to select one.
+- `./scripts/test.sh` runs the shared packages, RelayBar, the reader's libraries and the mobile app; pass `relaybar`, `reader` (the reader's libraries), `shared`, `transport` or `mobile` to select one. `ProductNameTests` scans every tracked text file and path for the earlier reader app's name ([Verification](verification.md#product-name)); with `RELAYBAR_BUILT_APP` set to a built `RelayBar.app` it also scans that bundle's Info.plist values, file names and string tables.
 - `./scripts/build-app.sh` builds and signs `.build/RelayBar.app`.
-- `./Apps/Frame/Scripts/build-app.sh release` builds and signs `Apps/Frame/.build/app/Frame.app` for Apple silicon. Both `release` and `debug` check that `lipo -archs` reports exactly `arm64` before packaging.
-- `./scripts/package-release.sh [relaybar|frame]` creates `.build/RelayBar.zip` or `.build/Frame.zip`; omission selects RelayBar.
-- `./scripts/notarize-release.sh [relaybar|frame]` builds the selected app, submits its archive, requires an Accepted result, staples, rebuilds the ZIP and validates a clean extraction. Omission selects RelayBar. Submission JSON is retained as `.build/notarization-<app>.json`.
+- `RelayBar.app/Contents/MacOS/RelayBar --check-remote-files <ssh-host> <remote-folder>` is the installed test of the reader's remote files. It starts no app (no status item, window or Dock icon) and runs beside a running RelayBar. Through a broker session made the way the reader's is, over a host list kept in memory, it lists the folder, uploads a Markdown file it generates under a name the listing does not hold, lists again and finds it, fetches it and downloads it through the unlimited path comparing the bytes each time, then deletes it and lists again to find it gone. It prints one line per step with its outcome and time, says whether the host answered through the helper or over SFTP alone, and exits 0 only when every step passed. A host that does not answer gives one line and exit 1; other arguments to the flag print its usage and exit 64. After a failed step it deletes its file if a fresh listing still holds it. It removes its local temporary folder and its SSH connection before it exits. A run that has not finished after 300 seconds exits 1.
+- `RelayBar.app/Contents/MacOS/RelayBar --check-interface [--pictures <folder>]` is the installed test of the interface. It waits until the keyboard and pointer have been idle for 300 seconds (`--now` skips the wait and is only for a Mac nobody is using), refuses behind a locked screen or an asleep display (exit 3), then copies the bundle into a new temporary folder, gives the copy the identifier `com.lx2026.RelayBar.interface-check`, signs it ad hoc and starts it with its own home, temporary folder and generated library. A running RelayBar and the person's preferences, catalog, defaults and files are not touched. The copy drives itself and prints one line per row with `passed`, `failed` or `skipped` (a row nothing in the copy can drive, counted as unproven) and what it found; the check exits 0 only when no row failed and every stage ran, 1 when one failed or when the copy crashed, ended without its summary or left a stage out (a line then names the stages that did not run), and 4 with an `interrupted` line when the keyboard or pointer is used during the run, after closing the copy's windows. Each failed row gets a picture of the app's own window, every row with `--pictures`; the copy's own log is `copy.log` in the same folder. Afterwards it deletes the copy, its folder and its preferences files and removes it from Launch Services. See [Verification](verification.md#the-running-interface).
+- `./scripts/package-release.sh [relaybar]` creates `.build/RelayBar.zip`.
+- `./scripts/notarize-release.sh [relaybar]` builds RelayBar, submits its archive, requires an Accepted result, staples, rebuilds the ZIP and validates a clean extraction. Submission JSON is retained as `.build/notarization-relaybar.json`. Any other app name fails before building.
 - `./scripts/update-appcast.sh <final ZIP> <immutable HTTPS URL>` first checks
   a clean extraction of the archive: a strict deep signature that satisfies
-  the bridge's requirement for RelayBar (Apple anchor, the bundle identifier
-  from the production Info.plist, and the Developer ID team that prefixes the
-  App Group in `RelayBar.entitlements`), the stapled ticket, Gatekeeper, and
+  RelayBar's designated requirement (Apple anchor, the bundle identifier
+  from the production Info.plist, and the Developer ID team the script names),
+  the stapled ticket, Gatekeeper, and
   RelayBar's identity, version and build through `release-plan.py`. It then
   requires the archive's `SUFeedURL` and `SUPublicEDKey` and the signing
   account's public key to match the production Info.plist, verifies the
@@ -44,13 +48,13 @@ configuration, while its credentials remain in Keychain. Sparkle's
   loopback enclosure, the embedded/keychain EdDSA key match, the declared byte
   length, a positive build number, and valid feed and archive signatures.
 
-RelayBar source and its Xcode project live in `Apps/RelayBar`; Frame lives in `Apps/Frame`. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
+RelayBar source and its Xcode project live in `Apps/RelayBar`, one Swift package with the app's targets and the reader's libraries (`ReaderKit` and `ReaderViews`, Swift 5 language mode without strict concurrency, as before). The Xcode project names that package by its own folder (`relativePath = .`) and links the two libraries from it; it does not build the package's executable product. Shared contracts are local Swift package dependencies under `Packages/AppComposition`. Root distribution commands and public Pages/feed paths are unchanged.
 
-Frame's app bundle is assembled by `Apps/Frame/Scripts/build-app.sh`. Since Task 063 it calls `bundle-renderer-resources.sh`, which copies the Markdown renderer's two SwiftPM resource bundles (the highlighter and SwiftMath's fonts) into `Contents/Resources`, prunes them to the `github` themes and the Latin Modern font as RelayBar's Xcode build phase does, removes the build's own seal from each so that the app's signature covers their files, adds their licence texts, and fails if a bundle or a required file is missing. The generated resource lookup finds a bundle only inside the app, so one left out would stop Frame the first time it highlights code or typesets math.
+There is one app bundle. Since Task 099 no second app is built: the earlier reader app's executable, its `AppBundle` folder, its bundle script, `bundle-renderer-resources.sh`, and its branches of the packaging and notarization scripts, the Makefile and CI are gone. The reader's only bundle resources are the Markdown renderer's two SwiftPM resource bundles (`Highlighter_Highlighter.bundle` and `SwiftMath_SwiftMath.bundle`), which RelayBar's Xcode build already packages once and prunes; their licences are in `THIRD_PARTY_NOTICES.txt`. The reader's other lookup in the main bundle, the bundled verification library, belongs to the Debug-only Verification menu and does nothing when it is absent.
 
-Distribution commands require explicit approval for the selected release. After that approval, set `RELAYBAR_PUBLICATION_APPROVED=yes` and `NOTARY_PROFILE=AC_NOTARY` for the notarization invocation. The existing approval-variable name applies to both apps. Unknown app names and extra arguments fail before building. The script stops on a failed submission or any status other than Accepted; it never staples a rejected submission. Final verification covers strict signatures, stapled tickets and Gatekeeper on both the original bundle and a clean extraction, then archive identity/version/build and SHA-256 through `release-plan.py`. Local workflow tests substitute Apple tools and do not submit anything.
+Distribution commands require explicit approval for the selected release. After that approval, set `RELAYBAR_PUBLICATION_APPROVED=yes` and `NOTARY_PROFILE=AC_NOTARY` for the notarization invocation. Unknown app names and extra arguments fail before building. The script stops on a failed submission or any status other than Accepted; it never staples a rejected submission. Final verification covers strict signatures, stapled tickets and Gatekeeper on both the original bundle and a clean extraction, then archive identity/version/build and SHA-256 through `release-plan.py`. Local workflow tests substitute Apple tools and do not submit anything.
 
-CI selects an installed full Xcode with Swift 6.2 or newer using `scripts/select-ci-xcode.sh`, tests the three apps and both shared packages, explicitly builds the Frame executable, and builds RelayBar's unsigned Release Xcode target. Selection is job-local through `DEVELOPER_DIR`; it does not change the machine's global Xcode selection.
+CI selects an installed full Xcode with Swift 6.2 or newer using `scripts/select-ci-xcode.sh`, runs `./scripts/test.sh` (RelayBar, the reader's libraries, the mobile app and both shared packages) and builds RelayBar's unsigned Release Xcode target. Selection is job-local through `DEVELOPER_DIR`; it does not change the machine's global Xcode selection.
 
 The Xcode target pins Sparkle 2.9.4 exactly. SwiftPM deliberately omits it so
 unit tests cannot initialize an updater or contact the network. The application
@@ -72,46 +76,17 @@ The Xcode target prunes unused renderer resources from the generated app bundle.
 
 Release builds generate a dSYM and then apply non-global symbol stripping to the installed executable. Debug builds remain unstripped. The dSYM and executable UUIDs must match before a release artifact is accepted.
 
-The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed.
+The app is distributed outside the Mac App Store, uses the hardened runtime, and is intentionally not sandboxed. It is signed with no entitlements.
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 6, build 35**. It runs on macOS 13 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Verification](../../verification/097-paired-macos-beta-6.md)
-
-On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
-
-Public pre-releases on 2026-11-17: **RelayBar 2.0.0 Beta 1, build 26**, published as `v2.0.0-beta.1` with `RelayBar.zip`, and **Frame 2.0.0 Beta 1, build 20**, published as `frame-v2.0.0-beta.1` with `Frame.zip`. Both tags are annotated and point at `5ca8d77`, the commit the archives were built from. Frame was published and checked first, and an anonymous download of each asset equals the verified archive byte for byte. Neither is the repository's latest release: `v1.6.0` remains stable, and the Sparkle feed, `docs/appcast.xml` and the Homebrew cask were not changed, so a 1.6.0 installation is not offered the beta. The owner asked for the beta ahead of native and live-host acceptance, which stays open. See [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md).
-
-On 2026-11-30, **Frame 2.0.0 (33)** replaced build 32 for local testing of large libraries. Build 32 quit normally in 0.255 s and its signed backup is in `.build/app-backups/2026-11-30-Frame-build-32/Frame.app`. The arm64 build 33 passed strict Developer ID verification and relaunched hidden from Applications. It was installed without notarization. RelayBar remained at build 34. The mobile app built for the iOS SDK. The paired phones and tablets were disconnected. [Large-library verification](../../verification/096-large-libraries.md)
-
-On 2026-11-24, **Frame 2.0.0 (31)** replaced build 30 from the uncommitted Task 095 working tree. The arm64 Release bundle, installed copy and build 30 backup passed strict, deep Developer ID verification. Build 30 quit normally in 0.354 seconds. Its backup is in `.build/app-backups/2026-11-24-Frame-build-30/Frame.app`. Build 31 relaunched in the background from Applications. RelayBar continued running build 34. **RelayBar Mobile 1.0.0 (3)** built for the generic iOS device SDK. The paired iPad was unavailable for installation. [Mobile search, comments and quit verification](../../verification/095-mobile-find-search-comments.md)
-
-On 2026-11-24, **RelayBar 2.0.0 (34)** and **Frame 2.0.0 (30)** replaced builds 33 and 29 from the uncommitted Task 094 working tree. The installer backed up both prior bundles under `.build/app-backups/`. Frame 29 stayed running after two normal quit requests. After the owner saved their work and approved a force-quit, the installer replaced it with build 30. Both installed bundles passed strict, deep Developer ID verification and completed background launches from Applications, RelayBar first. RelayBar is universal and Frame is arm64 only. [Quick Open verification](../../verification/094-frame-quick-open.md)
-
-On 2026-11-24, **RelayBar 2.0.0 (33)** and **Frame 2.0.0 (29)** replaced local builds 32 and 28 from the uncommitted review fixes on `codex/frame-folder-search-comments`. The plain Release scripts produced a universal RelayBar and arm64-only Frame. Both installed bundles passed strict, deep Developer ID verification. Their previous bundles are in `.build/app-backups/`. RelayBar and then Frame completed background launch from Applications. This was a local signed installation without notarization or publication. [Review verification](../../verification/093-remote-search-and-comments.md#review-build-checks)
-
-On 2026-11-24, **RelayBar 2.0.0 (32)** and **Frame 2.0.0 (28)** were installed locally from the uncommitted working tree on `codex/frame-folder-search-comments`. The RelayBar build included `FrameRemoteReview.swift` through a local Xcode build setting. Both apps were Developer ID signed without notarization and passed strict signature verification in Applications.
-
-On 2026-11-20, notarized universal RelayBar 2.0.0 (31) replaced build 30 on the maintainer's Mac. To launch the installed copy in the background, use `open -g /Applications/RelayBar.app`. The additional `-j` flag requests a hidden launch. [Build 31 verification](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-31)
-
-The earlier installation that day paired universal RelayBar 2.0.0 (30) with Apple-silicon Frame 2.0.0 (27). The paired iPad has the development-signed mobile app 1.0.0 (2). [Verification](../../verification/088-089-ux-parity.md#november-20-reliability-and-interaction-checks)
-
-Local installation on 2026-11-17: **RelayBar 2.0.0, build 26** and **Frame 2.0.0, build 20**, both built from commit `5ca8d77`: merged Tasks 050–070 with only the build numbers raised. Both are universal, Developer ID signed, **notarized and stapled**, passed Gatekeeper after replacement in Applications, and completed launch. They are the archives prepared for the 2.0.0 Beta 1 pre-releases; see [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md). Builds 25 and 19, from commit `3d140fa` (Tasks 067–069), were installed earlier the same day and are backed up, as are RelayBar build 24 and Frame build 17 before them. The commit ids in these records are those of the pushed history: builds 25 and 19 were made just before a documentation-only edit of the then unpushed commits, from identical application sources. Frame build 19 was installed without a catalog backup, by the owner's decision, because the catalog lives in the shared App Group container, which the installing session cannot read. Frame 2.0.0, build 18, was notarized on 2026-11-16 and never installed. The initial bundle ID change gave Frame a fresh sandbox container; later installations retain it. Native interaction and live-host acceptance remain open. See [RelayBar build 25 evidence](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-25), [Frame build 19](../../verification/068-frame-reader-layout.md#local-installation-build-19) and [2.0.0 installation evidence](../../verification/066-local-notarized-install.md#200-follow-up); earlier installations are recorded in the same records and under [Task 063](../../verification/063-one-markdown-renderer.md#local-installation).
-
-Local-only update on 2026-10-23: **1.6.0, build 17**, paired with Frame **0.1.0, build 11**, uses bridge v5 for batch deletion and arbitrary companion groups. Frame adds session-only temporary cache, native remote video playback, favorite-and-next and smoother review. Permanent Delete remains immediate, Archive/Restore separate and Frame navigation history-neutral. Both signed apps are installed in Applications; they are **not notarized or published**. Release versions and public channels are unchanged. App Group and nested Sparkle signing boundaries are retained. See [Task 055](../../task-specs/archive/055-frame-batch-delete.md); prior deliveries remain in [Task 053](../../verification/053-frame-direct-delete.md), [Task 051](../../verification/051-explicit-frame-history.md) and [Task 050](../../verification/050-frame-viewer-local-install.md).
+RelayBar’s current public prerelease is **2.0.0 Beta 7, build 48**, the first with the reader inside RelayBar. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.7) · [Verification](../../verification/121-relaybar-2.0.0-beta-7.md)
 
 The current stable release is **1.6.0, build 11**, published as `v1.6.0` with
 one immutable `RelayBar.zip`. GitHub, the signed Sparkle feed, the website,
 and the maintainer Homebrew cask use that artifact. See
 [Task 049 verification](../../verification/049-relaybar-1.6.0-release.md) for
 the source commit, final checksum, notarization, and update/install evidence.
-
-Task 058's local refactor staging retains RelayBar 1.6.0/20 and Frame 0.1.0/15.
-Separate signed archives, a clean universal RelayBar build and an isolated
-prior-build Sparkle update have passed. The archives are not notarized for
-distribution and have not replaced the Applications bundles or any public
-artifact. Homebrew upgrade/relaunch and final native acceptance remain open;
-see [Task 058 verification](../../verification/058-composable-app-architecture.md).
 
 A stable release starts from a clean commit with consistent marketing version,
 monotonic build number, bundle identifier, and deployment target. Any
@@ -126,7 +101,7 @@ and dSYM UUID comparison, and `git diff --check`.
 staples and validates the app, then replaces the submitted ZIP with a final
 archive containing the stapled app. Compute the published SHA-256 only after
 that final rebuild. Verify the final ZIP through clean extraction, the supported
-architectures (arm64 for Frame, arm64 and x86_64 for RelayBar), version and
+architectures (arm64 and x86_64), version and
 build, timestamped hardened-runtime signature,
 stapled ticket, Gatekeeper, bundled notices and resources, and launch.
 
@@ -190,15 +165,9 @@ disable the feed and require a manually downloaded notarized recovery build.
 Never remove an EdDSA key from a build that already participates in the update
 chain.
 
-## Frame and paired releases
+## One app
 
-Frame’s public prerelease is **2.0.0 Beta 6, build 34**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
-
-Beta 3, build 23, is the last Intel-compatible Frame release. [Verification](../../verification/075-frame-2.0.0-beta-3.md)
-
-Starting with build 24, run Frame QA natively on Apple silicon and verify that the executable extracted from `Frame.zip` reports exactly `arm64` and matches the arm64 dSYM UUID. The minimum macOS version is 14.0.
-
-For the next paired rollout, finish native and live-host acceptance, choose explicitly approved release versions and monotonic builds, freeze a clean commit, and notarize each app separately. Publish and independently verify Frame's archive before publishing RelayBar's archive and advancing its Sparkle feed. The companion download must be available before a RelayBar update can expose an incompatible pairing. Follow the existing RelayBar feed, prior-build rehearsal, website and Homebrew order above. Release notes must name the compatible pair and explain that Frame updates manually; bridge v7 rejects older peers. No new version or public URL is selected by these preparation scripts.
+Since 2.0.0 Beta 7 a release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first stable such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar does not copy its folders, settings, comments or archives.
 
 ## Homebrew cask
 
@@ -237,9 +206,9 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta download rows link to RelayBar 2.0.0 Beta 6 and Frame 2.0.0 Beta 6 on GitHub. RelayBar supports Apple silicon and Intel. The Frame row specifies Apple silicon and the download section links to Frame Beta 3 for Intel Macs.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row names 2.0.0 Beta 7, the first beta with the reader inside, which is what the page describes; the row's version and links are set again when the next beta is published.
 
-The hero shows the menu bar popover, followed by product features, Remote Files, Frame and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
+The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 
 ## iPhone and iPad development
 
@@ -261,3 +230,77 @@ xcodebuild -project Apps/RelayBarMobile/RelayBarMobile.xcodeproj -scheme RelayBa
 ```
 
 Preview the archive step with `./scripts/archive-mobile.sh --dry-run`. For a signed archive, the maintainer supplies the confirmed boolean encryption declaration in the app’s Info.plist, sets `DEVELOPMENT_TEAM` and installs the appropriate local signing assets. Run `./scripts/archive-mobile.sh` to create `.build/RelayBarMobile.xcarchive`. Export, upload, TestFlight distribution and App Store publication require explicit maintainer approval. [Export compliance](../../release/mobile/export-compliance.md)
+
+## Going back to an earlier build
+
+A build with Task 120's plugin kernel reads every saved file build 44 wrote. Going back the other way loses
+settings: after a newer build has run, build 44 shows every RelayBar preview limit as its default, and the mobile app
+of build 44 drops pinned places, websites, certificates and prompts the next time it saves. Nothing converts the
+files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
+
+## Release and installation history
+
+A record of what was published and installed, newest first. It names the separate reader app the betas up to 2.0.0 Beta 6 shipped beside RelayBar, and is left as written.
+
+On 2026-12-10, RelayBar 2.0.0 (48) shipped as Beta 7 from `071d4190`, the first beta that is one app. It is the archive installed locally the same day, a notarized manual download for macOS 14 or later; stable 1.6.0, the update feed and the Homebrew cask are unchanged. [Release verification](../../verification/121-relaybar-2.0.0-beta-7.md)
+
+On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
+
+On 2026-12-10, **RelayBar 2.0.0 (50)** replaced build 49 locally from `a8ab8e3c`. It ends an observation of a plugin collection from an ordinary deinit, because the isolated one aborted the process on macOS 14 and 15 (seen in the test process on the build machine, which runs macOS 15; not seen in the app); the image viewer drops the image beneath when the fade over it ends; and the transport's deadlines read one clock, which is real time in the app. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 49 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host, and `--check-interface`, started by the idle rule, exited 0 with 176 rows passed, none failed and 14 skipped as unproven (the status item's popover, rows that need a host, a refused link and a file with no preview). Nothing was published.
+
+On 2026-12-10, **RelayBar 2.0.0 (49)** replaced build 48 locally from `2bbe3d12` for Task 122: ⌘F stays in the full-screen viewer, the app's own shortcuts run before WebKit asks the page, and thirteen tests no longer race real time. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 48 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` ran under its idle rule and exited 0: of 190 rows 176 passed, none failed and 14 were skipped as unproven (the status-item popover, rows that need a host, a refused link, a file with no preview). Beta 7 (build 48) remains the published release. [Record](../../verification/122-typing-straight-after-find-keeps-every-letter.md)
+
+On 2026-12-10, **RelayBar 2.0.0 (48)** replaced build 47 locally from `071d4190`: the same plugins with a smaller composition kernel, fewer layers between the reader and its store and hosts, and lighter tests. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 47 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` then ran under its idle rule and exited 1: of 190 rows 171 passed, 5 failed and 14 were skipped. The four menu-key rows build 45 failed pass; the five failures are the ones known before Task 120 (typing at once after ⌘F in four stages, and opening RelayBar again taking 5.0 s). The owner chose to publish with those two listed as known issues.
+
+On 2026-12-10, **RelayBar 2.0.0 (47)** replaced build 46 locally from `d7a1c3bc`, adding comments as a tool on a page. Build 46 (`418e8c1d`: search sources as plugins, menu items present as soon as the window is key, and typing after ⌘F) had replaced build 45 twenty minutes earlier. For both, Apple accepted the submission, the stapled copy in Applications passed the strict signature and Gatekeeper checks, the build before is under `.build/app-backups/`, the owner's preference documents and defaults were the same before and after, and `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. Build 46 was not running when it was installed over 45; build 46 quit the ordinary way for 47. `--check-interface` has not run on either: on build 47 it refused with exit 3 because the screen was locked. Build 47 is installed but not done, and the fixes for the rows build 45 failed are unproven on screen. Beta 6 remains the published release.
+
+On 2026-12-09, **RelayBar 2.0.0 (45)** replaced build 44 locally from `52bc20c0` for the first stages of Task 120: viewers behind one slot, PDF as a plugin and the file actions written once. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 44 is under `.build/app-backups/`; RelayBar was not running when the copy was made. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` then ran and exited 1: of 190 rows 167 passed, 9 failed and 14 were skipped. Four failures were new (no menu item for ⇧⌘O right after the window opened, and none for ⌘W or ⌘Z right after it reopened) and five were known (typing at once after ⌘F in four stages, and opening RelayBar again taking 5.0 s). Beta 6 remains the published release.
+
+On 2026-12-08, **RelayBar 2.0.0 (44)** replaced build 42 locally from `375855e` for Tasks 113 to 116, 118 and 119 and the fix for an SSH child's last output being lost to its own exit. Build 43 was built and never installed. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 42 is under `.build/app-backups/`; RelayBar was not running when the copy was made. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` has not run on this build: it waits for five minutes without keyboard or pointer use and the owner was at the Mac, so the build is installed but not done, and nothing of these tasks is proven in the installed app. Beta 6 remains the published release.
+
+On 2026-12-08, **RelayBar 2.0.0 (42)** replaced build 41 locally for Tasks 107 and 109 to 112 and the shared wording of Task 117. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 41 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` exited 1 and did not finish: its copy crashed after four of its ten stages, and of the 121 rows that ran 105 passed, 12 failed and 4 were skipped, so the build is installed but not done. Beta 6 remains the published release. [Installed checks](../../verification/107-the-app-checks-its-own-interface.md#second-fix-on-screen)
+
+On 2026-12-07, **RelayBar 2.0.0 (41)** replaced build 40 locally for Tasks 105 and 106. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks; it is signed with no entitlements. Build 40 is under `.build/app-backups/` and was not running when the install began. From the installed copy, `--check-remote-files` passed all eight steps against a live host, its new `home` step first, and exited 1 for a host that does not exist. The owner's catalog, preference documents, saved tunnels and hosts were the same before and after. Beta 6 remains the published release. [Installed checks](../../verification/105-choose-a-host-folder-by-browsing.md#installed-app)
+
+On 2026-12-06, **RelayBar 2.0.0 (40)** replaced build 39 locally for Tasks 103 and 104. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 39 is under `.build/app-backups/` and had quit the ordinary way. From the installed copy, `--check-remote-files` passed all seven steps against a live host and exited 1 for a host that does not exist, and opening RelayBar again logged `shown asked=reopen`. Beta 6 remains the published release. [Installed checks](../../verification/104-installed-check-without-clicks.md#installed-app)
+
+On 2026-12-06, **RelayBar 2.0.0 (39)** was installed locally for Tasks 099 to 101 and the separate reader app left `/Applications`. Apple accepted the submission; the stapled copy in Applications passed the strict signature and Gatekeeper checks and launched in the background as a menu bar app. Build 36 and the reader app's build 35 are under `.build/app-backups/` in dated directories; both had quit the ordinary way. On its first launch RelayBar copied the reader's settings and catalog (11 library folders, 4 favourites) into its own folder and left the originals as they were. Notarization waited until the Mac's screen was unlocked, because `notarytool` cannot read its keychain profile behind a locked screen. Beta 6 remains the published pair. [Installed checks](../../verification/099-reader-inside-relaybar.md#installed-app)
+
+On 2026-12-05, **RelayBar 2.0.0 (36)** and **Frame 2.0.0 (35)** were installed locally for Task 098. Apple accepted both submissions. The stapled Applications copies passed strict signature and Gatekeeper checks and launched in the background, RelayBar first. The previous installed RelayBar 34 and Frame 33 are under `.build/app-backups/` in dated directories. Beta 6 remains the published pair. [Installed checks](../../verification/098-start-page.md#local-installation)
+
+Public pre-releases on 2026-11-17: **RelayBar 2.0.0 Beta 1, build 26**, published as `v2.0.0-beta.1` with `RelayBar.zip`, and **Frame 2.0.0 Beta 1, build 20**, published as `frame-v2.0.0-beta.1` with `Frame.zip`. Both tags are annotated and point at `5ca8d77`, the commit the archives were built from. Frame was published and checked first, and an anonymous download of each asset equals the verified archive byte for byte. Neither is the repository's latest release: `v1.6.0` remains stable, and the Sparkle feed, `docs/appcast.xml` and the Homebrew cask were not changed, so a 1.6.0 installation is not offered the beta. The owner asked for the beta ahead of native and live-host acceptance, which stays open. See [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md).
+
+On 2026-11-30, **Frame 2.0.0 (33)** replaced build 32 for local testing of large libraries. Build 32 quit normally in 0.255 s and its signed backup is in `.build/app-backups/2026-11-30-Frame-build-32/Frame.app`. The arm64 build 33 passed strict Developer ID verification and relaunched hidden from Applications. It was installed without notarization. RelayBar remained at build 34. The mobile app built for the iOS SDK. The paired phones and tablets were disconnected. [Large-library verification](../../verification/096-large-libraries.md)
+
+On 2026-11-24, **Frame 2.0.0 (31)** replaced build 30 from the uncommitted Task 095 working tree. The arm64 Release bundle, installed copy and build 30 backup passed strict, deep Developer ID verification. Build 30 quit normally in 0.354 seconds. Its backup is in `.build/app-backups/2026-11-24-Frame-build-30/Frame.app`. Build 31 relaunched in the background from Applications. RelayBar continued running build 34. **RelayBar Mobile 1.0.0 (3)** built for the generic iOS device SDK. The paired iPad was unavailable for installation. [Mobile search, comments and quit verification](../../verification/095-mobile-find-search-comments.md)
+
+On 2026-11-24, **RelayBar 2.0.0 (34)** and **Frame 2.0.0 (30)** replaced builds 33 and 29 from the uncommitted Task 094 working tree. The installer backed up both prior bundles under `.build/app-backups/`. Frame 29 stayed running after two normal quit requests. After the owner saved their work and approved a force-quit, the installer replaced it with build 30. Both installed bundles passed strict, deep Developer ID verification and completed background launches from Applications, RelayBar first. RelayBar is universal and Frame is arm64 only. [Quick Open verification](../../verification/094-frame-quick-open.md)
+
+On 2026-11-24, **RelayBar 2.0.0 (33)** and **Frame 2.0.0 (29)** replaced local builds 32 and 28 from the uncommitted review fixes on `codex/frame-folder-search-comments`. The plain Release scripts produced a universal RelayBar and arm64-only Frame. Both installed bundles passed strict, deep Developer ID verification. Their previous bundles are in `.build/app-backups/`. RelayBar and then Frame completed background launch from Applications. This was a local signed installation without notarization or publication. [Review verification](../../verification/093-remote-search-and-comments.md#review-build-checks)
+
+On 2026-11-24, **RelayBar 2.0.0 (32)** and **Frame 2.0.0 (28)** were installed locally from the uncommitted working tree on `codex/frame-folder-search-comments`. The RelayBar build included `ReaderRemoteReview.swift` through a local Xcode build setting. Both apps were Developer ID signed without notarization and passed strict signature verification in Applications.
+
+On 2026-11-20, notarized universal RelayBar 2.0.0 (31) replaced build 30 on the maintainer's Mac. To launch the installed copy in the background, use `open -g /Applications/RelayBar.app`. The additional `-j` flag requests a hidden launch. [Build 31 verification](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-31)
+
+The earlier installation that day paired universal RelayBar 2.0.0 (30) with Apple-silicon Frame 2.0.0 (27). The paired iPad has the development-signed mobile app 1.0.0 (2). [Verification](../../verification/088-089-ux-parity.md#november-20-reliability-and-interaction-checks)
+
+Local installation on 2026-11-17: **RelayBar 2.0.0, build 26** and **Frame 2.0.0, build 20**, both built from commit `5ca8d77`: merged Tasks 050–070 with only the build numbers raised. Both are universal, Developer ID signed, **notarized and stapled**, passed Gatekeeper after replacement in Applications, and completed launch. They are the archives prepared for the 2.0.0 Beta 1 pre-releases; see [Task 071 verification](../../verification/071-2.0.0-beta-1-pre-releases.md). Builds 25 and 19, from commit `3d140fa` (Tasks 067–069), were installed earlier the same day and are backed up, as are RelayBar build 24 and Frame build 17 before them. The commit ids in these records are those of the pushed history: builds 25 and 19 were made just before a documentation-only edit of the then unpushed commits, from identical application sources. Frame build 19 was installed without a catalog backup, by the owner's decision, because the catalog lives in the shared App Group container, which the installing session cannot read. Frame 2.0.0, build 18, was notarized on 2026-11-16 and never installed. The initial bundle ID change gave Frame a fresh sandbox container; later installations retain it. Native interaction and live-host acceptance remain open. See [RelayBar build 25 evidence](../../verification/067-switchboard-popover-settings-window-icon.md#local-installation-build-25), [Frame build 19](../../verification/068-frame-reader-layout.md#local-installation-build-19) and [2.0.0 installation evidence](../../verification/066-local-notarized-install.md#200-follow-up); earlier installations are recorded in the same records and under [Task 063](../../verification/063-one-markdown-renderer.md#local-installation).
+
+Local-only update on 2026-10-23: **1.6.0, build 17**, paired with Frame **0.1.0, build 11**, uses bridge v5 for batch deletion and arbitrary companion groups. Frame adds session-only temporary cache, native remote video playback, favorite-and-next and smoother review. Permanent Delete remains immediate, Archive/Restore separate and Frame navigation history-neutral. Both signed apps are installed in Applications; they are **not notarized or published**. Release versions and public channels are unchanged. App Group and nested Sparkle signing boundaries are retained. See [Task 055](../../task-specs/archive/055-frame-batch-delete.md); prior deliveries remain in [Task 053](../../verification/053-frame-direct-delete.md), [Task 051](../../verification/051-explicit-frame-history.md) and [Task 050](../../verification/050-frame-viewer-local-install.md).
+
+Task 058's local refactor staging retains RelayBar 1.6.0/20 and Frame 0.1.0/15.
+Separate signed archives, a clean universal RelayBar build and an isolated
+prior-build Sparkle update have passed. The archives are not notarized for
+distribution and have not replaced the Applications bundles or any public
+artifact. Homebrew upgrade/relaunch and final native acceptance remain open;
+see [Task 058 verification](../../verification/058-composable-app-architecture.md).
+
+### The separate reader app's releases
+
+Frame’s public prerelease is **2.0.0 Beta 6, build 34**, for macOS 14 or later on Apple silicon. It updates by manual download and uses bridge v7 for remote libraries. Each Frame release has its own annotated tag and immutable `Frame.zip` in the shared repository. GitHub lists it as a prerelease. [Frame Beta 6](https://github.com/lx2026/RelayBar/releases/tag/frame-v2.0.0-beta.6)
+
+Beta 3, build 23, is the last Intel-compatible Frame release. [Verification](../../verification/075-frame-2.0.0-beta-3.md)
+
+Starting with build 24, run Frame QA natively on Apple silicon and verify that the executable extracted from `Frame.zip` reports exactly `arm64` and matches the arm64 dSYM UUID. The minimum macOS version is 14.0.
+
+The next release is RelayBar alone: the reader ships inside it, so there is no second archive to publish first and no bridge version to match. Finish native and live-host acceptance, choose explicitly approved release versions and monotonic builds, freeze a clean commit, and follow the RelayBar feed, prior-build rehearsal, website and Homebrew order above. Release notes must say that the separate reader app is no longer needed and that RelayBar reads nothing it kept. No new version or public URL is selected by these preparation scripts.

@@ -2,7 +2,7 @@
 public enum DocumentFindScript {
   public static let source = #"""
   (() => {
-    const {current, rangeFor, place, pageLine} = window.framePageText;
+    const {current, rangeFor, place, pageLine} = window.readerPageText;
     const supported = !!window.CSS?.highlights && typeof Highlight === 'function';
     const limit = 5000;
     let sheet, matches = [], selected = -1, indexed, folded;
@@ -40,14 +40,14 @@ public enum DocumentFindScript {
       if (!ranges.length) { CSS.highlights.delete(name); return; }
       if (!sheet) {
         sheet = new CSSStyleSheet();
-        sheet.replaceSync('::highlight(frame-library-hit){background:rgba(55,145,172,.20)}'
-          + '@media(prefers-color-scheme:dark){::highlight(frame-library-hit){background:rgba(112,200,220,.22)}}'
-          + '::highlight(frame-find){background:#ffe39a;color:#221e16}'
-          + '::highlight(frame-find-current){background:#f59038;color:#1b1007}');
+        sheet.replaceSync('::highlight(reader-library-hit){background:rgba(55,145,172,.20)}'
+          + '@media(prefers-color-scheme:dark){::highlight(reader-library-hit){background:rgba(112,200,220,.22)}}'
+          + '::highlight(reader-find){background:#ffe39a;color:#221e16}'
+          + '::highlight(reader-find-current){background:#f59038;color:#1b1007}');
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       }
       const mark = new Highlight(...ranges);
-      mark.priority = name === 'frame-find-current' ? 2 : name === 'frame-find' ? 1 : 0;
+      mark.priority = name === 'reader-find-current' ? 2 : name === 'reader-find' ? 1 : 0;
       CSS.highlights.set(name, mark);
     }
     function hits(terms, literal) {
@@ -76,35 +76,38 @@ public enum DocumentFindScript {
       }
       return found;
     }
-    function reveal(range) {
+    // A match in view is marked where it is. One out of view is brought in: at once while typing, and with a smooth
+    // scroll when stepping, unless motion is reduced (`window.readerMotion`, set by the app).
+    function reveal(range, smooth) {
       if (!range) return;
       const r = range.getBoundingClientRect();
+      const motion = window.readerMotion || {smooth: false};
       if (r.top < 8 || r.bottom > innerHeight - 8)
-        scrollBy({top: r.top - innerHeight * 0.35, behavior: 'instant'});
+        scrollBy({top: r.top - innerHeight * 0.35, behavior: smooth && motion.smooth ? 'smooth' : 'instant'});
     }
-    function select() {
+    function select(smooth) {
       const range = matches[selected];
-      paint('frame-find-current', range ? [range] : []);
-      reveal(range);
+      paint('reader-find-current', range ? [range] : []);
+      reveal(range, smooth);
       return [matches.length, selected + 1];
     }
-    window.frameFind = {
+    window.readerFind = {
       query(text, literal) {
         if (!supported) return [-1, 0];
         matches = text ? hits([text], literal).map(hit => hit.range) : [];
-        paint('frame-find', matches);
+        paint('reader-find', matches);
         selected = matches.length ? 0 : -1;
         return select();
       },
       step(delta) {
         if (!supported) return [-1, 0];
         if (matches.length) selected = (selected + matches.length + delta) % matches.length;
-        return select();
+        return select(true);
       },
       library(words, hint, literal, scroll) {
         if (!supported) return -1;
         const found = words.length ? hits(words, literal) : [];
-        paint('frame-library-hit', found.map(hit => hit.range));
+        paint('reader-library-hit', found.map(hit => hit.range));
         if (!found.length || !scroll) return found.length;
         if (literal) {
           const source = found[0].range.startContainer.textContent;

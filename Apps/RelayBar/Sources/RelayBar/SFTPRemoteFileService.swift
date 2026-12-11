@@ -1,36 +1,25 @@
+import DocumentReview
 import PreviewSupport
-import BridgeProtocol
+import RemoteHostContracts
 import Darwin
 import Foundation
 
+/// What the broker asks of a host: the helper, SFTP listings and stats, copies each way and a checked delete.
 protocol RemoteFileServing: AnyObject, Sendable {
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult
+    /// The login's home folder: the folder SFTP starts in, the same on a host with Python 3 and on one without.
+    func home(server: RemoteServer) async throws -> String
+    /// What SFTP says `path` is when it is not a folder, or nil when it is one. A missing path throws `.notFound`.
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry?
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry]
+    /// Copies `entry` to `destination`. `maximumBytes`, when given, bounds the copy, as it does an original the
+    /// reader asked for (`RemoteFileBroker.original`).
     func download(
         server: RemoteServer,
         entry: RemoteFileEntry,
         to destination: URL,
+        maximumBytes: Int64?,
         progress: @escaping @Sendable (Int64) -> Void
-    ) async throws
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                        progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
-    func prepareDocumentResource(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL
-    /// An original another app asked for. Only `maximumBytes` bounds it; RelayBar's own preview limits do not.
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL
-    func preparePreviewWithProgress(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> URL
-    func upload(
-        server: RemoteServer,
-        localFile: URL,
-        remoteDirectory: String,
-        replaceExisting: Bool,
-        phase: @escaping @Sendable (RemoteUploadPhase) -> Void
     ) async throws
     func uploadWithProgress(
         server: RemoteServer,
@@ -40,130 +29,29 @@ protocol RemoteFileServing: AnyObject, Sendable {
         update: @escaping @Sendable (RemoteUploadUpdate) -> Void
     ) async throws
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws
+    /// Runs `body` as one operation: each connection it uses is held until it returns, so that no other host's
+    /// request replaces it between steps.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value
     func shutdown()
     func shutdownAndWait() async
 }
 
 extension RemoteFileServing {
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                        progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        if let size = entry.size, size > maximumBytes { throw entry.previewLimitError }
-        let url = try await (entry.isPreviewableVideo
-            ? preparePreviewWithProgress(server: server, entry: entry, progress: progress)
-            : preparePreview(server: server, entry: entry))
-        do {
-            guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= maximumBytes else { throw entry.previewLimitError }
-            return url
-        } catch { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); throw error }
-    }
-    func prepareDocumentResource(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
-        try await preparePreview(server: server, entry: entry)
-    }
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        if let size = entry.size, size > maximumBytes { throw RemoteFileError.previewTooLarge }
-        return try await preparePreviewWithProgress(server: server, entry: entry, progress: progress)
-    }
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
-        throw BridgeError("This connection does not support Frame assets.")
-    }
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
-        .directory(try await list(server: server, path: path))
+    /// A copy with no bound but the host's own.
+    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await download(server: server, entry: entry, to: destination, maximumBytes: nil, progress: progress)
     }
 
-    func shutdown() {}
-    func shutdownAndWait() async { shutdown() }
-
-    func preparePreviewWithProgress(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> URL {
-        let url = try await preparePreview(server: server, entry: entry)
-        let byteCount = Int64(
-            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        )
-        progress(byteCount)
-        return url
-    }
-
-    func upload(
-        server: RemoteServer,
-        localFile: URL,
-        remoteDirectory: String,
-        replaceExisting: Bool,
-        phase: @escaping @Sendable (RemoteUploadPhase) -> Void
-    ) async throws {
-        throw RemoteFileError.uploadCapabilityUnavailable("remote publication")
-    }
-
-    func uploadWithProgress(
-        server: RemoteServer,
-        localFile: URL,
-        remoteDirectory: String,
-        replaceExisting: Bool,
-        update: @escaping @Sendable (RemoteUploadUpdate) -> Void
-    ) async throws {
-        let total = Int64(
-            (try? localFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        )
-        try await upload(
-            server: server,
-            localFile: localFile,
-            remoteDirectory: remoteDirectory,
-            replaceExisting: replaceExisting
-        ) { phase in
-            update(
-                RemoteUploadUpdate(
-                    phase: phase,
-                    completedBytes: phase == .staging ? 0 : total,
-                    totalBytes: total,
-                    isStagingComplete: phase != .staging
-                )
-            )
-        }
-    }
-
-    func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
-        throw RemoteFileError.deleteNotSubmitted("Deletion is unavailable for this server.")
-    }
-
-    func upload(
-        server: RemoteServer,
-        localFile: URL,
-        remoteDirectory: String,
-        replaceExisting: Bool
-    ) async throws {
-        try await upload(
-            server: server,
-            localFile: localFile,
-            remoteDirectory: remoteDirectory,
-            replaceExisting: replaceExisting,
-            phase: { _ in }
-        )
+    /// A service with no shared connection has nothing to hold.
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        try await body()
     }
 }
 
 /// Configuration is immutable after initialization. Each command owns separate
 /// process state, and the small boxes shared with callbacks synchronize access.
 final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
-    private final class UploadPhaseBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var lastPhase: RemoteUploadPhase?
-
-        func emit(
-            _ phase: RemoteUploadPhase,
-            to callback: @escaping @Sendable (RemoteUploadPhase) -> Void
-        ) {
-            lock.lock()
-            let changed = lastPhase != phase
-            if changed { lastPhase = phase }
-            lock.unlock()
-            if changed { callback(phase) }
-        }
-    }
-
     private final class UploadProgressBox: @unchecked Sendable {
         private let lock = NSLock()
         private let totalBytes: Int64
@@ -415,10 +303,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
     private let executableURL: URL
     private let sshExecutableURL: URL
     private let fileManager: FileManager
-    private let previewSizeLimit: Int64
-    private let markdownPreviewSizeLimit: Int64
-    private let jsonPreviewSizeLimit: Int64
-    private let videoPreviewSizeLimit: Int64
     private let standardOutputLimit: Int64
     private let standardErrorLimit: Int64
     private let forceStopDelay: TimeInterval
@@ -429,10 +313,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
     init(
         executableURL: URL = URL(fileURLWithPath: "/usr/bin/sftp"),
         fileManager: FileManager = .default,
-        previewSizeLimit: Int64 = Int64(PreviewLimits.original),
-        markdownPreviewSizeLimit: Int64 = Int64(RemoteMarkdownDecoder.maximumByteCount),
-        jsonPreviewSizeLimit: Int64 = Int64(RemoteJSONDecoder.maximumByteCount),
-        videoPreviewSizeLimit: Int64 = RemoteVideoPreview.maximumByteCount,
         standardOutputLimit: Int64 = 32 * 1_024 * 1_024,
         standardErrorLimit: Int64 = 1 * 1_024 * 1_024,
         forceStopDelay: TimeInterval = 2,
@@ -440,6 +320,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         sshExecutableURL: URL = URL(fileURLWithPath: "/usr/bin/ssh"),
         sessionTemporaryDirectory: URL? = nil,
         processEnvironment: [String: String]? = nil,
+        masterCapacity: Int = 8,
         signalProcess: @escaping @Sendable (pid_t, Int32) -> Int32 = {
             Darwin.kill($0, $1)
         }
@@ -447,10 +328,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         self.executableURL = executableURL
         self.sshExecutableURL = sshExecutableURL
         self.fileManager = fileManager
-        self.previewSizeLimit = previewSizeLimit
-        self.markdownPreviewSizeLimit = markdownPreviewSizeLimit
-        self.jsonPreviewSizeLimit = jsonPreviewSizeLimit
-        self.videoPreviewSizeLimit = videoPreviewSizeLimit
         self.standardOutputLimit = standardOutputLimit
         self.standardErrorLimit = standardErrorLimit
         self.forceStopDelay = forceStopDelay
@@ -462,6 +339,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 temporaryDirectory: sessionTemporaryDirectory,
                 processEnvironment: processEnvironment,
                 forceStopDelay: forceStopDelay,
+                capacity: masterCapacity,
                 signalProcess: signalProcess
             )
             : nil
@@ -472,25 +350,38 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         connectionSession?.shutdown()
     }
 
+    @MainActor func holding<Value>(_ body: @MainActor () async throws -> Value) async throws -> Value {
+        guard let connectionSession else { return try await body() }
+        return try await connectionSession.holding { try await body() }
+    }
+
     func shutdownAndWait() async {
         capabilityBox.removeAll()
         await connectionSession?.shutdownAndWait()
     }
 
-    func frameAsset(server: RemoteServer, input: BridgeAssetInput) async throws -> BridgeAssetResult {
+    func readerAsset(server: RemoteServer, input: HostAssetInput) async throws -> HostAssetResult {
         let data = try JSONEncoder().encode(input)
-        guard data.count <= 8 * 1_024 * 1_024 else { throw BridgeError("Asset request is too large.") }
+        guard data.count <= 8 * 1_024 * 1_024 else { throw HostError("Asset request is too large.") }
         let result = try await run(server: server, batchInput: String(decoding: data, as: UTF8.self),
-                                   frameHelper: true, keepSearchInputOpen: ["search", "names"].contains(input.action))
-        guard !result.exceededOutputLimit else { throw BridgeError("Remote preview exceeded its output limit.") }
+                                   readerHelper: true, keepSearchInputOpen: ["search", "names", "searchFiles"].contains(input.action))
+        guard !result.exceededOutputLimit else { throw HostError("Remote preview exceeded its output limit.") }
         guard result.status == 0 else {
-            let message = Self.friendlyMessage(from: result.error)
-            if ConnectionFailure.allCases.contains(where: { $0.message == message }) { throw BridgeError(message) }
-            throw BridgeError("Remote helper failed. Python 3 is required on this host. " + message)
+            if ReaderRemoteHelper.lacksPython(status: result.status, diagnostics: result.error) { throw ReaderHelperMissing() }
+            let failure = Self.failure(from: result.error)
+            if case .connection = failure { throw HostError(failure.message) }
+            throw HostError("Remote helper failed. Python 3 is required on this host. " + failure.message)
         }
-        let response = try JSONDecoder().decode(BridgeAssetResult.self, from: Data(result.output.utf8))
-        if let error = response.error { throw BridgeError(error, resolvedFolder: response.resolvedFolder) }
+        let response = try JSONDecoder().decode(HostAssetResult.self, from: Data(result.output.utf8))
+        if let error = response.error { throw HostError(error, resolvedFolder: response.resolvedFolder) }
         return response
+    }
+
+    func home(server: RemoteServer) async throws -> String {
+        let result = try await run(server: server, batchInput: SFTPCommandBuilder.homeCommand)
+        try validate(result)
+        guard let home = SFTPListingParser.home(result.output) else { throw HostError("The host did not name its home folder.") }
+        return home
     }
 
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
@@ -498,9 +389,9 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         return try SFTPListingParser.parse(output, parentPath: normalizedPath)
     }
 
-    func loadPath(server: RemoteServer, path: String) async throws -> RemotePathLoadResult {
+    func statFile(server: RemoteServer, path: String) async throws -> RemoteFileEntry? {
         let (output, normalizedPath) = try await listingOutput(server: server, path: path)
-        return try SFTPListingParser.parsePath(output, path: normalizedPath)
+        return try SFTPListingParser.parseFile(output, path: normalizedPath)
     }
 
     private func listingOutput(
@@ -508,7 +399,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         path: String,
         requiredSessionToken: String? = nil
     ) async throws -> (output: String, normalizedPath: String) {
-        guard RemotePath.validationMessage(for: path) == nil else {
+        guard RemotePath.isValid(path) else {
             throw RemoteFileError.invalidPath
         }
         let normalizedPath = RemotePath.normalized(path)
@@ -525,23 +416,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         server: RemoteServer,
         entry: RemoteFileEntry,
         to destination: URL,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws {
-        try await download(
-            server: server,
-            entry: entry,
-            to: destination,
-            maximumBytes: nil,
-            progress: progress
-        )
-    }
-
-    private func download(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        to destination: URL,
         maximumBytes: Int64?,
-        limitError: RemoteFileError = .previewTooLarge,
         progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
         let parent = destination.deletingLastPathComponent()
@@ -574,12 +449,11 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 batchInput: command,
                 partialURL: partial,
                 maximumBytes: maximumBytes,
-                limitError: limitError,
                 progress: progress
             )
             try Task.checkCancellation()
             if let maximumBytes, localSize(of: partial) > maximumBytes {
-                throw limitError
+                throw RemoteFileError.previewTooLarge
             }
             guard fileManager.fileExists(atPath: partial.path) else {
                 throw RemoteFileError.missingDownload
@@ -603,118 +477,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
     }
 
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
-        try await preparePreview(
-            server: server,
-            entry: entry,
-            progress: { _ in }
-        )
-    }
-
-    func preparePreviewWithProgress(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> URL {
-        try await preparePreview(server: server, entry: entry, progress: progress)
-    }
-
-    func prepareDocumentResource(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
-        try await preparePreview(server: server, entry: entry,
-            documentLimit: Int64(RemoteHTMLResources.resourceLimit), progress: { _ in })
-    }
-
-    func prepareOriginal(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                         progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        try await preparePreview(server: server, entry: entry, documentLimit: maximumBytes, progress: progress)
-    }
-
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry, maximumBytes: Int64,
-                        progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
-        try await preparePreview(server: server, entry: entry, previewLimit: maximumBytes, progress: progress)
-    }
-
-    private func preparePreview(
-        server: RemoteServer,
-        entry: RemoteFileEntry,
-        documentLimit: Int64? = nil,
-        previewLimit: Int64? = nil,
-        progress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> URL {
-        // The local file is the requested file's own name, one path component inside a new
-        // private folder, so a name from a remote reply can never place it elsewhere and callers
-        // remove exactly that folder.
-        guard FrameBridgeEnvironment.validName(entry.name),
-              entry.name == (entry.path as NSString).lastPathComponent else {
-            throw RemoteFileError.invalidPath
-        }
-        var maximumBytes: Int64
-        let limitError: RemoteFileError
-        if let documentLimit {
-            maximumBytes = documentLimit
-            limitError = .previewTooLarge
-        } else if entry.isPreviewableMarkdown {
-            maximumBytes = markdownPreviewSizeLimit
-            limitError = .markdownTooLarge
-        } else if entry.isPreviewableJSON {
-            maximumBytes = jsonPreviewSizeLimit
-            limitError = .jsonTooLarge
-        } else if entry.isPreviewableVideo {
-            maximumBytes = videoPreviewSizeLimit
-            limitError = .videoTooLarge
-        } else {
-            maximumBytes = previewSizeLimit
-            limitError = .previewTooLarge
-        }
-        if let previewLimit { maximumBytes = min(maximumBytes, previewLimit) }
-        if let size = entry.size, size > maximumBytes {
-            throw limitError
-        }
-
-        let directory = fileManager.temporaryDirectory
-            .appendingPathComponent("RelayBarPreview-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        let destination = directory.appendingPathComponent(entry.name)
-
-        do {
-            try await download(
-                server: server,
-                entry: entry,
-                to: destination,
-                maximumBytes: maximumBytes,
-                limitError: limitError
-            ) { completedBytes in
-                progress(completedBytes)
-            }
-            return destination
-        } catch {
-            try? fileManager.removeItem(at: directory)
-            throw error
-        }
-    }
-
-    func upload(
-        server: RemoteServer,
-        localFile: URL,
-        remoteDirectory: String,
-        replaceExisting: Bool,
-        phase: @escaping @Sendable (RemoteUploadPhase) -> Void
-    ) async throws {
-        let phaseBox = UploadPhaseBox()
-        try await uploadWithProgress(
-            server: server,
-            localFile: localFile,
-            remoteDirectory: remoteDirectory,
-            replaceExisting: replaceExisting
-        ) { update in
-            phaseBox.emit(update.phase, to: phase)
-        }
-    }
-
     func uploadWithProgress(
         server: RemoteServer,
         localFile: URL,
@@ -734,7 +496,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         else {
             throw RemoteFileError.invalidUploadSource
         }
-        guard RemotePath.validationMessage(for: remoteDirectory) == nil else {
+        guard RemotePath.isValid(remoteDirectory) else {
             throw RemoteFileError.invalidPath
         }
 
@@ -742,7 +504,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let name = localFile.lastPathComponent
         guard !name.isEmpty else { throw RemoteFileError.invalidUploadSource }
         let target = RemotePath.joining(directory, name)
-        guard RemotePath.validationMessage(for: target) == nil else {
+        guard RemotePath.isValid(target) else {
             throw RemoteFileError.invalidPath
         }
 
@@ -770,13 +532,12 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
 
         let stagingName = ".relaybar-upload-\(UUID().uuidString).partial"
         let staging = RemotePath.joining(directory, stagingName)
-        guard RemotePath.validationMessage(for: staging) == nil else {
+        guard RemotePath.isValid(staging) else {
             throw RemoteFileError.invalidPath
         }
         let progress = UploadProgressBox(totalBytes: Int64(fileSize))
 
         var ownsStaging = false
-        var didStage = false
         var didPublish = false
         do {
             // `put` may create the staging entry before its child is cancelled
@@ -785,7 +546,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             ownsStaging = true
             update(
                 RemoteUploadUpdate(
-                    phase: .staging,
                     completedBytes: 0,
                     totalBytes: Int64(fileSize)
                 )
@@ -812,18 +572,16 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                                 path: staging,
                                 requiredSessionToken: capabilityContext.sessionToken
                             )
-                            let result = try SFTPListingParser.parsePath(
+                            guard let stagingEntry = try SFTPListingParser.parseFile(
                                 measured.output,
                                 path: measured.normalizedPath
-                            )
-                            guard case .file(let stagingEntry) = result,
+                            ),
                                   let size = stagingEntry.size
                             else { continue }
                             let advanced = progress.advance(to: size)
                             guard advanced.changed else { continue }
                             update(
                                 RemoteUploadUpdate(
-                                    phase: .staging,
                                     completedBytes: advanced.bytes,
                                     totalBytes: Int64(fileSize)
                                 )
@@ -844,26 +602,15 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 throw CancellationError()
             }
             try validate(uploadResult)
-            didStage = true
             _ = progress.advance(to: Int64(fileSize))
             update(
                 RemoteUploadUpdate(
-                    phase: .staging,
                     completedBytes: Int64(fileSize),
-                    totalBytes: Int64(fileSize),
-                    isStagingComplete: true
+                    totalBytes: Int64(fileSize)
                 )
             )
             try Task.checkCancellation()
 
-            update(
-                RemoteUploadUpdate(
-                    phase: .publishing,
-                    completedBytes: Int64(fileSize),
-                    totalBytes: Int64(fileSize),
-                    isStagingComplete: true
-                )
-            )
             let finalEntries = try SFTPListingParser.parse(
                 try await listingOutput(
                     server: server,
@@ -918,14 +665,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             if replaceExisting {
                 ownsStaging = false
             } else {
-                update(
-                    RemoteUploadUpdate(
-                        phase: .cleaningUp,
-                        completedBytes: Int64(fileSize),
-                        totalBytes: Int64(fileSize),
-                        isStagingComplete: true
-                    )
-                )
                 let cleanupResult = try await run(
                     server: server,
                     batchInput: SFTPCommandBuilder.removeCommand(path: staging)
@@ -935,14 +674,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             }
         } catch {
             if ownsStaging {
-                update(
-                    RemoteUploadUpdate(
-                        phase: .cleaningUp,
-                        completedBytes: progress.completedBytes,
-                        totalBytes: Int64(fileSize),
-                        isStagingComplete: didStage
-                    )
-                )
                 let cleaned = await cleanupUploadStaging(server: server, path: staging)
                 if !cleaned {
                     let context = didPublish
@@ -961,7 +692,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
     func delete(server: RemoteServer, entry: RemoteFileEntry) async throws {
         guard
             entry.kind == .file,
-            RemotePath.validationMessage(for: entry.path) == nil,
+            RemotePath.isValid(entry.path),
             RemotePath.joining(RemotePath.parent(of: entry.path), entry.name)
                 == RemotePath.normalized(entry.path)
         else {
@@ -988,7 +719,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 path: entry.path,
                 requiredSessionToken: sessionToken
             )
-            guard case .file(let current) = try SFTPListingParser.parsePath(
+            guard let current = try SFTPListingParser.parseFile(
                 preflight.output,
                 path: preflight.normalizedPath
             ) else {
@@ -1003,6 +734,10 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                 throw RemoteFileError.deleteTargetChanged
             }
         } catch let error as RemoteFileError where error == .deleteTargetChanged {
+            throw error
+        } catch let error as RemoteFileError where error == .connectionsInUse {
+            // No connection to spare: nothing was sent, and the broker refuses the whole call as busy, as it did
+            // before the session kept a master per host.
             throw error
         } catch {
             throw RemoteFileError.deleteNotSubmitted(error.localizedDescription)
@@ -1037,7 +772,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
     }
 
-    private static func isExplicitDeleteRejection(_ diagnostics: String) -> Bool {
+    static func isExplicitDeleteRejection(_ diagnostics: String) -> Bool {
         let normalized = diagnostics.lowercased()
         return [
             "permission denied",
@@ -1106,7 +841,6 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         batchInput: String,
         partialURL: URL,
         maximumBytes: Int64?,
-        limitError: RemoteFileError,
         progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
         try await withThrowingTaskGroup(of: Bool.self) { group in
@@ -1126,7 +860,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                     let measurement = measureLocal(partialURL)
                     progress(measurement.bytes)
                     if let maximumBytes, measurement.bytes > maximumBytes {
-                        throw limitError
+                        throw RemoteFileError.previewTooLarge
                     }
                     // Each poll re-walks the tree, so widen the gap as the tree
                     // grows instead of paying an O(entries) walk every second.
@@ -1154,7 +888,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         batchInput: String,
         diagnosticLevel: Int = 0,
         requiredSessionToken: String? = nil,
-        frameHelper: Bool = false,
+        readerHelper: Bool = false,
         keepSearchInputOpen: Bool = false
     ) async throws -> CommandResult {
         let controlSocket: URL?
@@ -1173,7 +907,7 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         {
             throw RemoteFileError.connectionSessionUnavailable
         }
-        let arguments = try frameHelper ? FrameRemoteHelper.arguments(server: server, socket: controlSocket) : SFTPCommandBuilder.processArguments(
+        let arguments = try readerHelper ? ReaderRemoteHelper.arguments(server: server, socket: controlSocket) : SFTPCommandBuilder.processArguments(
             for: server,
             controlSocket: controlSocket,
             diagnosticLevel: diagnosticLevel
@@ -1247,10 +981,10 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             at: outputURL,
                             maximumBytes: outputLimit
                         )
-                        let error = Self.readString(
+                        let error = Self.withoutLocaleWarnings(Self.readString(
                             at: errorURL,
                             maximumBytes: errorLimit
-                        )
+                        ))
                         try? FileManager.default.removeItem(at: temporaryDirectory)
                         continuation.resume(
                             returning: CommandResult(
@@ -1275,11 +1009,13 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
                             throw RemoteFileError.connectionSessionUnavailable
                         }
                         let processIdentifier = try Self.spawnProcess(
-                            executableURL: frameHelper ? sshExecutableURL : executableURL,
+                            executableURL: readerHelper ? sshExecutableURL : executableURL,
                             arguments: arguments,
                             inputPipe: inputPipe,
                             outputURL: outputURL,
-                            errorURL: errorURL
+                            errorURL: errorURL,
+                            // The helper's names come from the host as JSON; sftp prints them itself.
+                            environment: readerHelper ? nil : Self.sftpEnvironment(ProcessInfo.processInfo.environment)
                         )
                         inputPipe.fileHandleForReading.closeFile()
                         processBox.beginWaiting(
@@ -1328,14 +1064,69 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
     }
 
+    /// The environment for `sftp`, or nil to pass RelayBar's own unchanged. Without a UTF-8 character type, which a
+    /// RelayBar opened from the Dock or Finder does not have, OpenSSH's `sftp` prints every byte of a name outside
+    /// ASCII as an octal escape (`caf\303\251.md`), and a backslash in a name is printed as itself, so the escapes
+    /// cannot be told apart from the name. `C.UTF-8` gives it one: the system `sftp` honours it, and if `ssh` passes
+    /// it on to the host (`SendEnv LC_*`), it names a locale most hosts have, where the bare `UTF-8` does not. Only the
+    /// character type is set; an `LC_ALL` that names another one would override it, so that one is left out.
+    static func sftpEnvironment(_ inherited: [String: String]) -> [String: String]? {
+        let current = ["LC_ALL", "LC_CTYPE", "LANG"].lazy.compactMap { inherited[$0] }.first { !$0.isEmpty } ?? ""
+        let folded = current.lowercased()
+        guard !folded.contains("utf-8"), !folded.contains("utf8") else { return nil }
+        var environment = inherited
+        environment["LC_ALL"] = nil
+        environment["LC_CTYPE"] = "C.UTF-8"
+        return environment
+    }
+
+    /// A host's shell warns on standard error when it is handed a locale it does not have, as bash does on a host
+    /// without `C.UTF-8` that accepts `LC_*` (`SendEnv LANG LC_*` in macOS's `ssh_config` passes the `sftp` child's
+    /// `LC_CTYPE` on; it cannot be taken back from the command line, which is read before that file). The warning ends
+    /// in "No such file or directory", which the classifiers below would read as a missing path. So such lines are
+    /// removed before anything reads the diagnostics, and nothing else: a line counts only when it is bash's
+    /// `setlocale` warning about `LC_*` or `LANG`.
+    static func withoutLocaleWarnings(_ diagnostics: String) -> String {
+        guard diagnostics.contains("warning: setlocale: ") else { return diagnostics }
+        // "\r\n" is one Swift character, so lines are split on either ending.
+        let kept = diagnostics.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+            .filter { !isLocaleWarning($0) }
+        return kept.joined(separator: "\n")
+    }
+
+    /// `bash: warning: setlocale: LC_CTYPE: cannot change locale (C.UTF-8): No such file or directory`, as bash prints
+    /// it under any name it was started by (`-bash`, `/bin/bash`), from a script (`line 1:`), and without the reason.
+    static func isLocaleWarning(_ line: Substring) -> Bool {
+        let line = line.hasSuffix("\r") ? line.dropLast() : line
+        guard let marker = line.range(of: ": warning: setlocale: ") else { return false }
+        var shell = line[..<marker.lowerBound]
+        if let script = shell.range(of: ": line "), shell[script.upperBound...].allSatisfy({ $0.isASCII && $0.isNumber }),
+           script.upperBound < shell.endIndex {
+            shell = shell[..<script.lowerBound]
+        }
+        guard !shell.contains(where: { $0 == " " || $0 == ":" }),
+              shell.split(separator: "/").last.map({ $0 == "bash" || $0 == "-bash" }) == true else { return false }
+        let rest = line[marker.upperBound...]
+        guard let colon = rest.firstIndex(of: ":") else { return false }
+        let category = rest[..<colon]
+        guard category == "LANG" || (category.hasPrefix("LC_") && category.count > 3
+            && category.dropFirst(3).allSatisfy { ("A"..."Z").contains($0) || $0 == "_" }) else { return false }
+        let reason = rest[colon...]
+        guard reason.hasPrefix(": cannot change locale ("), let close = reason.firstIndex(of: ")") else { return false }
+        let after = reason[reason.index(after: close)...]
+        return after.isEmpty || after.hasPrefix(": ")
+    }
+
     /// Kept internal so descriptor-zero inheritance has deterministic
-    /// coverage without changing the test process's standard input asynchronously.
+    /// coverage without changing the test process's standard input asynchronously. `environment` replaces the
+    /// inherited one when given.
     static func spawnProcess(
         executableURL: URL,
         arguments: [String],
         inputPipe: Pipe,
         outputURL: URL,
-        errorURL: URL
+        errorURL: URL,
+        environment: [String: String]? = nil
     ) throws -> pid_t {
         var actions: posix_spawn_file_actions_t?
         let actionsResult = posix_spawn_file_actions_init(&actions)
@@ -1446,17 +1237,35 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         }
         argumentPointers.append(nil)
 
+        var environmentPointers: [UnsafeMutablePointer<CChar>?] = []
+        defer {
+            for environmentPointer in environmentPointers {
+                free(environmentPointer)
+            }
+        }
+        if let environment {
+            for (name, value) in environment.sorted(by: { $0.key < $1.key }) {
+                guard let environmentPointer = strdup(name + "=" + value) else {
+                    throw POSIXError(.ENOMEM)
+                }
+                environmentPointers.append(environmentPointer)
+            }
+            environmentPointers.append(nil)
+        }
+
         var processIdentifier: pid_t = 0
         let spawnResult = executableURL.path.withCString { executablePath in
             argumentPointers.withUnsafeMutableBufferPointer { buffer in
-                posix_spawn(
-                    &processIdentifier,
-                    executablePath,
-                    &actions,
-                    &attributes,
-                    buffer.baseAddress!,
-                    environ
-                )
+                environmentPointers.withUnsafeMutableBufferPointer { variables in
+                    posix_spawn(
+                        &processIdentifier,
+                        executablePath,
+                        &actions,
+                        &attributes,
+                        buffer.baseAddress!,
+                        environment == nil ? environ : variables.baseAddress!
+                    )
+                }
             }
         }
         guard spawnResult == 0 else {
@@ -1474,25 +1283,48 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
             throw RemoteFileError.responseTooLarge
         }
         guard result.status == 0 else {
-            throw RemoteFileError.commandFailed(Self.friendlyMessage(from: result.error))
+            let failure = Self.failure(from: result.error)
+            throw failure == .notFound ? RemoteFileError.notFound : RemoteFileError.commandFailed(failure.message)
         }
     }
 
     /// Ordered: the first entry whose text appears in the detail wins, so
     /// overlapping matches resolve the same way they did as a branch chain.
-    private static let messageTable: [(matches: [String], message: String)] = [
-        (["remote host identification has changed", "offending key"], ConnectionFailure.hostKeyChanged.message),
-        (["host key verification failed"], ConnectionFailure.hostKeyNotTrusted.message),
-        (["permission denied ("], ConnectionFailure.signInRefused.message),
-        (["permission denied"], "Permission was denied for this server or path."),
-        (["could not resolve hostname"], ConnectionFailure.hostNotFound.message),
-        (["no such file", "not found"], "The remote path wasn’t found."),
-        (["operation timed out", "connection timed out"], ConnectionFailure.timedOut.message),
-        (["connection refused"], ConnectionFailure.connectionRefused.message),
-        (["connection closed", "connection reset", "broken pipe"], ConnectionFailure.connectionLost.message)
+    private static let messageTable: [(matches: [String], failure: SSHFailure)] = [
+        (["remote host identification has changed", "offending key"], .connection(.hostKeyChanged)),
+        (["host key verification failed"], .connection(.hostKeyNotTrusted)),
+        (["permission denied ("], .connection(.signInRefused)),
+        (["permission denied"], .permissionDenied),
+        (["could not resolve hostname"], .connection(.hostNotFound)),
+        (["no such file", "not found"], .notFound),
+        (["operation timed out", "connection timed out"], .connection(.timedOut)),
+        (["connection refused"], .connection(.connectionRefused)),
+        (["connection closed", "connection reset", "broken pipe"], .connection(.connectionLost))
     ]
 
-    static func friendlyMessage(from errorOutput: String) -> String {
+    /// What `ssh` or `sftp` reported, by kind, so a caller never has to recognise the sentence a person reads.
+    enum SSHFailure: Equatable {
+        case connection(ConnectionFailure)
+        case permissionDenied, notFound
+        /// The tool's own last lines, cleaned of control characters.
+        case detail(String)
+        /// Nothing the tool said explains the failure.
+        case unexplained
+
+        var message: String {
+            switch self {
+            case .connection(let failure): failure.message
+            case .permissionDenied: "Permission was denied for this server or path."
+            case .notFound: "The remote path wasn’t found."
+            case .detail(let detail): detail
+            case .unexplained: "The remote operation failed."
+            }
+        }
+    }
+
+    static func friendlyMessage(from errorOutput: String) -> String { failure(from: errorOutput).message }
+
+    static func failure(from errorOutput: String) -> SSHFailure {
         let lines = errorOutput
             .split(whereSeparator: \.isNewline)
             .map(String.init)
@@ -1512,8 +1344,8 @@ final class SFTPRemoteFileService: RemoteFileServing, @unchecked Sendable {
         let match = Self.messageTable.first { entry in
             entry.matches.contains { pattern in lines.contains { $0.localizedCaseInsensitiveContains(pattern) } }
         }
-        if let match { return match.message }
-        return detail.isEmpty ? "The remote operation failed." : detail
+        if let match { return match.failure }
+        return detail.isEmpty ? .unexplained : .detail(detail)
     }
 
     /// Progress polling scales with how much of the tree each walk has to visit.

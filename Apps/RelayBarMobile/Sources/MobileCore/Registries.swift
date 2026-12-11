@@ -1,38 +1,10 @@
 import Combine
 import Composition
+import DocumentReview
 import Foundation
+import PreviewSupport
+import ReaderCore
 import SwiftUI
-
-@MainActor package final class Registry<Entry: Identifiable>: ObservableObject {
-  @Published package private(set) var entries: [Entry] = []
-
-  private var inherited: [Entry] = []
-  private var local: [Entry] = []
-  private var subscription: AnyCancellable?
-
-  init(parent: Registry<Entry>? = nil) {
-    subscription = parent?.$entries.sink { [weak self] entries in
-      guard let self else { return }
-      inherited = entries
-      publish()
-    }
-  }
-  private func publish() { entries = local + inherited }
-  func register(_ entry: Entry, in context: FeatureContext) throws {
-    guard !entries.contains(where: { $0.id == entry.id }) else {
-      throw CompositionError("Duplicate registration.")
-    }
-    try context.effect(
-      "Registration",
-      cancel: { [weak self] in
-        self?.local.removeAll { $0.id == entry.id }
-        self?.publish()
-      }
-    ) {}
-    local.append(entry)
-    publish()
-  }
-}
 
 @MainActor package protocol WorkspaceViews {
   func log(_ path: String) -> AnyView
@@ -55,12 +27,6 @@ package struct HomeSection: Identifiable {
   package let id: String
   package let order: Int
   package let render: @MainActor (any WorkspaceViews) -> AnyView
-}
-package struct FileAction: Identifiable {
-  package let id: String
-  package let title: String
-  package var command: FileCommand = .ordinary
-  package let perform: @MainActor (String, () -> Void) throws -> Void
 }
 package struct LocationResolver: Identifiable {
   package let id: String
@@ -93,91 +59,58 @@ struct DocumentObserver: Identifiable {
   let id: String
   let record: @MainActor (ReadDocument, inout Preferences) -> Void
 }
-enum DocumentObservers: ServiceKey { typealias Value = Registry<DocumentObserver> }
+/// What a host records about each document read: the observers of the host's realm only.
+enum DocumentObservers: ContributionKey {
+  typealias Entry = DocumentObserver
+  static let inherits = false
+}
 package enum ThumbnailLimit: ServiceKey { package typealias Value = Int }
 
+/// The order Open Location offers what typed text could be, as build 44 offered it: the host's own resolvers in the
+/// order its features gave them, then the app's.
+enum LocationOrder {
+  static let path = 1, port = 2, hostPort = 3, address = 4, pinned = 5, prompt = 6, remoteAddress = 7, host = 8
+  static func service(_ kind: String) -> Int { ["port": port, "host-port": hostPort, "address": address][kind] ?? address }
+}
+
 struct BuiltInEntries: Feature {
-  @Need(Pages.self) var pages
-  @Need(Sections.self) var sections
-  @Need(FileActions.self) var actions
-  @Need(Locations.self) var locations
+  @Contribute(Pages.self) var pages
+  @Contribute(Sections.self) var sections
+  @Contribute(Locations.self) var locations
   func run(_ context: FeatureContext) async throws {
-    try pages.register(.init(id: "home") { view, _ in view.home() }, in: context)
-    try pages.register(.init(id: "folder") { view, path in view.folder(path) }, in: context)
-    try pages.register(.init(id: "tabs") { view, _ in view.openServices() }, in: context)
-    try pages.register(.init(id: "service") { view, url in view.browser(url) }, in: context)
+    try pages.add(.init(id: "home") { view, _ in view.home() })
+    try pages.add(.init(id: "folder") { view, path in view.folder(path) })
+    try pages.add(.init(id: "tabs") { view, _ in view.openServices() })
+    try pages.add(.init(id: "service") { view, url in view.browser(url) })
     for kind in ["document", "image"] {
-      try pages.register(.init(id: kind) { view, path in view.reader(path) }, in: context)
+      try pages.add(.init(id: kind) { view, path in view.reader(path) })
     }
-    try sections.register(.init(id: "continue", order: 0) { $0.continueReading() }, in: context)
-    try sections.register(.init(id: "places", order: 1) { $0.places() }, in: context)
-    try sections.register(.init(id: "recent", order: 3) { $0.recent() }, in: context)
-    try sections.register(.init(id: "services", order: 4) { $0.services() }, in: context)
-    try actions.register(.init(id: "open", title: "Open") { _, open in open() }, in: context)
-    try locations.register(
-      .init(id: "host") { input in
+    try sections.add(.init(id: "continue", order: 0) { $0.continueReading() })
+    try sections.add(.init(id: "places", order: 1) { $0.places() })
+    try sections.add(.init(id: "recent", order: 3) { $0.recent() })
+    try sections.add(.init(id: "services", order: 4) { $0.services() })
+    try locations.add(
+      LocationResolver(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),
           !input.contains(":") || input.contains("@"),
           input.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil
         else { return nil }
         return .host(input)
-      }, in: context)
+      }, order: LocationOrder.host)
   }
 }
 
-struct FavouritesFeature: Feature {
-  let host: UUID
-  @Need(FileActions.self) var actions
-  @Need(Profiles.self) var preferences
-  func run(_ context: FeatureContext) async throws {
-    let preferences = preferences
-    try actions.register(
-      .init(id: "favourite", title: "Pin") { path, _ in
-        try preferences.update { $0.togglePin(.init(path: path, directory: false), host: host) }
-      }, in: context)
-  }
-}
-
-struct PromptSearchFeature: Feature {
-  let host: UUID
-  @Need(Profiles.self) var preferences
-  @Need(Locations.self) var locations
-  @Need(DocumentObservers.self) var observers
-  func run(_ context: FeatureContext) async throws {
-    try observers.register(
-      .init(id: "image-prompt") { doc, preferences in
-        guard doc.isImage else { return }
-        var prompts = preferences.prompts ?? [:]
-        prompts[host, default: [:]][doc.path] = doc.imagePrompt.map { String($0.prefix(4096)) }
-        preferences.prompts = prompts
-      }, in: context)
-    let preferences = preferences
-    try locations.register(
-      .init(
-        id: "prompt",
-        all: { input in
-          guard input.hasPrefix("prompt:"), let entries = preferences.value.prompts?[host] else {
-            return []
-          }
-          let query = input.dropFirst(7).trimmingCharacters(in: .whitespaces)
-          guard !query.isEmpty else { return [] }
-          return entries.keys.sorted().filter {
-            entries[$0]?.localizedCaseInsensitiveContains(query) == true
-          }.map(Location.path)
-        }), in: context)
-  }
-}
 
 struct PathResolverFeature: Feature {
-  @Need(Locations.self) var locations
+  @Contribute(Locations.self) var locations
   @Need(Formats.self) var formats
   func run(_ context: FeatureContext) async throws {
     let formats = formats
-    try locations.register(
+    try locations.add(
       .init(id: "path") { input in
         guard !input.contains("://") else { return nil }
         return input.hasPrefix("~") || input.contains("/") || formats.descriptor(for: input) != nil
           ? .path(input) : nil
-      }, in: context)
+      }, order: LocationOrder.path)
   }
 }

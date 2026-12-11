@@ -13,7 +13,7 @@ import SwiftUI
         let host = try DemoHost()
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         core = try MobileComposition(
-          directory: folder, cache: folder.appending(path: "cache"), keys: DemoKeys()
+          directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
         ) {
           _, _, _ in host
         }
@@ -21,7 +21,7 @@ import SwiftUI
       } else {
         core = try MobileComposition(
           directory: .applicationSupportDirectory,
-          cache: URL.cachesDirectory.appending(path: "Documents"))
+          cache: URL.cachesDirectory.appending(path: "Documents"), plugins: MobileComposition.plugins)
         demo = nil
       }
       error = nil
@@ -39,8 +39,8 @@ public struct MobileScreen: View {
   public init(application: MobileApplication) { self.application = application }
   public var body: some View {
     Group {
-      if ready, let core = application.core, let prefs = core.runtime.service(Profiles.self) {
-        SceneScreen(core: core, profiles: prefs, states: core.states)
+      if ready, let core = application.core {
+        SceneScreen(core: core, profiles: core.profiles, states: core.states)
       } else {
         Text(application.error ?? message).task {
           guard let core = application.core else { return }
@@ -65,6 +65,9 @@ struct HostsPage: View {
   let connect: () -> Void
   let settings: () -> Void
   let choose: (Profile) -> Void
+  /// Removes a saved host once the person confirms; nil where hosts cannot be removed.
+  var remove: ((Profile) -> Void)? = nil
+  @State private var removal: Profile?
   @FocusState var focus: Bool
   var body: some View {
     PageScroll {
@@ -95,18 +98,56 @@ struct HostsPage: View {
             profile: profile, state: states[profile.id] ?? .idle,
             lastVisit: history.first { $0.profile == profile.id }
           ) { choose(profile) }
+          .contextMenu {
+            if remove != nil {
+              Button("Remove Saved Host…", systemImage: "trash", role: .destructive) { removal = profile }
+            }
+          }
+          .accessibilityAction(named: "Remove Saved Host…") { if remove != nil { removal = profile } }
         }
       }.padding(.horizontal, 20)
     }.background(HouseColor.paper)
+      .sheet(item: $removal) { profile in
+        RemoveHostConfirmation(profile: profile, cancel: { removal = nil }) {
+          removal = nil
+          remove?(profile)
+        }.presentationDetents([.medium])
+      }
   }
 }
 
-private struct SceneScreen: View {
+/// The Mac's confirmation, in its words, before a saved host and what the app keeps for it are removed.
+struct RemoveHostConfirmation: View {
+  let profile: Profile
+  let cancel: () -> Void
+  let confirm: () -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Remove this saved host?").font(.title2.bold())
+      Text(profile.account + "@" + profile.host + (profile.port == 22 ? "" : ":" + String(profile.port)))
+        .font(.body.monospaced())
+      Text(
+        "Its pinned places, recent files, website tabs, saved password and cached copies are removed from this device. Files on the host do not change."
+      ).secondaryText()
+      Button("Remove Saved Host", role: .destructive, action: confirm).frame(minHeight: 44)
+      Button("Cancel", action: cancel).frame(minHeight: 44)
+    }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
+      HouseColor.panel)
+  }
+}
+
+/// One window of the app: each has its own workspace and its own questions, whichever host it shows.
+struct SceneScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var states: HostStates
+  /// Told the questions of each workspace the window shows, as it appears: for a check that two windows never share
+  /// them. Nil in the app.
+  var showsWorkspace: ((ActionQuestions) -> Void)? = nil
   @Environment(\.scenePhase) var phase
   @State private var scene = UUID()
+  /// The questions this window's workspace asks, its own whichever host it shows.
+  @StateObject private var questions = ActionQuestions()
   @State private var selected: Profile?
   @State private var initialRoute: Route?
   @State private var query = ""
@@ -124,7 +165,7 @@ private struct SceneScreen: View {
     VStack(spacing: 0) {
       if !message.isEmpty { Text(message).mobileFont(13).foregroundStyle(HouseColor.failure) }
       if let selected {
-        HostWorkspace(
+        let workspace = HostWorkspace(
           core: core, profile: selected, profiles: profiles, initialRoute: initialRoute,
           switchService: { host, route in
             select(host)
@@ -139,13 +180,18 @@ private struct SceneScreen: View {
           add: {
             query = $0
             prepare()
-          }, settings: { show(.settings) }, hosts: { self.selected = nil }
+          }, settings: { show(.settings) }, hosts: { self.selected = nil }, questions: questions
         )
-        .id(selected.id)
+        workspace.id(selected.id).onAppear { showsWorkspace?(workspace.placeQuestions) }
       } else {
         HostsPage(
           hosts: profiles.value.hosts, history: profiles.value.history, states: states.values,
-          query: $query, connect: prepare, settings: { show(.settings) }, choose: select)
+          query: $query, connect: prepare, settings: { show(.settings) }, choose: select,
+          remove: { profile in
+            Task {
+              do { try await core.removeHost(profile.id) } catch { message = error.localizedDescription }
+            }
+          })
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(HouseColor.paper)
       .onAppear {
@@ -154,7 +200,11 @@ private struct SceneScreen: View {
         demand()
       }
       .onChange(of: selected) { demand() }.onChange(of: phase) { demand() }
-      .onDisappear { core.runtime.service(Demand.self)?.show(nil, in: scene) }
+      // A host removed in another window leaves this one too.
+      .onChange(of: profiles.value.hosts) {
+        if let selected, !profiles.value.hosts.contains(where: { $0.id == selected.id }) { self.selected = nil }
+      }
+      .onDisappear { core.demand.show(nil, in: scene) }
       .background {
         if let selected {
           AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: selected.realm)) {
@@ -235,7 +285,7 @@ private struct SceneScreen: View {
       copyKey: {
         Task {
           do {
-            if let key = try await core.runtime.service(Keys.self)?.existingKey()?.authorizedKey {
+            if let key = try await core.keyProvider.existingKey()?.authorizedKey {
               #if os(iOS)
                 UIPasteboard.general.string = key
               #else
@@ -254,7 +304,7 @@ private struct SceneScreen: View {
       })
   }
   func demand() {
-    core.runtime.service(Demand.self)?.show(phase == .background ? nil : selected?.id, in: scene)
+    core.demand.show(phase == .background ? nil : selected?.id, in: scene)
   }
   func prepare() {
     do {

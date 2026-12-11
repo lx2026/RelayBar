@@ -3,19 +3,6 @@ import Composition
 import Foundation
 import RelayWebRoutes
 
-package let localhostPlugin = PluginDescriptor(
-  id: "localhost", title: "Localhost Compatibility",
-  summary: "Open trusted websites that require localhost.", symbol: "arrow.triangle.2.circlepath",
-  isOnByDefault: true,
-  realmRelativeFeatures: ["exact-localhost"])
-package let pinsPlugin = PluginDescriptor(
-  id: "pinned-services", title: "Pinned Websites",
-  summary: "Keep websites on Home and in Open Location.", symbol: "pin", isOnByDefault: true,
-  realmRelativeFeatures: ["services.pins"])
-package let labelsPlugin = PluginDescriptor(
-  id: "service-labels", title: PreviewPlugins.websiteTitle,
-  summary: PreviewPlugins.websiteSummary, symbol: "tag", isOnByDefault: false,
-  realmRelativeFeatures: ["services.titles"])
 
 package struct ServiceAddress: Codable, Hashable, Sendable {
   package var destination: String?
@@ -83,23 +70,26 @@ package enum WebRoute: String, Identifiable, Sendable {
   case direct, privateName, localhost, network
   package var id: Self { self }
 }
-package enum WebRoutes: ServiceKey { package typealias Value = Registry<WebRoute> }
+package enum WebRoutes: ContributionKey {
+  package typealias Entry = WebRoute
+  package static let inherits = false
+}
 package enum WebUpstream: ServiceKey { package typealias Value = any RouteStreamOpener }
 package enum PinnedServices: ServiceKey { package typealias Value = Bool }
 
 struct RouteFeature: Feature {
   let route: WebRoute
-  @Need(WebRoutes.self) var registry
-  func run(_ context: FeatureContext) async throws { try registry.register(route, in: context) }
+  @Contribute(WebRoutes.self) var registry
+  func run(_ context: FeatureContext) async throws { try registry.add(route, id: route.rawValue) }
 }
 struct ServiceResolvers: Feature {
-  @Need(Profiles.self) var preferences
+  @Constant var preferences: PreferenceStore<Preferences>
   let profile: Profile
-  @Need(Locations.self) var locations
+  @Contribute(Locations.self) var locations
   func run(_ context: FeatureContext) async throws {
     let prefs = preferences
     for kind in ["port", "host-port", "address"] {
-      try locations.register(
+      try locations.add(
         .init(
           id: kind,
           all: { input in
@@ -116,19 +106,19 @@ struct ServiceResolvers: Feature {
               }
               return owner == profile ? .service(address) : .otherService(owner, address)
             }
-          }), in: context)
+          }), order: LocationOrder.service(kind))
     }
   }
 }
 struct PinFeature: Feature {
   let profile: Profile
   @Offer(PinnedServices.self) var active
-  @Need(Locations.self) var locations
-  @Need(Profiles.self) var preferences
+  @Contribute(Locations.self) var locations
+  @Constant var preferences: PreferenceStore<Preferences>
   func run(_ context: FeatureContext) async throws {
     active.set(true)
     let prefs = preferences
-    try locations.register(
+    try locations.add(
       .init(
         id: "pinned",
         all: { query in
@@ -137,6 +127,7 @@ struct PinFeature: Feature {
             prefs.value.serviceTitles?[profile.id]?[$0.port]?.caseInsensitiveCompare(query)
               == .orderedSame
           }.map(Location.service)
-        }), in: context)
+        }), order: LocationOrder.pinned)
   }
 }
+

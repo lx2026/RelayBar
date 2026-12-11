@@ -68,7 +68,6 @@ struct EdgeCurve: Shape {
 /// A distinct shape per state, so colour is never the only signal.
 struct StatusMark: View {
     let kind: PhaseKind
-    @HouseTracking private var house
 
     var body: some View {
         Group {

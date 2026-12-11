@@ -10,7 +10,6 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 APPS = {
     "relaybar": ("RelayBar", "Apps/RelayBar/Packaging/Info.plist", "v"),
-    "frame": ("Frame", "Apps/Frame/AppBundle/Info.plist", "frame-v"),
 }
 
 

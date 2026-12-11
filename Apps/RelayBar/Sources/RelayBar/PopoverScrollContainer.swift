@@ -3,6 +3,9 @@ import HouseStyle
 import SwiftUI
 
 enum RelayBarPopoverLayout {
+    /// Remote Files…'s help and VoiceOver hint: the words they had before Task 098, as Task 099 said (Task 109).
+    static let remoteFilesHelp = "Open a folder on a saved SSH server"
+    static let remoteFilesHint = "Opens the Remote Files window"
     static let width: CGFloat = 380
     static let height: CGFloat = 440
     static let size = CGSize(width: width, height: height)
@@ -96,7 +99,6 @@ struct PopoverTextButtonStyle: ButtonStyle {
 }
 
 private struct PopoverHoverFill: ViewModifier {
-    @HouseTracking private var house
     let isPressed: Bool
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
@@ -132,7 +134,6 @@ extension View {
 
 /// Uppercase labels above a group of settings, fields or sidebar rows.
 struct SectionLabel: View {
-    @HouseTracking private var house
     let title: String
 
     init(_ title: String) { self.title = title }

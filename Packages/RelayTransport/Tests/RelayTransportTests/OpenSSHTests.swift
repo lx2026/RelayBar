@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import OpenSSHTestServer
 import NIOCore
 import NIOTransportServices
 import Testing
@@ -84,7 +85,7 @@ private actor Ordering: SSHSigner {
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(12)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(60)); return false }  // only catches a hang
         let first = await group.next()
         group.cancelAll()
         return first == true
@@ -112,7 +113,11 @@ private actor Ordering: SSHSigner {
         expected[start + 1] = UInt8(index >> 8)
     }
     try expected.write(to: target)
-    let session = SSHSession(fixture.configuration())
+    // The server is this test's child and as slow as the machine, so one reply can take longer than the reply limit
+    // on a busy runner. Time stands still here: the limits have their own tests.
+    var config = fixture.configuration()
+    config.clock = TestClock().clock
+    let session = SSHSession(config)
     _ = try await session.resume()
     let client = try await session.sftp()
     let list = Collector()
@@ -149,7 +154,8 @@ private actor OpenStreamBarrier {
     private let opened: EventLoopPromise<Void>
     init(on loop: EventLoop) {
         opened = loop.makePromise()
-        let timeout = loop.scheduleTask(in: .seconds(15)) { [opened] in opened.fail(TransportError.unreachable) }
+        // Only catches a hang.
+        let timeout = loop.scheduleTask(in: .seconds(60)) { [opened] in opened.fail(TransportError.unreachable) }
         opened.futureResult.whenComplete { _ in timeout.cancel() }
     }
 

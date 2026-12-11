@@ -1,3 +1,4 @@
+import PreviewSupport
 import Composition
 import Foundation
 import Network
@@ -17,20 +18,14 @@ import WebKit
     var cookies: [UUID: HTTPCookie] = [:]
   }
   private var hosts: [UUID: HostProxy] = [:]
-  private var busy = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
-  private func enter() async {
-    if busy { await withCheckedContinuation { waiters.append($0) } } else { busy = true }
-  }
-  private func leave() {
-    if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
-  }
+  /// One operation at a time.
+  private let turn = AsyncSemaphore(slots: 1)
 
   package func open(profile: Profile, port: UInt16, opener: any RouteStreamOpener) async throws
     -> WebLease
   {
-    await enter()
-    defer { leave() }
+    await turn.acquire()
+    defer { turn.release() }
     try Task.checkCancellation()
     if hosts[profile.id] == nil {
       let proxy = try await SOCKSProxy.start(privateName: profile.privateName, opener: opener)
@@ -54,8 +49,8 @@ import WebKit
   }
 
   package func authorize(_ lease: WebLease, web: WKWebView) async throws {
-    await enter()
-    defer { leave() }
+    await turn.acquire()
+    defer { turn.release() }
     try Task.checkCancellation()
     let port = lease.port
     guard lease.token == nil, hosts[lease.profile.id]?.pages[lease.id] != nil else {
@@ -133,8 +128,8 @@ import WebKit
     }
   }
   package func close(_ lease: WebLease) async {
-    await enter()
-    defer { leave() }
+    await turn.acquire()
+    defer { turn.release() }
     await revoke(lease)
     hosts[lease.profile.id]?.pages.removeValue(forKey: lease.id)
     update(lease.profile.id)
@@ -264,14 +259,22 @@ package enum ServiceChoice {
 }
 
 #if os(macOS)
-  // The network process can briefly retain a disposed fixture view.
-  @MainActor package func removeTestStore(_ id: UUID) async throws {
-    for attempt in 0..<30 {
+  // The network process can retain a disposed fixture view for a while, longer on a loaded machine. With `attempts`,
+  // it gives up after that many; without, it tries until the store is removed or the calling test is cancelled by its
+  // time limit, so a test does not fail on how long the network process took. It asks again rather than waiting on an
+  // event because WebKit gives none: nothing announces that the network process has let go of the last view of a data
+  // store, and the only sign is that `remove(forIdentifier:)` no longer fails. The pause between asks only spares the
+  // network process; no outcome depends on its length.
+  @MainActor package func removeTestStore(_ id: UUID, attempts: Int? = 30) async throws {
+    var attempt = 0
+    while true {
       do {
         try await WKWebsiteDataStore.remove(forIdentifier: id)
         return
       } catch {
-        if attempt == 29 { throw error }
+        attempt += 1
+        if let attempts, attempt >= attempts { throw error }
+        try Task.checkCancellation()
         try await Task.sleep(for: .milliseconds(100))
       }
     }

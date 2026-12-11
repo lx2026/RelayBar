@@ -26,6 +26,10 @@ Use physical devices and disposable accounts. For each row record the device, OS
 | Preview an HTML file with a script, a remote image and a link to the gated service. | Scripts run in an isolated store without service credentials. The remote image loads only after permission for this host. Another host still requires permission. | Not yet run |
 | Play a remote video, seek beyond read-ahead, then try AirPlay with a compatible receiver. | Playback resumes at the requested position, range requests serve the seek and the selected receiver plays the media. | Not yet run |
 | Clear cached files for one of two hosts in Settings. Disconnect both. | Only the second host’s saved copies remain readable. | Not yet run |
+| Tap a wiki link, a link to a missing file, a link to a file beside the page, a heading link and an HTTPS link in Markdown and in HTML, on iPhone and iPad, with VoiceOver on for one of them (Task 117). | The refused links show RelayBar's notice for seven seconds and VoiceOver reads it; the file opens in the reader, the heading scrolls into view and the HTTPS link opens in the system browser. | Not yet run |
+| Download a slow video with “Streaming is slow. Download and play”, then Cancel; repeat and let it finish (Task 117). | “Loading video…” shows a rising percentage and bytes; Cancel stops it with no error and offers the download again; a finished download plays. | Not yet run |
+| Pin a folder, remove it on the host, open it from Places, then try Retry, Unpin and Dismiss on iPhone and iPad (Task 117). | “Remote folder unavailable” shows the reason; Retry lists the folder once it is back; Unpin removes the place and goes back; Dismiss goes back to the page shown before. | Not yet run |
+| In Open Location enter the path of a file, then a path that does not exist (Task 117). | The file opens over its folder and Back shows the folder; the missing path leaves Open Location up with the text and “No such file or folder.”. | Not yet run |
 
 ## Web routes and gate
 
@@ -76,6 +80,10 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 | Exercise | Pass criterion | State |
 | --- | --- | --- |
 | Read on iPad, open a service beside the document, drag the divider, then restore the scene. | Both selections and the divider position return. The host badge counts only open services. | Not yet run |
+| On iPad, step through a folder of Markdown files and images with Next and from the sidebar, on a quick connection and on a throttled one (Task 119). | A quick load shows no spinner and no empty page: the file before stays until the next fades in over it. A load slower than 0.3 s fades the file before out and shows "Opening document…" or the spinner. Nothing slides, bounces or shimmers. | Not yet run |
+| Open a long Markdown file read halfway before, on iPhone and on iPad (Task 119). | The page appears at the reading position; its top is never shown first. | Not yet run |
+| Open a folder of images in list and grid; open the find bar; tap a refused link; open Go to and search on iPad (Task 119). | Thumbnails and the image fade in as they arrive; the find bar slides down; the notice, Go to and search fade in rising a little and fade out. | Not yet run |
+| Turn on Reduce Motion in Settings ▸ Accessibility ▸ Motion and repeat the three rows above (Task 119). | Fades stay. Nothing slides, rises or scrolls by itself; an outline jump moves at once. | Not yet run |
 | Play the sample MP4 and seek repeatedly. Repeat with a large video on a throttled connection. | A new seek starts ahead of ongoing reads. Sustained slow streaming offers download and local playback. | Not yet run |
 | Select an AirPlay receiver from the native video controls and switch back. | Check picture, audio and seek on the receiver and on return to the device. | Not yet run |
 | Save or share a video, background during the download and cancel through the system. | Granted continued processing reports progress and honors cancellation. Without a grant the download stops in the background. | Not yet run |

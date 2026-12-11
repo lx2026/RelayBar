@@ -4,6 +4,7 @@ import Composition
 import HouseStyle
 import ImageIO
 import MobileCore
+import ReaderCore
 import SwiftUI
 
 struct Route: Hashable, Codable {
@@ -63,8 +64,11 @@ struct Route: Hashable, Codable {
 
 struct HostWorkspace: View, WorkspaceViews {
   let core: MobileComposition
-  @ObservedObject var appearance: ServicePort<HouseForm>
   @ObservedObject var thumbnailBudget: ServicePort<Int>
+  /// What the plugins placed in the host's realm declare: the kinds of its files, whether it saves data.
+  @ObservedObject var place: PlaceCatalog
+  /// Whether the network is costly, which the thumbnail limit follows where the place saves data.
+  @ObservedObject var transfers: TransferPolicy
   let profile: Profile
   @ObservedObject var profiles: PreferenceStore<Preferences>
   let switchService: (Profile, Route) -> Void
@@ -77,9 +81,9 @@ struct HostWorkspace: View, WorkspaceViews {
   @ObservedObject var fileSearch: ServicePort<NameIndex>
   @ObservedObject var readerPort: ServicePort<Reader>
   @ObservedObject var states: HostStates
-  @ObservedObject var pages: ServicePort<Registry<PageKind>>
-  @ObservedObject var webRoutes: ServicePort<Registry<WebRoute>>
-  @ObservedObject var sections: ServicePort<Registry<HomeSection>>
+  @ObservedObject var pages: Contributions<PageKind>
+  @ObservedObject var webRoutes: Contributions<WebRoute>
+  @ObservedObject var sections: Contributions<HomeSection>
   @Environment(\.scenePhase) private var phase
   @StateObject private var servicePages = ServicePages()
   @State var stack: [Route]
@@ -96,21 +100,28 @@ struct HostWorkspace: View, WorkspaceViews {
   @State private var allRecent = false
   @State fileprivate var go = false
   @State fileprivate var message = ""
+  /// The questions its places' menus, the folder's bar and a folder that failed ask before an action goes on: the
+  /// workspace shows them and answers each, no once it goes away. They are its window's own: each window that shows a
+  /// host gives its workspace its own, so a question is shown and answered only in the window that asked it.
+  @ObservedObject var placeQuestions: ActionQuestions
   var homePath: String? { profiles.value.homeFolders?[profile.id] }
   var resolvers: [LocationResolver] {
-    core.runtime.service(Locations.self, realm: profile.realm)?.entries ?? []
+    core.runtime.contributions(Locations.self, realm: profile.realm).entries
   }
   init(
     core: MobileComposition, profile: Profile, profiles: PreferenceStore<Preferences>,
     initialRoute: Route?, switchService: @escaping (Profile, Route) -> Void = { _, _ in },
     choose: @escaping (Profile) -> Void, resume: @escaping (Profile, String) -> Void,
-    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void
+    add: @escaping (String) -> Void, settings: @escaping () -> Void, hosts: @escaping () -> Void,
+    questions: ActionQuestions
   ) {
     _leftAt = SceneStorage(wrappedValue: 0, "workspace.left." + profile.id.uuidString)
     _savedPad = SceneStorage("workspace." + profile.id.uuidString)
     self.switchService = switchService
-    appearance = core.runtime.port(PaperSurface.self, realm: profile.realm)
     thumbnailBudget = core.runtime.port(ThumbnailLimit.self, realm: profile.realm)
+    place = core.catalog(for: profile)
+    transfers = core.transferPolicy
+    placeQuestions = questions
     self.core = core
     self.profile = profile
     self.profiles = profiles
@@ -124,9 +135,9 @@ struct HostWorkspace: View, WorkspaceViews {
     files = core.runtime.port(Files.self, realm: profile.realm)
     fileSearch = core.runtime.port(FileSearch.self, realm: profile.realm)
     readerPort = core.runtime.port(Readers.self, realm: profile.realm)
-    pages = core.runtime.port(Pages.self, realm: profile.realm)
-    webRoutes = core.runtime.port(WebRoutes.self, realm: profile.realm)
-    sections = core.runtime.port(Sections.self, realm: profile.realm)
+    pages = core.runtime.contributions(Pages.self, realm: profile.realm)
+    webRoutes = core.runtime.contributions(WebRoutes.self, realm: profile.realm)
+    sections = core.runtime.contributions(Sections.self, realm: profile.realm)
   }
   var usesPadLayout: Bool {
     #if os(iOS)
@@ -136,21 +147,31 @@ struct HostWorkspace: View, WorkspaceViews {
     #endif
   }
   var state: HostState { states.values[profile.id] ?? .connecting }
-  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !FrameReservedNames.isReserved(path: $0.path) } }
-  var pinned: [Place] { profiles.value.places(for: profile.id) }
-  var canPin: Bool { profiles.value.enabled("favorites", host: profile.id) }
+  var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
+  /// The host's saved pinned places, where a plugin placed for the host lists them: read from the saved places, as
+  /// build 44 read them, so the list is right on the first paint and does not wait for a node to load.
+  var pinned: [Place] { canPin ? profiles.value.places(for: profile.id) : [] }
+  var canPin: Bool { place.canPin }
+  /// The kinds of this host's files, as its realm's plugins declare them from the moment the tree places them.
+  var kinds: PlaceKinds { place.kinds }
+  /// A plugin placed for this host saves data.
+  var savesData: Bool { place.savesData }
   func update(_ change: (inout Preferences) -> Void) {
     do { try profiles.update(change) } catch { message = error.localizedDescription }
   }
-  func togglePin(_ place: Place) {
-    update { $0.togglePin(place, host: profile.id) }
+  /// The file actions for `place` at `placement` that show now, such as Pin, as icon buttons.
+  func placeButtons(_ place: Place, at placement: FileActionPlacement) -> some View {
+    PlaceActionButtons(workspace: self, place: place, placement: placement)
   }
-  func pinButton(_ place: Place) -> some View {
-    let saved = pinned.contains { $0.path == place.path }
-    return IconButton(
-      label: (saved ? "Unpin " : "Pin ") + (place.path as NSString).lastPathComponent,
-      symbol: saved ? "pin.fill" : "pin", circle: false
-    ) { togglePin(place) }
+  /// What a place's actions are for: its folder, or its file.
+  func scope(_ place: Place) -> FileActionContext.Scope {
+    place.directory == false
+      ? .row(MobileActionHost.file(place.path, kinds: core.kinds, host: profile.id)) : .folder(place.path)
+  }
+  /// The actions a place offers at `placement` now, in order.
+  func placeActions(_ registry: FileActionRegistry, _ place: Place, at placement: FileActionPlacement) -> [PlacedAction] {
+    let host = MobileActionHost(questions: placeQuestions, failure: { message = $0 })
+    return MobileActionHost.shown(registry, at: placement, scope(place), host: host)
   }
   func choosePlace(_ place: Place?) {
     update { $0.select(place, host: profile.id) }
@@ -181,19 +202,23 @@ struct HostWorkspace: View, WorkspaceViews {
     else { return nil }
     return CGImageSourceCreateImageAtIndex(source, 0, nil)
   }
+  /// The pages that say when they are drawn: the reader's documents and images.
+  static func reportsReady(_ route: Route) -> Bool { ["document", "image"].contains(route.kind) }
+  /// A document whose viewer draws only once it has rendered, as a PDF's, is held faintly rather than not at all.
+  static func drawsWhileHeld(_ route: Route, kinds: KindCatalog) -> Bool {
+    route.kind == "document"
+      && BuiltInKinds.viewer(for: kinds.facts(forName: route.path).id, in: kinds).heldDrawing == .faint
+  }
   func page(_ route: Route) -> some View {
     Group {
       if route.plainTable != true,
-        let missing = profiles.value.missingPlugin(
-          kind: route.kind, path: route.path, host: profile.id)
+        let missing = core.missingPlugin(page: route.kind, path: route.path, host: profile)
       {
         ContentUnavailableView(
           "Turn on " + missing.title, systemImage: missing.symbol,
           description: Text((route.path as NSString).lastPathComponent))
-      } else if let registry = pages.value {
-        Entries(registry: registry) { entries in
-          entries.first { $0.id == route.kind }?.render(self, route.path).environment(\.readerMarks, route.marks)
-        }
+      } else {
+        pages[route.kind]?.render(self, route.path).environment(\.readerMarks, route.marks)
       }
     }
   }
@@ -213,12 +238,19 @@ struct HostWorkspace: View, WorkspaceViews {
           }
         ) {
           if let primary = pad.primary {
-            page(primary).id(primary)
+            // A file replacing a file keeps the one before on show until the next is drawn (Task 119).
+            HeldSwap(id: primary, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0, kinds: core.kinds) }) {
+              page($0)
+            }
           } else {
             PadStart(workspace: self)
           }
         } secondary: {
-          if let route = pad.beside { page(route).id(route) }
+          if let route = pad.beside {
+            HeldSwap(id: route, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0, kinds: core.kinds) }) {
+              page($0)
+            }
+          }
         }
         .overlay {
           if searchingReader {
@@ -229,6 +261,7 @@ struct HostWorkspace: View, WorkspaceViews {
                 canvas: AnyView(EmptyView())
               ).padding(36)
             }.background(HouseColor.paper)
+            .transition(Motion.floating())
           }
         }
         .overlay(alignment: .bottomLeading) {
@@ -277,15 +310,18 @@ struct HostWorkspace: View, WorkspaceViews {
       }
     }.overlay {
       if go {
+        // Go to fades in rising a little, and fades out (Task 119).
         GoPage(
           workspace: self, fromHome: usesPadLayout ? pad.primary == nil : stack.isEmpty,
           hosts: profiles.value.hosts, states: states.values)
+        .transition(Motion.floating())
       }
     }
     #if os(iOS)
-      .environment(\.hostHouseForm, appearance.value ?? .standard)
+      .environment(\.hostHouseForm, place.form)
     #endif
     .onDisappear { servicePages.suspend() }
+    .modifier(ActionQuestionDialog(questions: placeQuestions))
     .background {
       Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
     }
@@ -322,7 +358,7 @@ struct HostWorkspace: View, WorkspaceViews {
     var selection = route
     if route.kind == "document",
       ["csv", "tsv"].contains((route.path as NSString).pathExtension.lowercased()),
-      !profiles.value.enabled("table-preview", host: profile.id)
+      !kinds.kindIsOn(Format.table.kind)
     {
       selection.plainTable = true
     }
@@ -337,7 +373,7 @@ struct HostWorkspace: View, WorkspaceViews {
       stack.append(route)
     }
   }
-  private func back() {
+  func back() {
     if usesPadLayout {
       if pad.previous.isEmpty { pad.primary = nil } else { pad.back() }
     } else if !stack.isEmpty {
@@ -364,11 +400,7 @@ struct HostWorkspace: View, WorkspaceViews {
             Spacer()
             IconButton(label: "Settings", symbol: "gearshape", action: settings)
           }.padding(.bottom, 6)
-          if let registry = sections.value {
-            Entries(registry: registry) { entries in
-              ForEach(entries.sorted { $0.order < $1.order }) { section in section.render(self) }
-            }
-          }
+          ForEach(sections.entries.sorted { $0.order < $1.order }) { section in section.render(self) }
         }.padding(.horizontal, 20)
       }.background(HouseColor.paper))
   }
@@ -396,8 +428,7 @@ struct HostWorkspace: View, WorkspaceViews {
             if let heading = visit.position.heading {
               Text("At " + heading).secondaryText().fontWeight(.semibold)
             }
-            if let plugin = profiles.value.missingPlugin(
-              kind: visit.pageKind ?? "document", path: visit.path, host: owner.id)
+            if let plugin = core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: owner)
             {
               Text("Turn on " + plugin.title).secondaryText()
             }
@@ -444,17 +475,19 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   fileprivate func historyLine(_ visit: Visit) -> some View {
     HistoryLine(
-      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, extendedImages: profiles.value.enabled(PreviewPlugins.moreImages, host: profile.id),
+      visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, kinds: kinds,
       order: profiles.value.folderOrder?[profile.id] ?? .modified,
-      missing: profiles.value.missingPlugin(
-        kind: visit.pageKind ?? "document", path: visit.path, host: profile.id)?.title
+      missing: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: profile)?.title,
+      home: homePath
     ) {
       go = false
       push(.recent(visit))
     }
   }
+  /// The node's budget once it runs; before, the same answer from what the place declares, so a list's first paint on
+  /// a costly network starts no thumbnail fetch where the place saves data.
   var thumbnailLimit: Int {
-    thumbnailBudget.value ?? DocumentCache.thumbnailSourceLimit
+    thumbnailBudget.value ?? TransferPolicy.thumbnailLimit(savesData: savesData, costly: transfers.costly)
   }
   var pins: [ServiceAddress] {
     guard core.runtime.service(PinnedServices.self, realm: profile.realm) == true else { return [] }
@@ -486,6 +519,7 @@ struct HostWorkspace: View, WorkspaceViews {
         hosts: profiles.value.hosts, data: profiles.value, states: states.values,
         current: profile.id, disconnect: hosts,
         preview: { owner, address in owner.id == profile.id ? servicePages.preview(address) : nil },
+        missing: { [core] owner, address in core.missingPlugin(for: address, host: owner) },
         done: back, new: { go = true },
         open: { host, address in
           if host.id == profile.id {
@@ -523,15 +557,15 @@ struct HostWorkspace: View, WorkspaceViews {
     guard
       let address = ServiceAddress.parse(url, profile: profile, kind: "address")
         ?? ServiceAddress.external(url, profile: profile),
-      let registry = webRoutes.value
+      !webRoutes.entries.isEmpty
     else {
       return AnyView(Text("Waiting for website routes…"))
     }
-    if let missing = profiles.value.missingPlugin(for: address, host: profile.id) {
+    if let missing = core.missingPlugin(for: address, host: profile) {
       return AnyView(Text("Turn on " + missing.title))
     }
     return AnyView(
-      Entries(registry: registry) { entries in
+      Entries(registry: webRoutes) { entries in
         ServicePage(
           core: core, profile: profile, address: address, routes: entries, visible: !go,
           browser: servicePages.page(address), prefs: profiles,
@@ -561,7 +595,7 @@ struct HostWorkspace: View, WorkspaceViews {
       FolderScreen(
         workspace: self, path: path, homePath: homePath, files: files, reader: readerPort.value,
         limit: thumbnailLimit, history: visits,
-        actions: core.runtime.service(FileActions.self, realm: profile.realm)
+        actions: core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
       ) { push(fresh($0)) })
   }
   func log(_ path: String) -> AnyView {
@@ -577,7 +611,8 @@ struct HostWorkspace: View, WorkspaceViews {
       ReaderScreen(
         path: path, profile: profile, core: core, profiles: profiles, reader: readerPort,
         scriptPort: core.runtime.port(HTMLScripts.self, realm: profile.realm),
-        files: files, openFolder: { push(.folder($0)) }, orderedPaths: siblingPaths
+        files: files, openFolder: { push(.folder($0)) },
+        openDocument: { push(fresh(.document($0))) }, orderedPaths: siblingPaths
       ).id(path))
   }
   var relativeFolder: String? {
@@ -588,7 +623,7 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   func openLocation(_ input: String) {
     let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    let entries = core.runtime.service(Locations.self, realm: profile.realm)?.entries ?? []
+    let entries = core.runtime.contributions(Locations.self, realm: profile.realm).entries
     let candidates = LocationResolver.candidates(
       query, resolvers: entries, hosts: profiles.value.hosts)
     guard candidates.count == 1, let only = candidates.first else {
@@ -602,8 +637,30 @@ struct HostWorkspace: View, WorkspaceViews {
     }
     navigate(only)
   }
+  /// Opens a file over the folder it is in, so the folder is what Back returns to (Task 117).
+  func open(_ opening: PathOpening) {
+    searchingReader = false
+    searchFocus = 0
+    switch opening {
+    case .folder(let path): push(.folder(path))
+    case .file(_, let path):
+      if usesPadLayout {
+        pad.open(opening, file: fresh(.document(path)))
+      } else {
+        stack = Self.stack(stack, opening: opening, file: fresh(.document(path)))
+      }
+    }
+  }
+  /// The phone's pages after Go to opens a path: its folder, unless that is already on show, then the file.
+  static func stack(_ stack: [Route], opening: PathOpening, file: Route) -> [Route] {
+    switch opening {
+    case .folder(let path): return stack + [.folder(path)]
+    case .file(let folder, _): return stack + (stack.last == .folder(folder) ? [] : [.folder(folder)]) + [file]
+    }
+  }
   func navigate(_ target: Location) {
-    go = false
+    // A path keeps Go to open with what was typed until it opens, and shows why it did not (Task 117).
+    if case .path = target {} else { go = false }
     matches = []
     Task {
       do {
@@ -641,7 +698,9 @@ struct HostWorkspace: View, WorkspaceViews {
             }
             path = (parent as NSString).appendingPathComponent(value)
           }
-          push(try await remote.stat(path).directory ? .folder(path) : fresh(.document(path)))
+          let opening = try await PathOpening.open(path, files: remote)
+          go = false
+          open(opening)
         }
         message = ""
       } catch { message = error.localizedDescription }
@@ -649,8 +708,8 @@ struct HostWorkspace: View, WorkspaceViews {
   }
 }
 
-struct Entries<Entry: Identifiable, Content: View>: View {
-  @ObservedObject var registry: Registry<Entry>
+struct Entries<Entry, Content: View>: View {
+  @ObservedObject var registry: Contributions<Entry>
   @ViewBuilder let content: ([Entry]) -> Content
   var body: some View { content(registry.entries) }
 }
@@ -664,6 +723,9 @@ struct GoPage: View {
   var canvas: AnyView?
   var heading: AnyView?
   var folderPath: String?
+  /// Why a path did not open, for the screen gallery.
+  var galleryMessage: String?
+  private var reason: String { galleryMessage ?? workspace.message }
   private struct Request: Equatable {
     let query: String
     let generation: Int
@@ -710,10 +772,8 @@ struct GoPage: View {
                   RoundedRectangle(cornerRadius: 12).strokeBorder(MobileAccent.link)
                 }
               }
-            if query.isEmpty, workspace.canPin, let path = folderPath,
-              path != workspace.homePath
-            {
-              workspace.pinButton(.init(path: path, directory: true))
+            if query.isEmpty, let path = folderPath {
+              workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
             }
             if !query.isEmpty || workspace.searchingReader {
               Button("Cancel") {
@@ -789,16 +849,17 @@ struct GoPage: View {
                       query = match.input
                     } else {
                       workspace.go = false
-                      workspace.push(workspace.fresh(.document(match.place.path)))
+                      workspace.open(
+                        .file(
+                          folder: (match.place.path as NSString).deletingLastPathComponent,
+                          path: match.place.path))
                     }
                   }
-                  if match.place.directory == true, workspace.canPin {
-                    workspace.pinButton(match.place)
-                  }
+                  workspace.placeButtons(match.place, at: .rowBar(order: 0))
                 }
               }
             }
-            if !workspace.message.isEmpty { Text(workspace.message).secondaryText() }
+            if !reason.isEmpty { Text(reason).secondaryText().accessibilityAddTraits(.isStaticText) }
             if !matches.isEmpty {
               Text("Choose a match").secondaryText()
               ForEach(matches.indices, id: \.self) { index in
@@ -827,7 +888,7 @@ struct GoPage: View {
                   workspace.push(
                     workspace.fresh(.result(hit)))
                 }
-                if hit.place.directory == true, workspace.canPin { workspace.pinButton(hit.place) }
+                workspace.placeButtons(hit.place, at: .rowBar(order: 0))
               }
             }
             if let searchStatus { Text(searchStatus).secondaryText() }
@@ -1029,6 +1090,7 @@ struct GoPage: View {
         }
       }
       if let searchStatus { Text(searchStatus).secondaryText() }
+      if !reason.isEmpty { Text(reason).secondaryText() }
       Text("Type a name, a path such as ~/notes or a port such as :8888.").secondaryText()
     }.frame(maxWidth: 760, alignment: .leading)
   }
@@ -1064,27 +1126,25 @@ struct PlaceRows: View {
   let workspace: HostWorkspace
   var body: some View {
     let pinned = workspace.pinned
+    let actions = workspace.core.runtime.contributions(ReaderKeys.FileActions.self, realm: workspace.profile.realm)
     VStack(alignment: .leading, spacing: 0) {
       row(nil, rule: !pinned.isEmpty)
       ForEach(Array(pinned.enumerated()), id: \.element.id) { index, place in
         row(place, rule: index + 1 < pinned.count).contextMenu {
-          ForEach([-1, 1], id: \.self) { offset in
-            if pinned.indices.contains(index + offset) {
-              Button(offset < 0 ? "Move Up" : "Move Down") {
-                workspace.update { value in
-                  guard let places = value.pinnedPlaces?[workspace.profile.id],
-                    let position = places.firstIndex(where: { $0.path == place.path }),
-                    places.indices.contains(position + offset)
-                  else { return }
-                  value.pinnedPlaces?[workspace.profile.id]?.swapAt(position, position + offset)
-                }
-              }
+          // Move Up, Move Down and Unpin: the file actions at `.placeMenu` that show for the place.
+          Entries(registry: actions) { entries in
+            ForEach(Self.menu(FileActionRegistry(entries), place, workspace: workspace)) { item in
+              Button(item.action.title(item.context)) { item.action.start(item.context) }
+                .disabled(!item.action.isEnabled(item.context))
             }
           }
-          Button("Unpin") { workspace.togglePin(place) }
         }
       }
     }
+  }
+  /// A pinned place's menu, in order.
+  static func menu(_ registry: FileActionRegistry, _ place: Place, workspace: HostWorkspace) -> [PlacedAction] {
+    workspace.placeActions(registry, place, at: .placeMenu(order: 0))
   }
   @ViewBuilder private func row(_ place: Place?, rule: Bool) -> some View {
     let title = place.map { ($0.path as NSString).lastPathComponent } ?? "Home"
@@ -1094,5 +1154,24 @@ struct PlaceRows: View {
       subtitle: place.map { displayPath($0.path, home: workspace.homePath) } ?? "~",
       chevron: true, rule: rule
     ) { workspace.choosePlace(place) }
+  }
+}
+
+/// A place's file actions at one placement as icon buttons, such as Pin beside a folder: each says what it does to the
+/// place by its accessibility label.
+struct PlaceActionButtons: View {
+  let workspace: HostWorkspace
+  let place: Place
+  let placement: FileActionPlacement
+  var body: some View {
+    Entries(registry: workspace.core.runtime.contributions(ReaderKeys.FileActions.self, realm: workspace.profile.realm)) { entries in
+      // Each by its symbol: an action placed here without one is refused when it is given.
+      ForEach(workspace.placeActions(FileActionRegistry(entries), place, at: placement)) { item in
+        IconButton(
+          label: item.action.accessibilityLabel?(item.context) ?? item.action.title(item.context),
+          symbol: item.action.symbol?(item.context) ?? "", circle: false
+        ) { item.action.start(item.context) }
+      }
+    }
   }
 }

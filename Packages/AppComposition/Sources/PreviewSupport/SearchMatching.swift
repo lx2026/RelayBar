@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one rule for finding files by what was typed, used by Frame's library search and the mobile app's File
+/// The one rule for finding files by what was typed, used by the Mac reader's library search and the mobile app's File
 /// Search. Case and diacritics are folded, the query is split on white space and every word must appear in one of
 /// the fields searched; quotes and other punctuation are ordinary characters. A name match is also ranked by how
 /// the whole query meets the name.
@@ -94,6 +94,19 @@ extension SearchMatching {
     Candidate(name: name, path: path).quickRank(query)
   }
 
+  /// The first of the two letters-in-order ranks `quickRank` adds.
+  public static let lettersInOrder = 4
+  /// How many names that contain the typed text make letters-in-order matches unwanted.
+  public static let enoughContaining = 5
+
+  /// The quick pickers' list for what was typed: matches whose rank says a name holds only the typed letters in order
+  /// are kept only while fewer than `enoughContaining` names contain the text. Everything else keeps its place.
+  public static func quickMatches<Item>(_ items: [Item], rank: (Item) -> Int) -> [Item] {
+    let containing = items.count { rank($0) <= Tier.contains.rawValue }
+    guard containing >= enoughContaining else { return items }
+    return items.filter { !(lettersInOrder...lettersInOrder + 1).contains(rank($0)) }
+  }
+
   private static func mask(_ value: String) -> UInt64 {
     value.utf8.reduce(0) { $0 | (UInt64(1) << ($1 & 63)) }
   }
@@ -118,10 +131,12 @@ extension SearchMatching {
 
     /// A host listing carries absolute paths. Strip its already-folded root before ranking.
     public func below(foldedPrefix: String) -> Self {
-      guard !foldedPrefix.isEmpty, path.hasPrefix(foldedPrefix) else { return self }
-      let relative = String(path.dropFirst(foldedPrefix.count))
+      // Cut by byte: a mark straight after the root's last "/" joins it as one character and stays with the name.
+      guard !foldedPrefix.isEmpty, path.utf8.starts(with: foldedPrefix.utf8) else { return self }
+      let relative = String(decoding: path.utf8.dropFirst(foldedPrefix.utf8.count), as: UTF8.self)
+      // Where the cut splits a character, the emphasis falls back to the folded letters.
       return Self(name: name, path: relative, mask: mask, nameMarks: nameMarks,
-                  pathMarks: pathMarks?.dropping(foldedPrefix.count))
+                  pathMarks: path.hasPrefix(foldedPrefix) ? pathMarks?.dropping(foldedPrefix.count) : nil)
     }
     private init(name: String, path: String, mask: UInt64, nameMarks: EmphasisMap?, pathMarks: EmphasisMap?) {
       self.nameMarks = nameMarks; self.pathMarks = pathMarks

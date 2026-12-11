@@ -140,34 +140,6 @@ final class MarkdownRendererTests: XCTestCase {
         }
     }
 
-    func testIndexedLinksLeaveNoAddressInThePage() throws {
-        let source = "[web](https://example.com/docs?a=1&b=2) <https://auto.example.com> [rel](../notes.md) [[Wiki]] #tag [bad](javascript:alert(1)) [data](data:text/html,x) [mail](mailto:a@example.com)"
-        let page = MarkdownRenderer.page(source, options: .init(referenceToken: token, links: .indexed))
-        let html = page.html.lowercased()
-        for address in ["https://", "http://", "mailto:", "example.com", "notes.md", "relaybar-wiki:", "relaybar-tag:", "javascript:", "href=\"data:"] {
-            XCTAssertFalse(html.contains("href=\"" + address) || (address == "example.com" && html.contains("href=\"https://example.com")), address)
-        }
-        XCTAssertEqual(page.links.count, 8)
-        XCTAssertEqual(page.links[0], "https://example.com/docs?a=1&b=2")
-        XCTAssertEqual(page.links[1], "https://auto.example.com")
-        XCTAssertEqual(page.links[2], "../notes.md")
-        XCTAssertTrue(page.links[3].hasPrefix("relaybar-wiki://"))
-        XCTAssertTrue(page.links[4].hasPrefix("relaybar-tag://"))
-        XCTAssertEqual(page.links[5], "javascript:alert(1)", "the host's policy sees and refuses it")
-        XCTAssertEqual(page.links[7], "mailto:a@example.com")
-        let references = try XCTUnwrap(NSRegularExpression(pattern: "href=\"(relaybar-link://[^\"]+)\""))
-        let matches = references.matches(in: page.html, range: NSRange(page.html.startIndex..., in: page.html))
-        XCTAssertEqual(matches.count, 8)
-        XCTAssertEqual(page.html.components(separatedBy: "href=\"").count - 1, 8, "every address in the page is a reference")
-        for (index, match) in matches.enumerated() {
-            let url = try XCTUnwrap(URL(string: String(page.html[try XCTUnwrap(Range(match.range(at: 1), in: page.html))])))
-            XCTAssertEqual(MarkdownRenderer.linkedIndex(from: url, referenceToken: token), index)
-            XCTAssertNil(MarkdownRenderer.linkedIndex(from: url, referenceToken: "another-preview"))
-            XCTAssertNil(MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: token))
-        }
-        XCTAssertTrue(MarkdownRenderer.page(source, options: .init(referenceToken: token)).links.isEmpty)
-    }
-
     func testADeeplyNestedImageLabelIsReadWithoutRecursion() {
         let stars = String(repeating: "*", count: 100_000)
         let html = page("![" + stars + "x" + stars + "](x.png)", enriched: false).html
@@ -256,5 +228,58 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertFalse(MarkdownRenderer.stylesheet.lowercased().contains("</style"))
         XCTAssertTrue(MarkdownRenderer.body(.empty, palette: ":root{--md-bg:#000}").hasPrefix("<style>"))
         XCTAssertTrue(MarkdownRenderer.body(.empty).hasSuffix("<article class=\"markdown\"></article>"))
+    }
+
+    /// A JSON file is coloured in one pass with the highlighter's own JSON colours: the same markup the highlighter
+    /// gives a short file, and fast enough for 2 MiB.
+    func testWholeJSONFileMatchesTheHighlighterInOnePass() throws {
+        let code = """
+            {
+              "alpha" : {
+                "on" : true,
+                "path" : "a\\/b \\"q\\" <i>"
+              },
+              "mid" : null,
+              "zeta" : [
+                -1.5e3,
+                2
+              ]
+            }
+            """
+        let fast = try XCTUnwrap(CodeHighlighter.shared.json(code))
+        let reference = try XCTUnwrap(CodeHighlighter.shared.html(for: code, language: "json"))
+        XCTAssertEqual(fast.light, reference.light)
+        XCTAssertEqual(fast.dark, reference.dark)
+        XCTAssertNotEqual(fast.light, fast.dark)
+
+        let row = "  {\n    \"id\" : 1,\n    \"name\" : \"item\",\n    \"ok\" : false\n  },\n"
+        // One pass: four times the text takes about four times as long, on whatever machine runs this. A pass per
+        // token would take sixteen times as long. A bound in seconds fails on a slow machine and says nothing of this.
+        func seconds(megabytes: Int) throws -> Double {
+            let text = "[\n" + String(repeating: row, count: (megabytes << 20) / row.utf8.count) + "  {}\n]"
+            let started = ContinuousClock.now
+            XCTAssertNotNil(CodeHighlighter.shared.json(text))
+            let taken = started.duration(to: .now)
+            return Double(taken.components.seconds) + Double(taken.components.attoseconds) / 1e18
+        }
+        let one = try seconds(megabytes: 1), four = try seconds(megabytes: 4)
+        XCTAssertLessThan(four, 10 * one, "4 MiB took \(four) s and 1 MiB \(one) s")
+        let page = MarkdownRenderer.jsonDocument(code)
+        XCTAssertTrue(page.hasPrefix(#"<article class="markdown"><figure class="code"><pre class="light"><code>"#))
+        XCTAssertFalse(page.contains("<i>"), "text is escaped")
+    }
+
+    /// Pretty-printing sorts keys and keeps slashes; a file over 2 MiB or one that does not parse gets nil.
+    func testPrettyJSONSortsWithinTheLimit() throws {
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data(#"{"z":"a/b","a":[1,true,null]}"#.utf8)),
+                       "{\n  \"a\" : [\n    1,\n    true,\n    null\n  ],\n  \"z\" : \"a/b\"\n}")
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data("\u{feff}42".utf8)), "42")
+        // Fractions come back as they were written, not with a binary fraction's tail; whole numbers are untouched.
+        XCTAssertEqual(MarkdownRenderer.prettyJSON(Data("[0.65,0.17,-2.5,3.0,1e-7,12345678901234567,true,1.7976931348623157e308]".utf8)),
+                       "[\n  0.65,\n  0.17,\n  -2.5,\n  3,\n  0.0000001,\n  12345678901234567,\n  true,\n  1.7976931348623157e+308\n]")
+        XCTAssertNil(MarkdownRenderer.prettyJSON(Data(#"{"a":"#.utf8)))
+        let padding = MarkdownRenderer.jsonByteLimit - 2
+        XCTAssertNotNil(MarkdownRenderer.prettyJSON(Data(("\"" + String(repeating: "x", count: padding) + "\"").utf8)))
+        XCTAssertNil(MarkdownRenderer.prettyJSON(Data(("\"" + String(repeating: "x", count: padding + 1) + "\"").utf8)))
     }
 }

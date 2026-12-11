@@ -24,19 +24,18 @@ extension Preferences {
       for path in paths where !places.contains(where: { $0.path == path }) {
         places.append(.init(path: path, directory: nil))
       }
-      if pinnedPlaces == nil { pinnedPlaces = [:] }
       pinnedPlaces?[host] = places
     }
     favourites = nil
   }
 
+  /// The host's pinned places, as Pinned Places keeps them; listed and searched only where a plugin placed for the host
+  /// declares `PinsPlaces`.
   package func places(for host: UUID) -> [Place] {
-    guard enabled("favorites", host: host) else { return [] }
-    return (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !FrameReservedNames.isReserved(path: $0.path) }
+    (pinnedPlaces?[host] ?? []).filter { $0.path != homeFolders?[host] && !ReaderReservedNames.isReserved(path: $0.path) }
   }
 
   package mutating func togglePin(_ place: Place, host: UUID) {
-    if pinnedPlaces == nil { pinnedPlaces = [:] }
     if pinnedPlaces?[host]?.contains(where: { $0.path == place.path }) == true {
       pinnedPlaces?[host]?.removeAll { $0.path == place.path }
       if currentPlaces?[host] == place.path { currentPlaces?[host] = nil }
@@ -88,8 +87,8 @@ package let completePath: CompletionSource = { query, base, files in
     return []
   }
   let folder = parent.count > 1 && parent.hasSuffix("/") ? String(parent.dropLast()) : parent
-  guard !FrameReservedNames.isReserved(path: folder) else { return [] }
-  return try await files.list(folder).filter { !FrameReservedNames.isReserved($0.name) &&
+  guard !ReaderReservedNames.isReserved(path: folder) else { return [] }
+  return try await files.list(folder).filter { !ReaderReservedNames.isReserved($0.name) &&
     $0.name.lowercased().hasPrefix(fragment)
   }
   .sorted { a, b in

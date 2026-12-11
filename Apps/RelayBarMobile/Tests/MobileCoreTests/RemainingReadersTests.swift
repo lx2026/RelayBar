@@ -1,5 +1,6 @@
 import RelayTransport
 import PreviewSupport
+import DocumentReview
 import CompositionFixtures
 import Foundation
 import HouseStyle
@@ -29,12 +30,19 @@ import Testing
 @Test func structuredPreviewFixturesAndLimits() throws {
   let demo = try DemoHost()
   let csv = try demo.read(DemoHost.folder + "/metrics.csv", limit: StructuredPreview.limit)
-  #expect(try StructuredPreview.table(csv, delimiter: ",").contains("<th>Template</th>"))
+  // Each cell carries its file lines; without them the page is what it was (review of Task 116, finding C).
+  func unmarked(_ page: String) -> String {
+    page.replacingOccurrences(of: #" data-sourcepos="[0-9:-]+""#, with: "", options: .regularExpression)
+      .replacingOccurrences(of: "<span>", with: "")
+  }
+  let table = try StructuredPreview.table(csv, delimiter: ",")
+  #expect(unmarked(table).contains("<th>Template</th>"))
+  #expect(table.contains("<th data-sourcepos=\"1:1-1:1\">Template</th>"))
   let tsv = Data("name\tvalue\r\nA\t\"two\nlines \"\"quoted\"\"\"\r\n".utf8)
   #expect(
     try StructuredPreview.table(tsv, delimiter: "\t").contains("two\nlines &quot;quoted&quot;"))
   let notebook = try demo.read(DemoHost.folder + "/study.ipynb", limit: StructuredPreview.limit)
-  let page = try StructuredPreview.notebook(notebook)
+  let page = unmarked(try StructuredPreview.notebook(notebook))
   #expect(
     page.contains("<strong>48 samples</strong>") && page.contains("preferred")
       && page.contains("<pre>31"))
@@ -105,7 +113,7 @@ private actor PausedRead: RangeFiles {
 @Test(arguments: CompanionGroupingFixture.all)
 func folderRowsKeepCompanionsWithTheirOwner(_ fixture: CompanionGroupingFixture) {
   let stamp = FileStamp(size: 32, directory: false)
-  let rows = groupedRows(fixture.files.map { FileRow(name: $0, stamp: stamp) })
+  let rows = groupedRows(fixture.files.map { FileRow(name: $0, stamp: stamp) }, kinds: placeKinds(extended: true))
   let companions = Set(fixture.groups.values.flatMap { $0 })
   #expect(rows.map(\.name) == fixture.files.filter { !companions.contains($0) })
   for row in rows {
@@ -316,9 +324,9 @@ private actor PreviewFiles: RangeFiles {
       "folderOrder":["\(host.uuidString)","Name"]}}
     """
   try Data(legacy.utf8).write(to: url)
-  let core = try MobileComposition(directory: directory, cache: directory.appending(path: "cache"), keys: DemoKeys())
+  let core = try MobileComposition(directory: directory, cache: directory.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys())
   await core.runtime.settled()
-  let preferences = try #require(core.runtime.service(Profiles.self))
+  let preferences = core.profiles
   let rows = [
     FileRow(name: "A.txt", stamp: .init(modified: 3, directory: false)),
     FileRow(name: "Archive", stamp: .init(modified: 1, directory: true)),
@@ -329,7 +337,7 @@ private actor PreviewFiles: RangeFiles {
     var profile = Profile(host: "example.invalid", account: "")
     profile.id = host
     let workspace = HostWorkspace(core: core, profile: profile, profiles: preferences, initialRoute: nil,
-      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {})
+      choose: { _ in }, resume: { _, _ in }, add: { _ in }, settings: {}, hosts: {}, questions: ActionQuestions())
     let screen = FolderScreen(workspace: workspace, path: "/", homePath: "/", files: workspace.files,
       reader: nil, limit: 0, history: [], actions: nil, open: { _ in }, rows: rows)
     return (screen.group(true) + screen.group(false)).map(\.name)
@@ -344,6 +352,6 @@ private actor PreviewFiles: RangeFiles {
     FileRow(name: name, stamp: .init(modified: modified, directory: false))
   }
   let rows = [row("a.jpg", 1), row("b.jpg", 2), row(".old.jpg", 3), row("note.md", 4)]
-  #expect(imagePosition("/album/a.jpg", rows: rows, order: .name) == "1 of 2")
-  #expect(imagePosition("/album/a.jpg", rows: rows, order: .modified) == "2 of 2")
+  #expect(imagePosition("/album/a.jpg", rows: rows, kinds: placeKinds(extended: true), order: .name) == "1 of 2")
+  #expect(imagePosition("/album/a.jpg", rows: rows, kinds: placeKinds(extended: true), order: .modified) == "2 of 2")
 }

@@ -79,15 +79,12 @@ extension FileAttributes {
 private actor Listing {
   var rows: [FileRow] = []
   func add(_ entry: DirectoryEntry, parent: String, client: SFTPClient) async throws {
-    guard let name = String(data: entry.filename, encoding: .utf8), !name.isEmpty,
-      ![".", ".."].contains(name),
-      !name.contains("/"), name.rangeOfCharacter(from: .controlCharacters) == nil
-    else { return }
+    guard let name = String(data: entry.filename, encoding: .utf8), name.isValidRemoteName else { return }
     guard rows.count < PreviewLimits.entries else { throw CompositionError("This folder exceeds 10,000 entries.") }
     try await NameIndex.walker?.yieldToPages()
     var stamp = entry.attributes.stamp
     if let mode = entry.attributes.permissions, mode & 0o170000 == 0o120000 {
-      var path = Data((parent.hasSuffix("/") ? parent : parent + "/").utf8)
+      var path = Data((parent.utf8.last == UInt8(ascii: "/") ? parent : parent + "/").utf8)
       path.append(entry.filename)
       if let target = try? await client.stat(path) { stamp = target.stamp }
     }
@@ -123,13 +120,13 @@ struct RemoteAdapter: RangeFiles {
     try await listing(path).rows
   }
   func listing(_ path: String) async throws -> FolderListing {
-    guard !FrameReservedNames.isReserved(path: path) else { return .init(rows: [], truncated: false) }
+    guard !ReaderReservedNames.isReserved(path: path) else { return .init(rows: [], truncated: false) }
     let listing = Listing()
     let client = try await session.sftp()
-    guard !FrameReservedNames.isReserved(path: try await client.realpath(path)) else {
+    guard !ReaderReservedNames.isReserved(path: try await client.realpath(path)) else {
       return .init(rows: [], truncated: false)
     }
-    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries, including: { !FrameReservedNames.isReserved($0) }) {
+    let result = try await client.list(Data(path.utf8), limit: PreviewLimits.entries, including: { !ReaderReservedNames.isReserved($0) }) {
       try await listing.add($0, parent: path, client: client)
     }
     let rows = await listing.rows.sorted {

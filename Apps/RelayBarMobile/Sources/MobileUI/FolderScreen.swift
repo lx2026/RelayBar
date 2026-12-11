@@ -1,51 +1,59 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import ImageIO
 import MobileCore
+import ReaderCore
 import SwiftUI
 
-func imageFile(_ path: String, extended: Bool = true) -> Bool {
-  PreviewFileTypes.images(extended: extended).contains(
-    (path as NSString).pathExtension.lowercased())
+/// Whether a file of this name is shown as an image in a place with these kinds.
+func imageFile(_ path: String, kinds: PlaceKinds) -> Bool {
+  kinds.extensions(of: Format.image.kind).contains((path as NSString).pathExtension.lowercased())
 }
 
 func displayPath(_ path: String, home: String?) -> String {
   guard let home else { return path }
-  if path == home { return "~" }
+  if path.isSamePath(home) { return "~" }
   let prefix = home.hasSuffix("/") ? home : home + "/"
-  return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
+  return path.hasPathPrefix(prefix) ? "~/" + path.droppingPathPrefix(prefix) : path
 }
 
-private enum FileKind: Int {
+/// What a folder's listing is read again on: the files' generation, the place's kinds and a retry.
+struct FolderRead: Equatable {
+  let generation: Int
+  let kinds: PlaceKinds
+  let attempt: Int
+}
+
+/// What a file's card in a folder's grid shows: a small picture of an image, a page's excerpt for a Markdown or text
+/// file, or its glyph.
+enum FolderTile: String {
+  case thumbnail, page, glyph
+  init(_ name: String, kinds: PlaceKinds) {
+    self = imageFile(name, kinds: kinds) ? .thumbnail : FileKind(name, kinds: kinds) == .document ? .page : .glyph
+  }
+}
+
+enum FileKind: Int {
   case document, html, data, image, video, other
-  init(_ name: String, extended: Bool = true) {
+  init(_ name: String, kinds: PlaceKinds) {
     switch (name as NSString).pathExtension.lowercased() {
     case let ext where PreviewFileTypes.json.contains(ext): self = .data
     case let ext where PreviewFileTypes.html.contains(ext): self = .html
     case let ext where PreviewFileTypes.video.contains(ext): self = .video
-    default: self = imageFile(name, extended: extended) ? .image : Format.isDocument(name) ? .document : .other
-    }
-  }
-  var glyph: String {
-    switch self {
-    case .document: "doc.text"
-    case .data: "curlybraces"
-    case .html: "chevron.left.forwardslash.chevron.right"
-    case .image: "photo"
-    case .video: "film"
-    case .other: "doc"
+    default: self = imageFile(name, kinds: kinds) ? .image : Format.isDocument(name) ? .document : .other
     }
   }
 }
 
 /// The image's place among the folder's images, in the order the folder shows them.
 func imagePosition(
-  _ path: String, rows: [FileRow], extended: Bool = true, order: FolderOrder = .modified
+  _ path: String, rows: [FileRow], kinds: PlaceKinds, order: FolderOrder = .modified
 ) -> String? {
   let images = sortedFolderFiles(
     rows.filter {
-      !$0.stamp.directory && !$0.name.hasPrefix(".") && imageFile($0.name, extended: extended)
+      !$0.stamp.directory && !$0.name.hasPrefix(".") && imageFile($0.name, kinds: kinds)
     }, order: order)
   guard let index = images.firstIndex(where: { $0.name == (path as NSString).lastPathComponent })
   else { return nil }
@@ -83,7 +91,7 @@ private struct RowRead: Equatable {
   let limit: Int
   let connected: Bool
   var order: FolderOrder = .modified
-  var extendedImages = true
+  var kinds: PlaceKinds? = nil
 }
 struct HistoryLine: View {
   @Environment(\.galleryRows) var facts
@@ -92,32 +100,35 @@ struct HistoryLine: View {
   let files: (any RemoteFiles)?
   let reader: Reader?
   let limit: Int
-  let extendedImages: Bool
+  let kinds: PlaceKinds
   let order: FolderOrder
   var missing: String?
+  /// The host's home folder, so the folder a file is in reads as on the Mac start page.
+  var home: String? = nil
   let open: () -> Void
   @State private var changed = false
   @State private var image: CGImage?
   var body: some View {
     let changed = facts[visit.path].map { $0.stamp != visit.stamp } ?? self.changed
     FileLine(
-      icon: FileKind(visit.path, extended: extendedImages).glyph, title: visit.title,
+      icon: kinds.facts(forName: visit.path).listGlyph, title: visit.title,
       subtitle: missing.map { "Turn on " + $0 }
-        ?? (imageFile(visit.path, extended: extendedImages)
+        ?? (imageFile(visit.path, kinds: kinds)
           ? imageCaption(visit.path, position: facts[visit.path]?.position ?? position)
-          : (visit.path as NSString).lastPathComponent
+          : (visit.path as NSString).lastPathComponent + " · "
+            + displayPath((visit.path as NSString).deletingLastPathComponent, home: home)
             + (changed ? " · changed since you read it" : "")),
       changed: changed, image: limit == 0 ? nil : facts[visit.path]?.image ?? image, action: open
     )
     .task(id: RowRead(path: visit.path, stamp: visit.stamp, limit: limit, connected: reader != nil,
-      order: order, extendedImages: extendedImages))
+      order: order, kinds: kinds))
     {
       guard let stamp = try? await files?.stat(visit.path) else { return }
-      if imageFile(visit.path, extended: extendedImages),
+      if imageFile(visit.path, kinds: kinds),
         let rows = try? await files?.list((visit.path as NSString).deletingLastPathComponent)
       {
         guard !Task.isCancelled else { return }
-        position = imagePosition(visit.path, rows: rows, extended: extendedImages, order: order)
+        position = imagePosition(visit.path, rows: rows, kinds: kinds, order: order)
       }
       self.changed = stamp != visit.stamp
       image = await smallImage(visit.path, stamp, reader, limit)
@@ -127,7 +138,7 @@ struct HistoryLine: View {
 @MainActor func smallImage(
   _ path: String, _ stamp: FileStamp, _ reader: Reader?, _ limit: Int
 ) async -> CGImage? {
-  guard imageFile(path, extended: reader?.extendedImages ?? true),
+  guard let kinds = reader?.placeKinds, imageFile(path, kinds: kinds),
     let bytes = try? await reader?.thumbnail(path: path, stamp: stamp, limit: limit),
     let source = CGImageSourceCreateWithData(bytes as CFData, nil)
   else { return nil }
@@ -142,10 +153,14 @@ struct FolderScreen: View {
   let reader: Reader?
   let limit: Int
   let history: [Visit]
-  let actions: Registry<FileAction>?
+  let actions: Contributions<FileActionContribution>?
   let open: (Route) -> Void
   @State var rows: [FileRow] = []
+  /// Why the folder did not open; Retry, Unpin for a pinned folder, and Dismiss sit beside it (Task 117).
+  @State var failure: String?
+  @State private var attempt = 0
   @State private var deletion: RemovalTarget?
+  @StateObject private var questions = ActionQuestions()
   private var order: FolderOrder {
     workspace.profiles.value.folderOrder?[workspace.profile.id] ?? .modified
   }
@@ -170,9 +185,7 @@ struct FolderScreen: View {
   #endif
   private var showsHidden: Bool { pad ? workspace.revealedFolder == path : revealed }
   private var cards: Bool { pad && !listOnPad }
-  private var saver: Bool {
-    workspace.profiles.value.enabled("data-saver", host: workspace.profile.id)
-  }
+  private var saver: Bool { workspace.savesData }
   private var listing: (shown: [FileRow], hidden: Int) { FolderListing.split(rows, name: \.name, revealed: showsHidden) }
   var hiddenCount: Int { listing.hidden }
 
@@ -235,15 +248,24 @@ struct FolderScreen: View {
         target: $deletion, completed: { id in rows.removeAll { $0.id == id } },
         failure: { message = $0 })
     )
-    .background(HouseColor.paper).task(id: "\(files.generation)-\(reader?.extendedImages ?? true)") {
+    .modifier(ActionQuestionDialog(questions: questions))
+    .background(HouseColor.paper).task(id: FolderRead(generation: files.generation, kinds: workspace.kinds, attempt: attempt)) {
       do {
         if !snapshot, let service = files.value {
           #if os(iOS)
             let offset = workspace.folderMemory.offsets[path]
           #endif
-          let listing = try await service.listing(path)
+          let listing: MobileCore.FolderListing
+          do { listing = try await service.listing(path) } catch {
+            try Task.checkCancellation()
+            rows = []
+            message = ""
+            failure = HostFileReason.describe(error)
+            return
+          }
           try Task.checkCancellation()
-          rows = groupedRows(listing.rows, extendedImages: reader?.extendedImages ?? true)
+          failure = nil
+          rows = groupedRows(listing.rows, kinds: workspace.kinds)
           message = listing.notice
           #if os(iOS)
             if let offset {
@@ -302,8 +324,8 @@ struct FolderScreen: View {
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
           .accessibilityLabel("Folder menu")
       }
-      if !pad && workspace.canPin && path != homePath {
-        workspace.pinButton(.init(path: path, directory: true))
+      if !pad {
+        workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
       }
     }.card(22)
   }
@@ -324,15 +346,48 @@ struct FolderScreen: View {
           ScrollView(.horizontal) { breadcrumbs }.scrollIndicators(.hidden)
             .defaultScrollAnchor(.trailing)
         }
-      } else {
+      } else if failure == nil {
         Text(
           "\(listing.shown.filter { !$0.stamp.directory }.count) files · \(listing.shown.filter { $0.stamp.directory }.count) folders"
         ).secondaryText()
       }
     }
   }
+  /// Beside a folder that failed: Retry, the file actions it offers instead, such as Unpin when it is one of the host's
+  /// Places (the folders the app remembers; it keeps no recent folders to remove), and Dismiss back to what was shown
+  /// before.
+  static func failureActions(_ offered: [String]) -> [String] {
+    [RemoteFolderFailure.retry] + offered + [RemoteFolderFailure.dismiss]
+  }
+  /// The file actions a folder that failed offers instead, in order.
+  static func unavailable(_ registry: FileActionRegistry, path: String, workspace: HostWorkspace) -> [PlacedAction] {
+    workspace.placeActions(registry, .init(path: path, directory: true), at: .folderUnavailable(order: 0))
+  }
+  private var failed: some View {
+    let offered = actions.map { Self.unavailable(FileActionRegistry($0.entries), path: path, workspace: workspace) } ?? []
+    return VStack(alignment: .leading, spacing: 10) {
+      Glyph("network").font(.title2).foregroundStyle(HouseColor.muted)
+      Text(RemoteFolderFailure.title).mobileFont(20, .semibold)
+      if let failure { Text(failure).secondaryText().textSelection(.enabled) }
+      HStack(spacing: 10) {
+        FailureButton(title: RemoteFolderFailure.retry, prominent: true) {
+          failure = nil
+          attempt += 1
+        }
+        // An action taken instead, such as Unpin, leaves the folder as Dismiss does.
+        ForEach(offered) { item in
+          FailureButton(title: item.action.title(item.context)) {
+            item.action.start(item.context)
+            workspace.back()
+          }
+        }
+        FailureButton(title: RemoteFolderFailure.dismiss) { workspace.back() }
+      }.padding(.top, 6)
+    }.padding(.vertical, 28).frame(maxWidth: .infinity, alignment: .leading)
+  }
   private var contents: some View {
     VStack(alignment: .leading, spacing: 0) {
+      if failure != nil { failed }
       if pad, let visit = history.first, (visit.path as NSString).deletingLastPathComponent == path
       {
         ContinueLine(visit: visit) { open(.recent(visit)) }
@@ -412,18 +467,32 @@ struct FolderScreen: View {
   func visit(_ row: FileRow) -> Visit? {
     history.first { $0.path == (path as NSString).appendingPathComponent(row.name) }
   }
+  /// The row as its file actions see it, with what opening, following and removing do from this screen: a folder's
+  /// scope or a file's, and Delete's removal only for a row that can be removed.
+  static func rowActions(_ child: String, row: FileRow, kinds: KindCatalog, host: UUID, questions: ActionQuestions,
+                         opening: RowOpening, remove: @escaping (RemovalTarget) -> Void,
+                         failure: @escaping (String) -> Void) -> (FileActionContext.Scope, MobileActionHost) {
+    let scope: FileActionContext.Scope =
+      row.stamp.directory
+      ? .folder(child)
+      : .row(MobileActionHost.file(child, kinds: kinds, host: host, size: row.stamp.size, modified: row.stamp.modified))
+    var services: [Any] = [opening]
+    if row.remove != nil { services.append(RowRemoval(path: child, row: row, start: remove)) }
+    return (scope, MobileActionHost(questions: questions, services: services, failure: failure))
+  }
   func item(_ row: FileRow) -> some View {
     let child = (path as NSString).appendingPathComponent(row.name)
     let route =
       row.stamp.directory
-      ? Route.folder(child) : Route(kind: imageFile(child, extended: reader?.extendedImages ?? true) ? "image" : "document", path: child)
-    func run(_ action: FileAction) {
-      do { try action.perform(child) { open(route) } } catch {
-        message = error.localizedDescription
-      }
-    }
+      ? Route.folder(child) : Route(kind: imageFile(child, kinds: workspace.kinds) ? "image" : "document", path: child)
+    let (scope, host) = Self.rowActions(
+      child, row: row, kinds: workspace.core.kinds, host: workspace.profile.id, questions: questions,
+      opening: RowOpening(
+        open: { open(route) }, page: { page in open(.init(kind: page, path: child)) }, companions: row.companions,
+        openCompanion: { name in open(.document((path as NSString).appendingPathComponent(name))) }),
+      remove: { deletion = $0 }, failure: { message = $0 })
     return FolderLine(
-      row: row, child: child, cards: cards, saver: saver, visit: visit(row), reader: reader,
+      row: row, child: child, cards: cards, saver: saver, kinds: workspace.kinds, visit: visit(row), reader: reader,
       limit: limit, files: files.value
     ) {
       if pad {
@@ -431,19 +500,27 @@ struct FolderScreen: View {
           (path as NSString).appendingPathComponent($0.name)
         }
       }
-      if let action = actions?.entries.first(where: { $0.id == "open" }) { run(action) }
-    }.contextMenu {
-      ForEach(row.companions, id: \.self) { name in
-        Button("Open " + name) { open(.document((path as NSString).appendingPathComponent(name))) }
+      if let actions, let tap = MobileActionHost.primary(FileActionRegistry(actions.entries), scope, host: host) {
+        tap.action.start(tap.context)
       }
+    }.contextMenu {
       if let actions {
-        FileActionButtons(
-          workspace: workspace, registry: actions, row: row, path: child, open: { open(route) },
-          follow: { open(.init(kind: "log", path: child)) },
-          confirm: { deletion = .init(path: child, action: $0, row: row) },
-          failure: { message = $0 })
+        FileActionButtons(registry: actions, scope: scope, host: host)
       }
     }
+  }
+}
+
+private struct FailureButton: View {
+  let title: String
+  var prominent = false
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Text(title).mobileFont(16, .semibold).lineLimit(1).padding(.horizontal, 18).frame(minHeight: 44)
+        .foregroundStyle(prominent ? HouseColor.buttonText : HouseColor.ink)
+        .background(prominent ? HouseColor.button : HouseColor.fill, in: Capsule())
+    }.buttonStyle(.plain)
   }
 }
 
@@ -452,6 +529,8 @@ private struct FolderLine: View {
   let row: FileRow
   let child: String
   let cards, saver: Bool
+  /// The kinds of the host's files, as its realm's plugins declare them.
+  let kinds: PlaceKinds
   @State private var preview: DocumentPreview?
   let visit: Visit?
   let reader: Reader?
@@ -473,20 +552,21 @@ private struct FolderLine: View {
     return Group {
       if cards && !row.stamp.directory {
         Button(action: open) {
-          if imageFile(child, extended: reader?.extendedImages ?? true), let img = facts[child]?.image ?? image, limit > 0 {
+          let tile = FolderTile(child, kinds: kinds)
+          if tile == .thumbnail, let img = facts[child]?.image ?? image, limit > 0 {
             VStack(alignment: .leading) {
               Image(decorative: img, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity)
                 .frame(height: 152).background(HouseColor.stage)
               Text(row.name).mobileFont(15, .semibold).padding(8)
-            }.card(12)
-          } else if FileKind(child, extended: reader?.extendedImages ?? true) == .document {
+            }.card(12).transition(Motion.appearing)
+          } else if tile == .page {
             CanvasCard(
               title: title, excerpt: excerpt,
               detail: [row.stamp.modified.map(modifiedTime), row.name].compactMap { $0 }.joined(
                 separator: " · "), height: 200)
           } else {
             VStack(alignment: .leading) {
-              Glyph(FileKind(child, extended: reader?.extendedImages ?? true).glyph)
+              Glyph(kinds.facts(forName: child).listGlyph)
               Text(row.name).mobileFont(17, .semibold)
               Spacer()
               Text(size ?? "").secondaryText()
@@ -495,11 +575,11 @@ private struct FolderLine: View {
         }
       } else {
         FileLine(
-          icon: row.stamp.directory ? "folder" : FileKind(child, extended: reader?.extendedImages ?? true).glyph,
+          icon: row.stamp.directory ? "folder" : kinds.facts(forName: child).listGlyph,
           title: title + (row.companions.isEmpty ? "" : "  { }"),
           subtitle: row.stamp.directory
             ? count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
-            : FileKind(child, extended: reader?.extendedImages ?? true) == .document
+            : FileKind(child, kinds: kinds) == .document
               ? [title == row.name ? nil : row.name, excerpt].compactMap { $0 }.joined(
                 separator: " · ") : visit.map { _ in row.name } ?? size ?? "",
           time: row.stamp.directory

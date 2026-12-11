@@ -1,5 +1,3 @@
-import PreviewSupport
-import AppKit
 import CompositionFixtures
 import Composition
 import XCTest
@@ -13,12 +11,11 @@ final class RelayBarCompositionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         defaults.set(7, forKey: "sshRetryLimit.v1")
         defaults.set(true, forKey: "SUEnableAutomaticChecks")
-        defaults.set(true, forKey: "frameViewer.readAccess.v1")
         let url = root.appendingPathComponent("preferences.json")
         let backup = url.appendingPathExtension("previous")
         let updater = PreferencesUpdateService()
         func makeApp() -> RelayBarComposition {
-            RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
+            RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
                 makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
                 makeUpdates: { _ in updater }, loginService: CompositionLoginService())
         }
@@ -51,10 +48,9 @@ final class RelayBarCompositionTests: XCTestCase {
 
         // Only choices are stored: no grants, no saved profiles, and no feature wiring.
         let text = try String(contentsOf: url, encoding: .utf8)
-        for forbidden in ["readAccess", "savedTunnels", "tunnels", "frame.host", "remote.files", "updates.schedule"] {
+        for forbidden in ["readAccess", "savedTunnels", "tunnels", "remote.files", "updates.schedule"] {
             XCTAssertFalse(text.contains(forbidden), forbidden)
         }
-        XCTAssertTrue(defaults.bool(forKey: "frameViewer.readAccess.v1"))
         await app.stop()
         XCTAssertNil(app.store)
 
@@ -78,7 +74,7 @@ final class RelayBarCompositionTests: XCTestCase {
         let url = root.appendingPathComponent("preferences.json")
         let future = Data(#"{"version":99,"preferences":{"layout":"new"}}"#.utf8)
         try future.write(to: url)
-        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService())
         await app.start()
         XCTAssertNotNil(app.errorMessage)
@@ -92,7 +88,7 @@ final class RelayBarCompositionTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: file) }
         let fixture = [FeatureNode("fixture") { FileProbe(file: file, notification: suite) }]
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService(),
             additionalFeatures: fixture)
         await app.start()
@@ -118,7 +114,7 @@ final class RelayBarCompositionTests: XCTestCase {
         }
         let suite = "RelayBroken.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = RelayBarComposition(defaults: defaults, startsBridge: false, showsWindows: false,
+        let app = RelayBarComposition(defaults: defaults, showsWindows: false,
             makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService(),
             additionalFeatures: [FeatureNode("fixture.broken") { Broken() }])
         await app.start()
@@ -128,72 +124,36 @@ final class RelayBarCompositionTests: XCTestCase {
         await app.stop()
     }
 
-    func testWindowAppliesSavedPreviewSettingsWithoutRestartingOtherFeatures() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayComposition-\(UUID())")
-        let suite = "RelayComposition.\(UUID())", defaults = UserDefaults(suiteName: suite)!
+    /// A document saved while RelayBar kept its own preview limits still holds them; it loads as it is, and the next
+    /// save leaves them out.
+    func testADocumentThatStillHoldsPreviewLimitsLoads() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RelayOldPreviews-\(UUID())")
+        let suite = "RelayOldPreviews.\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("preferences.json")
-        let service = CompositionFileService(root: root)
-        let app = RelayBarComposition(defaults: defaults, preferencesURL: url, startsBridge: false, showsWindows: false,
-            makeCatalog: { RemoteServerCatalog(defaults: defaults, sshConfigURL: URL(fileURLWithPath: "/nonexistent")) },
-            makeFileService: { service }, makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService())
+        func makeApp() -> RelayBarComposition {
+            RelayBarComposition(defaults: defaults, preferencesURL: url, showsWindows: false,
+                makeUpdates: { _ in UnavailableUpdateService() }, loginService: CompositionLoginService())
+        }
+        let first = makeApp()
+        await first.start()
+        try await first.setRetryLimit(4)
+        await first.stop()
+
+        var document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var preferences = try XCTUnwrap(document["preferences"] as? [String: Any])
+        preferences["previews"] = ["json": ["enabled": false, "maximumBytes": 1_024],
+                                   "video": ["enabled": true, "maximumBytes": 2_048]]
+        document["preferences"] = preferences
+        try JSONSerialization.data(withJSONObject: document).write(to: url)
+
+        let app = makeApp()
         await app.start()
         XCTAssertNil(app.errorMessage)
-        let tunnelGeneration = try XCTUnwrap(app.runtime.status("tunnels")?.generation)
-        XCTAssertNil(app.windows)
-        try await app.setPreviewEnabled("json", false)
-        let saved = try Data(contentsOf: url)
-
-        // Opening the window is not a preference: nothing is written.
-        try await app.setRemoteFilesOpen(true)
-        XCTAssertNotNil(app.windows)
-        XCTAssertEqual(try Data(contentsOf: url), saved)
-        let registry = try XCTUnwrap(app.runtime.service(RelayServices.PreviewRegistry.self))
-        XCTAssertNil(registry.descriptor(for: "sample.json"))
-        XCTAssertEqual(registry.descriptor(for: "notes.mkd")?.id, "markdown")
-        XCTAssertEqual(registry.descriptor(for: "image.webp")?.id, "image")
-        try await app.setPlugin(PreviewPlugins.moreImages, enabled: false)
-        XCTAssertNil(registry.descriptor(for: "image.webp"))
-        XCTAssertEqual(registry.descriptor(for: "image.png")?.id, "image")
-        try await app.setPlugin(PreviewPlugins.moreImages, enabled: true)
-        XCTAssertNil(app.runtime.status("remote.files/preview.json"))
-        let image = try await registry.open(filename: "image.png", bytes: 68, request: request())
-        XCTAssertNotNil(image.content.image)
-        let window = app.windows
-
-        try await app.setPreviewEnabled("image", false)
-        XCTAssertTrue(image.isClosed)
-        XCTAssertTrue(app.windows === window)
-        XCTAssertEqual(app.runtime.status("tunnels")?.generation, tunnelGeneration)
-        XCTAssertNotNil(registry.descriptor(for: "sample.md"))
-
-        // A lower limit reloads that one format and nothing else.
-        let markdown = try XCTUnwrap(app.runtime.status("remote.files/preview.markdown")?.generation)
-        let video = try XCTUnwrap(app.runtime.status("remote.files/preview.video")?.generation)
-        try await app.setPreviewLimit("markdown", 1_024)
-        XCTAssertEqual(registry.descriptor(for: "sample.md")?.maximumBytes, 1_024)
-        XCTAssertEqual(app.runtime.status("remote.files/preview.markdown")?.generation, markdown + 1)
-        XCTAssertEqual(app.runtime.status("remote.files/preview.video")?.generation, video)
-        do { try await app.setPreviewLimit("markdown", Int64.max); XCTFail("Limit above the format's maximum accepted") } catch {}
-        XCTAssertTrue(app.windows === window)
-
-        try await app.setRemoteFilesOpen(false)
-        XCTAssertNil(app.windows)
-        XCTAssertTrue(registry.descriptors.isEmpty)
-        XCTAssertGreaterThan(service.shutdownCount, 0)
-        try await app.setRemoteFilesOpen(true)
-        XCTAssertNil(app.runtime.status("remote.files/preview.image"))
-        XCTAssertNil(app.runtime.status("remote.files/preview.json"))
-        XCTAssertEqual(app.runtime.status("remote.files/preview.html")?.isActive, true)
+        XCTAssertEqual(app.store?.maxRetryAttempts, 4)
+        try await app.setRetryLimit(5)
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("previews"))
         await app.stop()
-        XCTAssertTrue(app.runtime.statuses.isEmpty)
-        XCTAssertNil(app.store)
-    }
-
-    private func request() -> RelayPreviewRequest {
-        RelayPreviewRequest(entry: .init(name: "image.png", path: "/fixture/image.png", kind: .file, size: 68, modificationText: "0"),
-            server: .init(id: UUID(), name: "Fixture", sshHost: "fixture.invalid", additionalArguments: []),
-            root: "/fixture", progress: { _ in }, preparingVideo: {}, navigate: { _ in }, navigationError: { _ in })
     }
 }
 
@@ -217,22 +177,4 @@ private final class PreferencesUpdateService: UpdateServicing {
     func stop() async { stateDidChange = nil }
     func checkForUpdates(completion: @escaping @MainActor (UpdateCheckResult) -> Void) { completion(.upToDate) }
     func prepareForApplicationTermination() -> Bool { false }
-}
-
-private final class CompositionFileService: RemoteFileServing, @unchecked Sendable {
-    let root: URL
-    private let lock = NSLock()
-    private var shutdowns = 0
-    var shutdownCount: Int { lock.lock(); defer { lock.unlock() }; return shutdowns }
-    init(root: URL) { self.root = root }
-    func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] { [] }
-    func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {}
-    func preparePreview(server: RemoteServer, entry: RemoteFileEntry) async throws -> URL {
-        let folder = root.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(entry.name)
-        try Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2+XQAAAAASUVORK5CYII=")!.write(to: url)
-        return url
-    }
-    func shutdown() { lock.lock(); shutdowns += 1; lock.unlock() }
 }

@@ -1,5 +1,6 @@
 import PreviewSupport
 import Composition
+import DocumentReview
 import HouseStyle
 import MobileCore
 import SwiftUI
@@ -52,6 +53,16 @@ struct PadSelection: Codable, Equatable {
       selectedBeside = false
       primary = route.kind == "start" ? nil : route
       beside = nil
+    }
+  }
+  /// Go to with a file's path: its folder, unless that is already on show, then the file, so Back returns to the
+  /// folder (Task 117).
+  mutating func open(_ opening: PathOpening, file: Route) {
+    switch opening {
+    case .folder(let path): select(.folder(path), beside: false)
+    case .file(let folder, _):
+      if primary != .folder(folder) { select(.folder(folder), beside: false) }
+      select(file, beside: false)
     }
   }
   mutating func resize(_ value: Double) { fraction = min(0.72, max(0.28, value)) }
@@ -205,7 +216,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
         $0.directory == true && !($0.path as NSString).lastPathComponent.hasPrefix(".")
       }.map(\.path)
     if let path = selection.markedFolder,
-      !paths.contains(where: { path == $0 || path.hasPrefix($0 == "/" ? "/" : $0 + "/") })
+      !paths.contains(where: { path.isSamePath($0) || path.hasPathPrefix($0 == "/" ? "/" : $0 + "/") })
     {
       return paths + [path]
     }
@@ -251,6 +262,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     .contentShape(Rectangle())
     .background(selected ? HouseColor.fill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+    .animation(Motion.fade(Motion.state), value: selected)
     .accessibilityAddTraits(selected ? .isSelected : [])
 }
 
@@ -263,9 +275,9 @@ private struct PlaceRow: View {
   let pick: (String) -> Void
   var body: some View {
     // The deepest place that holds the page owns the mark, so a pinned subfolder wins over Home.
-    let owner = roots.filter {
-      selected == $0 || selected?.hasPrefix($0 == "/" ? "/" : $0 + "/") == true
-    }.max { $0.count < $1.count }
+    let owner = roots.filter { root in
+      selected.map { $0.isSamePath(root) || $0.hasPathPrefix(root == "/" ? "/" : root + "/") } == true
+    }.max { $0.utf8.count < $1.utf8.count }
     Button {
       pick(path)
     } label: {
@@ -305,11 +317,13 @@ struct PadStart: View {
   @State var pictures: [ServiceAddress: CGImage] = [:]
   var query = ""
   var hits: [NameHit] = []
+  var galleryMessage: String?
   var body: some View {
     PageScroll {
       GoPage(
         workspace: workspace, fromHome: false, hosts: workspace.profiles.value.hosts,
-        states: workspace.states.values, canvas: AnyView(sections), query: query, hits: hits
+        states: workspace.states.values, canvas: AnyView(sections), galleryMessage: galleryMessage,
+        query: query, hits: hits
       )
       .padding(.horizontal, 36).padding(.top, 48)
     }
@@ -368,7 +382,7 @@ struct PadStart: View {
                   ? facts[visit.path]?.image ?? thumbnails[visit.path] : nil
               )
               .task(id: workspace.thumbnailLimit) {
-                if imageFile(visit.path, extended: workspace.profiles.value.enabled(PreviewPlugins.moreImages, host: workspace.profile.id)) {
+                if imageFile(visit.path, kinds: workspace.kinds) {
                   thumbnails[visit.path] = await smallImage(
                     visit.path, visit.stamp, workspace.readerPort.value, workspace.thumbnailLimit)
                 }
@@ -449,7 +463,7 @@ struct CanvasCard: View {
         Text(detail).secondaryText().lineLimit(1)
       }.frame(maxWidth: .infinity, alignment: .leading)
       if let image {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 70)
+        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 70).transition(Motion.appearing)
       }
     }.padding(16).frame(height: height).card(12)
   }

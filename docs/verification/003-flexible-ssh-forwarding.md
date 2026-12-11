@@ -38,13 +38,13 @@ The DEBUG app ran with `--preview-window --flexible-forwarding-preview` in an is
 Environment:
 
 - macOS client: `/usr/bin/ssh` OpenSSH 10.2p1
-- Existing test server: `spark-422e.local`
+- Existing test server: `example-host.local`
 - All temporary local directories used mode `0700`. Temporary remote fixture files and sockets used unique `/tmp` paths and were removed after each check.
 
 ### RelayBar lifecycle
 
-- `RELAYBAR_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=spark-422e.local swift test --filter TunnelStoreIntegrationTests/testConfiguredTunnelWhenLiveTestingIsEnabled` passed. A real RelayBar-managed Local TCP profile reached Running and returned a nonempty HTTP 200 response through the forward.
-- `RELAYBAR_FLEXIBLE_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=spark-422e.local swift test --filter TunnelStoreIntegrationTests/testConfiguredLocalUnixSocketWhenFlexibleLiveTestingIsEnabled` passed. A real Local Unix listener reached Running with mode `0700`, and `TunnelStore.stop` removed the socket.
+- `RELAYBAR_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=example-host.local swift test --filter TunnelStoreIntegrationTests/testConfiguredTunnelWhenLiveTestingIsEnabled` passed. A real RelayBar-managed Local TCP profile reached Running and returned a nonempty HTTP 200 response through the forward.
+- `RELAYBAR_FLEXIBLE_LIVE_TEST=1 RELAYBAR_LIVE_SSH_HOST=example-host.local swift test --filter TunnelStoreIntegrationTests/testConfiguredLocalUnixSocketWhenFlexibleLiveTestingIsEnabled` passed. A real Local Unix listener reached Running with mode `0700`, and `TunnelStore.stop` removed the socket.
 
 ### SOCKS directions and policy
 

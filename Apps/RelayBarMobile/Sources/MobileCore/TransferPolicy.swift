@@ -8,20 +8,26 @@ import Network
   private let monitor = NWPathMonitor()
   let changes = PassthroughSubject<Void, Never>()
   private var previous: NWPath?
+  /// Set only through `receive`, the monitor's input.
   @Published package private(set) var costly = false
   init() {
     monitor.pathUpdateHandler = { [weak self] path in
-      let costly = Self.restrict(
-        enabled: true, expensive: path.isExpensive, constrained: path.isConstrained)
+      let expensive = path.isExpensive
+      let constrained = path.isConstrained
       Task { @MainActor in
         guard let self else { return }
-        self.costly = costly
         let old = self.previous
         self.previous = path
-        if let old, old != path { self.changes.send() }
+        self.receive(expensive: expensive, constrained: constrained, moved: old != nil && old != path)
       }
     }
     monitor.start(queue: DispatchQueue(label: "reader.path"))
+  }
+  /// The monitor's input: what one path update says. The system's monitor calls it on each update; tests call it to
+  /// stand for a network update.
+  package func receive(expensive: Bool, constrained: Bool, moved: Bool) {
+    costly = Self.restrict(enabled: true, expensive: expensive, constrained: constrained)
+    if moved { changes.send() }
   }
   deinit { monitor.cancel() }
   nonisolated static func restrict(enabled: Bool, expensive: Bool, constrained: Bool) -> Bool {
@@ -57,12 +63,22 @@ package struct MediaSource: Sendable {
   }
 }
 
+
+extension TransferPolicy {
+  /// The largest file a host's thumbnail is made from: none on a costly network while the place saves data. Known from
+  /// what the place declares, so a list's first paint starts no thumbnail fetch on a costly network.
+  package static func thumbnailLimit(savesData: Bool, costly: Bool) -> Int {
+    savesData && costly ? 0 : DocumentCache.thumbnailSourceLimit
+  }
+}
+
+/// Data Saver's node: the thumbnail budget, following the network.
 struct ThumbnailPolicyFeature: Feature {
   @Constant var policy: TransferPolicy
   @Offer(ThumbnailLimit.self) var limit
   func run(_ context: FeatureContext) async throws {
     let subscription = policy.$costly.removeDuplicates().sink { costly in
-      limit.set(costly ? 0 : DocumentCache.thumbnailSourceLimit)
+      limit.set(TransferPolicy.thumbnailLimit(savesData: true, costly: costly))
     }
     try context.effect("Thumbnail path monitor", cancel: { subscription.cancel() }) {}
   }

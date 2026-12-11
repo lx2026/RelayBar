@@ -4,13 +4,13 @@
 
 ## Launch
 
-- The master runs with `-N`, `-T`, `BatchMode`, a 10-second connect timeout, forward-failure exit, server keepalives, `ControlPersist=no`, and `ClearAllForwardings=yes`.
-- Its private control socket is created below a random app-owned `0700` temporary directory and is not shared with unrelated SSH clients.
+- The master runs with `-N`, `-T`, `BatchMode`, a 10-second connect timeout, forward-failure exit, server keepalives, `ControlPersist=no`, and `ClearAllForwardings=yes`, then the profile's `StreamLocalBindMask`, `StreamLocalBindUnlink=no`, `PermitRemoteOpen` when it has a remote SOCKS rule, its own SSH arguments and its host. The options it shares with the reader's remote-file master are written once (`SSHMaster.arguments`, [Task 115](../../task-specs/115-the-reader-and-the-broker-agree-by-type-not-by-wording.md)).
+- Its private control socket, `s`, is in a fresh `RelayBar-SSH.XXXXXXXX` folder that `mkdtemp(3)` creates with `0700` permissions in the user's private macOS temporary directory, as the remote-file session's is (`SSHMaster.makeControlFolder`); no existing path is removed to make it, and it is not shared with unrelated SSH clients. Stopping or retiring the launch removes the folder. Its path keeps the file session's budget, which reserves the terminating NUL and OpenSSH's 17-byte temporary bind suffix; a forwarded Unix socket's path may be up to 103 bytes.
 - The master starts with no forwards. Each rule is installed in order by direct `/usr/bin/ssh -F none -S <socket> -O forward` arguments.
 - Control stdout and stderr are capped at 64 KiB and each helper times out after 10 seconds.
 - Each launch carries a generation identifier, and every control operation is keyed by its own identifier and tagged with the launch that owns it. A stopped or replaced launch's operation can neither block nor complete the launch that replaced it, so a restart issued while a previous helper is still being reaped installs its rules normally.
-- A helper's pipe handlers are detached before its remaining output is read, so one reader owns each descriptor. Output delivered after an operation completes is discarded rather than carried into the next operation.
-- Master stderr callbacks also check their launch generation. Late output from a replaced master cannot contaminate its successor's error message.
+- Each pipe of a helper or a master has its own bounded buffer. The pipe's handler takes a chunk off the pipe and stores it under that buffer's lock, and collecting the output after the child exits takes the same lock, so a chunk can never be off the pipe and not yet stored when the exit is handled: whichever order the exit report and the last chunk arrive in, the chunk counts. When a helper exits its handlers are detached, an in-flight chunk is stored, then the rest of the pipe is read to end of file; nothing is read after that, and output never carries into the next operation.
+- When a master exits, its handler is detached and only what is already in its pipe is collected, without waiting for end of file, so a process it left holding the pipe cannot delay the exit. Each launch has its own buffer: late output from a replaced master cannot reach its successor's error message.
 - A profile stays Starting until every rule succeeds. Any failure or timeout terminates the master and removes all forwards rather than publishing a partially running profile.
 - For each remote TCP port-`0` rule, the helper's numeric stdout is associated with that stable rule UUID. Non-numeric or ambiguous output fails startup.
 - Master standard input and output are discarded; the last 16 KiB of standard error is retained for status messages.
@@ -45,24 +45,21 @@
 
 Phases are `stopped`, `starting`, `retrying`, `running`, and `failed`.
 
-## Remote Files session
+## Remote file sessions
 
-- Each Remote Files window owns at most one foreground `/usr/bin/ssh` multiplexing master for its active exact connection identity. This process is separate from every forwarding-profile master and has no forwarding rules.
+- While the reader runs, its window open or closed, its broker keeps one remote file service for every host. Its SSH session owns one foreground `/usr/bin/ssh` multiplexing master per connection identity, at most eight. A host beyond the eighth is served on its first call, also while other calls run: its master replaces the least recently used master that no call holds. Each call holds the masters it uses until it ends, so a call of several steps (a checked delete, a staged upload, a fetch) keeps one connection; a master still starting or held is never replaced. When all eight are held or starting, a new host is refused as busy ("Remote viewer is busy. Retry shortly.") and nothing is started, so the count never passes eight. A step that holds no master is connected again if its master was replaced between steps. These processes are separate from every forwarding-profile master and have no forwarding rules.
 - Its one-character control socket lives in a short, atomically created `0700` directory below the user's private macOS temporary directory. The path budget reserves both Darwin's terminating NUL and OpenSSH's 17-byte temporary mux-listener suffix.
 - Concurrent initial SFTP operations wait on one serialized startup. The private control socket is considered ready only after it appears while the owned process is still running, with a 120-second bounded readiness ceiling. Cancelling one waiter resumes it immediately without disrupting the shared startup for other or later work.
-- Listings, previews, downloads, upload staging measurements, publication,
-  cleanup, deletion preflight, and deletion remain independent, bounded
+- Listings, helper runs, fetches, downloads, upload staging measurements,
+  publication, cleanup, stats and deletion remain independent, bounded
   `/usr/bin/sftp` children. Cancelling or reaping one child does not signal the
   master.
 - Master exit removes its socket and temporary directory. There is no retry timer or background reconnect; a later explicit operation starts a replacement master.
-- Server change and Back-to-welcome retire the active session and snapshots.
-  Window close cancels and drains all owned directory, download, preview, upload
-  and deletion work, including superseded tasks still cleaning up. The model
-  remains retained until bounded children and every retiring master are reaped
-  and private control directories are removed. App termination uses
-  AppKit's deferred reply to wait for that retirement instead of orphaning the
-  master, abandoning known staging, or claiming a deletion result it did not
-  receive.
-- Replacing or closing an MP4 preview pauses and clears its `AVPlayer`, cancels
-  the owned retrieval or validation task, rejects late generation callbacks,
-  and removes its app-owned private temporary file before session retirement.
+- Closing the reader window ends none of this; the masters and services stay
+  until their own limits close them or RelayBar quits. Ending the reader, which
+  only quitting does, cancels its calls and shuts every service down: an upload
+  caught before publication removes its staging file, and the feature stays
+  until bounded children and every master are reaped and private control
+  directories are removed. Quitting waits for that within the quit bound
+  ([Application shell](application-shell.md)) instead of orphaning a master,
+  abandoning known staging, or claiming a deletion result it did not receive.

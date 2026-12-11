@@ -7,10 +7,6 @@ import RelayWebRoutes
 import Security
 import WebKit
 
-package let networkPlugin = PluginDescriptor(
-  id: "host-network", title: "The Host’s Network",
-  summary: "Open other machines the host can reach.", symbol: "network", isOnByDefault: false,
-  realmRelativeFeatures: ["routes.network"])
 
 package struct Destination: Codable, Hashable, Sendable {
   package let name: String
@@ -43,11 +39,9 @@ extension Preferences {
     return saved.fingerprint == leaf.fingerprint ? .accept : .changed
   }
   package mutating func pin(_ leaf: CertificateInfo?, host: UUID, endpoint: Destination) {
-    if certificates == nil { certificates = [:] }
     certificates?[host, default: [:]][endpoint] = leaf
   }
   package mutating func remember(_ destination: Destination, host: UUID) {
-    if destinations == nil { destinations = [:] }
     destinations?[host, default: []].insert(destination)
   }
 }
@@ -95,22 +89,22 @@ extension ServiceAddress {
 package enum NetworkAccess: ServiceKey { package typealias Value = HostNetwork }
 struct NetworkFeature: Feature {
   let profile: Profile
-  @Need(WebRoutes.self) var routes
+  @Contribute(WebRoutes.self) var routes
   @Need(WebUpstream.self) var upstream
-  @Need(Locations.self) var locations
-  @Need(Profiles.self) var preferences
+  @Contribute(Locations.self) var locations
+  @Constant var preferences: PreferenceStore<Preferences>
   @Offer(NetworkAccess.self) var access
   func run(_ context: FeatureContext) async throws {
-    try routes.register(.network, in: context)
+    try routes.add(.network, id: WebRoute.network.rawValue)
     let prefs = preferences
-    try locations.register(
+    try locations.add(
       .init(id: "remote-address") { text in
         guard text.contains("://") || text.contains(":"),
           let address = ServiceAddress.external(text, profile: profile),
           !prefs.value.hosts.contains(where: { $0.host.lowercased() == address.destination })
         else { return nil }
         return .service(address)
-      }, in: context)
+      }, order: LocationOrder.remoteAddress)
     let service = HostNetwork(profile: profile, opener: upstream)
     access.set(service)
     try context.effect("External service proxies", cancel: { service.active = false }) {
@@ -120,7 +114,8 @@ struct NetworkFeature: Feature {
 }
 
 @MainActor package final class HostNetwork {
-  fileprivate var active = true
+  /// True while The Host's Network's node runs; it stops approving machines as the node goes.
+  package fileprivate(set) var active = true
   let profile: Profile
   let opener: any RouteStreamOpener
   private var proxies: [UUID: SOCKSProxy] = [:]
@@ -224,3 +219,4 @@ struct NetworkFeature: Feature {
     return (.useCredential, URLCredential(trust: trust))
   }
 }
+

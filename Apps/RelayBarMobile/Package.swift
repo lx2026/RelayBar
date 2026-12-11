@@ -34,18 +34,20 @@ let package = Package(
         .product(name: "AssetGrouping", package: "AppComposition"),
         .product(name: "HouseStyle", package: "AppComposition"),
         .product(name: "MarkdownRendering", package: "AppComposition"),
+        .product(name: "ReaderCore", package: "AppComposition"),
         .product(name: "RelayTransport", package: "RelayTransport"),
       ], resources: [.copy("Workspace")], swiftSettings: checks),
+    .target(name: "MobileUI", dependencies: ["MobileCore"], swiftSettings: checks),
+    // The screen gallery draws the app's screens from test fixtures; it is not what the app ships, and only the
+    // gallery and the tests link it, so no read it makes counts as the app's.
     .target(
-      name: "MobileUI",
+      name: "MobileGallery",
       dependencies: [
-        "MobileCore",
-        .product(
-          name: "CompositionFixtures", package: "AppComposition",
-          condition: .when(platforms: [.macOS])),
+        "MobileUI", "MobileCore",
+        .product(name: "CompositionFixtures", package: "AppComposition"),
       ], swiftSettings: checks),
     .executableTarget(
-      name: "ScreenGallery", dependencies: ["MobileUI"], swiftSettings: checks,
+      name: "ScreenGallery", dependencies: ["MobileGallery"], swiftSettings: checks,
       linkerSettings: webKitPlist),
     .executableTarget(
       name: "WebViewCheck",
@@ -54,6 +56,7 @@ let package = Package(
       ], swiftSettings: checks, linkerSettings: webKitPlist),
     .testTarget(
       name: "MobileCoreTests", dependencies: [
-        "MobileCore", "MobileUI", .product(name: "CompositionFixtures", package: "AppComposition"),
+        "MobileCore", "MobileUI", "MobileGallery", .product(name: "CompositionFixtures", package: "AppComposition"),
+        .product(name: "OpenSSHTestServer", package: "RelayTransport"),
       ], swiftSettings: checks),
   ])

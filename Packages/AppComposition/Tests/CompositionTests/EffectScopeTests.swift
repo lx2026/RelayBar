@@ -1,34 +1,34 @@
 import Composition
 import Foundation
+import os
 import XCTest
 
 @MainActor
 final class EffectScopeTests: XCTestCase {
     func testDisposalCancelsAllTasksBeforeWaitingForADependentTask() async throws {
         let scope = EffectScope()
-        var finished = 0
+        var finished = 0, cancelled = false
         let first = try scope.task {
-            do { try await Task.sleep(for: .seconds(60)) } catch {}
+            do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true }
             finished += 1
         }
         _ = try scope.task { await first.value; finished += 1 }
         await Task.yield()
-        let start = ContinuousClock.now
         await scope.dispose()
         XCTAssertEqual(finished, 2)
-        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        XCTAssertTrue(cancelled, "the long wait was cancelled, not waited out")
         XCTAssertEqual(scope.count, 0)
     }
 
     func testObserverRejectsEventsImmediatelyOnInvalidation() async throws {
         let scope = EffectScope(), center = NotificationCenter(), name = Notification.Name(UUID().uuidString)
-        let calls = LockedCalls()
-        try scope.observe(center, name: name) { _ in calls.increment() }
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        try scope.observe(center, name: name) { _ in calls.withLock { $0 += 1 } }
         center.post(name: name, object: nil)
-        XCTAssertEqual(calls.value, 1)
+        XCTAssertEqual(calls.withLock { $0 }, 1)
         scope.invalidate()
         center.post(name: name, object: nil)
-        XCTAssertEqual(calls.value, 1)
+        XCTAssertEqual(calls.withLock { $0 }, 1)
         await scope.dispose()
     }
 
@@ -97,11 +97,4 @@ final class EffectScopeTests: XCTestCase {
         await disposal.value
         XCTAssertNil(scope.waitingOn)
     }
-}
-
-private final class LockedCalls: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    func increment() { lock.lock(); count += 1; lock.unlock() }
-    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }

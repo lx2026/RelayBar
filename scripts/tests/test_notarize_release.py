@@ -17,10 +17,9 @@ name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with (root / "calls.jsonl").open("a") as log:
     log.write(json.dumps([name, *args]) + "\n")
-if name.startswith("build-"):
-    app = "Frame" if name == "build-frame" else "RelayBar"
-    source = root / ("Apps/Frame/AppBundle/Info.plist" if app == "Frame" else "Apps/RelayBar/Packaging/Info.plist")
-    target = root / ("Apps/Frame/.build/app/Frame.app" if app == "Frame" else ".build/RelayBar.app")
+if name == "build-relaybar":
+    source = root / "Apps/RelayBar/Packaging/Info.plist"
+    target = root / ".build/RelayBar.app"
     (target / "Contents").mkdir(parents=True, exist_ok=True)
     (target / "Contents/Info.plist").write_bytes(source.read_bytes())
 elif name == "ditto":
@@ -65,20 +64,16 @@ class NotarizationTests(unittest.TestCase):
         driver = bin_path / "driver"
         driver.write_text(DRIVER)
         driver.chmod(0o755)
-        for name in ("ditto", "xcrun", "plutil", "spctl", "codesign", "build-frame", "build-relaybar"):
+        for name in ("ditto", "xcrun", "plutil", "spctl", "codesign", "build-relaybar"):
             (bin_path / name).symlink_to(driver)
-        for app, relative in (("Frame", "Apps/Frame/AppBundle"), ("RelayBar", "Apps/RelayBar/Packaging")):
-            folder = self.root / relative
-            folder.mkdir(parents=True)
-            info = {"CFBundleIdentifier": f"fixture.{app}", "CFBundleVersion": "9",
-                    "CFBundleShortVersionString": "0.1.0", "SUFeedURL": "https://example.invalid/appcast.xml"}
-            (folder / "Info.plist").write_bytes(plistlib.dumps(info))
-        frame_scripts = self.root / "Apps/Frame/Scripts"
-        frame_scripts.mkdir()
-        # Invoke distinct build commands so cross-app routing is observable.
-        for path, app in ((scripts / "build-app.sh", "relaybar"), (frame_scripts / "build-app.sh", "frame")):
-            path.write_text(f'#!/bin/bash\nexec build-{app} "$@"\n')
-            path.chmod(0o755)
+        folder = self.root / "Apps/RelayBar/Packaging"
+        folder.mkdir(parents=True)
+        info = {"CFBundleIdentifier": "fixture.RelayBar", "CFBundleVersion": "9",
+                "CFBundleShortVersionString": "0.1.0", "SUFeedURL": "https://example.invalid/appcast.xml"}
+        (folder / "Info.plist").write_bytes(plistlib.dumps(info))
+        build = scripts / "build-app.sh"
+        build.write_text('#!/bin/bash\nexec build-relaybar "$@"\n')
+        build.chmod(0o755)
         self.env = {**os.environ, "PATH": str(bin_path) + os.pathsep + os.environ["PATH"],
                     "FIXTURE_ROOT": str(self.root), "RELAYBAR_PUBLICATION_APPROVED": "yes",
                     "NOTARY_PROFILE": "fixture-profile"}
@@ -115,12 +110,12 @@ class NotarizationTests(unittest.TestCase):
     def test_default_keeps_relaybar_route(self):
         self.check_success("RelayBar")
 
-    def test_frame_uses_only_frame_bundle_and_archive(self):
-        self.check_success("Frame", "frame")
+    def test_named_relaybar_uses_the_same_route(self):
+        self.check_success("RelayBar", "relaybar")
 
     def test_rejected_submission_never_staples_or_repackages(self):
         self.env["NOTARY_STATUS"] = "Invalid"
-        result = self.run_script("frame")
+        result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not accepted", result.stderr)
         self.assertFalse(any(c[:2] == ["xcrun", "stapler"] for c in self.calls()))
@@ -128,22 +123,23 @@ class NotarizationTests(unittest.TestCase):
 
     def test_failed_submit_stops_pipeline(self):
         self.env["FAIL_SUBMIT"] = "1"
-        self.assertNotEqual(self.run_script("frame").returncode, 0)
+        self.assertNotEqual(self.run_script().returncode, 0)
         self.assertFalse(any(c[:2] == ["xcrun", "stapler"] for c in self.calls()))
 
     def test_unknown_app_and_extra_arguments_have_no_side_effects(self):
-        for args in (("unknown",), ("frame", "relaybar")):
+        # The reader is part of RelayBar: there is no second app to notarize.
+        for args in (("unknown",), ("reader",), ("relaybar", "relaybar")):
             self.assertEqual(self.run_script(*args).returncode, 2)
         self.assertEqual(self.calls(), [])
 
     def test_publication_guard_precedes_build(self):
         self.env.pop("RELAYBAR_PUBLICATION_APPROVED")
-        self.assertNotEqual(self.run_script("frame").returncode, 0)
+        self.assertNotEqual(self.run_script().returncode, 0)
         self.assertEqual(self.calls(), [])
 
     def test_missing_profile_precedes_build(self):
         self.env.pop("NOTARY_PROFILE")
-        self.assertNotEqual(self.run_script("frame").returncode, 0)
+        self.assertNotEqual(self.run_script().returncode, 0)
         self.assertEqual(self.calls(), [])
 
 

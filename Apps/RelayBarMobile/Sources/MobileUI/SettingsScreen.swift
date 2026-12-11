@@ -4,15 +4,6 @@ import HouseStyle
 import MobileCore
 import SwiftUI
 
-func pluginGroup(_ plugin: PluginDescriptor) -> String {
-  switch plugin.id {
-  case "more-images", "notebook-preview", "table-preview", "html-scripts": "Previews"
-  case "pinned-services", "favorites", "prompt-search", "file-search", "log-follow": "Pages"
-  case "delete-undo": "Files"
-  case "paper": "Appearance"
-  default: "Network"
-  }
-}
 struct SettingsScreen: View {
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
@@ -46,17 +37,7 @@ struct SettingsContent: View {
           Button("Done", action: done)
         }
         NavigationLink {
-          GeometryReader { geometry in
-            Group {
-              if geometry.size.width >= 760 {
-                MobilePluginsWorkspace(
-                  composer: core.composer, groupTitle: pluginGroup, realmTitle: title)
-              } else {
-                MobilePluginsList(
-                  composer: core.composer, groupTitle: pluginGroup, realmTitle: title)
-              }
-            }
-          }
+          PluginsWorkspace(composer: core.composer, layout: .touch, realmTitle: title)
         } label: {
           HStack {
             Label("Plugins", systemImage: "puzzlepiece.extension")
@@ -92,7 +73,7 @@ struct SettingsContent: View {
           if keyMissing && key.isEmpty {
             Button("Create Key") {
               Task {
-                do { key = try await core.runtime.service(Keys.self)?.key().authorizedKey ?? "" }
+                do { key = try await core.keyProvider.key().authorizedKey }
                 catch { self.error = error.localizedDescription }
               }
             }
@@ -122,7 +103,7 @@ struct SettingsContent: View {
     }.background(HouseColor.paper).task {
       if !gallery {
         do {
-          guard let provider = core.runtime.service(Keys.self) else { return }
+          let provider = core.keyProvider
           key = try await provider.existingKey()?.authorizedKey ?? ""
           keyMissing = key.isEmpty
         } catch {
@@ -143,7 +124,7 @@ struct HostPluginSettings: View {
   @State private var error = ""
   var body: some View {
     ForEach(profiles.value.hosts) { host in
-      if !plugin.realmRelativeFeatures.isEmpty
+      if core.composer.isChosenPerHost(plugin)
         && !core.composer.graph.nodes.contains(where: { $0.id == host.realm })
       {
         Picker(
@@ -157,7 +138,9 @@ struct HostPluginSettings: View {
           ForEach(PluginHostChoice.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
         }
       }
-      if plugin == networkPlugin, let destinations = profiles.value.destinations?[host.id],
+      // The destinations a host allows belong to the plugin placed for it that opens other machines.
+      if core.declarations(for: host).declaring(MobileDeclarations.ReachesOtherMachines.self, true) == plugin,
+        let destinations = profiles.value.destinations?[host.id],
         !destinations.isEmpty
       {
         Text("Allowed destinations · " + host.host).font(.headline)

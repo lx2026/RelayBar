@@ -3,7 +3,7 @@ import WebKit
 import XCTest
 
 @MainActor final class ReaderFindTests: XCTestCase {
-  func testRenderedMatchesUseTheFrameCountAndWrap() async throws {
+  func testRenderedMatchesUseTheReaderCountAndWrap() async throws {
     let preview = try await HTMLPreview(path: "/notes/page.html",
       html: "<p>A CAFÉ <b>noir</b>. Another Cafe\u{301} noir.</p><p hidden>Café noir</p>",
       files: nil, scripts: false, internet: false)
@@ -16,19 +16,19 @@ import XCTest
     try await until { find.position == 2 }
     find.step(1)
     try await until { find.position == 1 }
-    let marks = try await preview.web.evaluateJavaScript("CSS.highlights.get('frame-find').size",
+    let marks = try await preview.web.evaluateJavaScript("CSS.highlights.get('reader-find').size",
                                                          in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(marks as? Int, 2)
     find.query = "another"
     try await until { find.count == 1 && find.position == 1 }
     find.close()
-    let remaining = try await preview.web.evaluateJavaScript("CSS.highlights.has('frame-find')",
+    let remaining = try await preview.web.evaluateJavaScript("CSS.highlights.has('reader-find')",
                                                              in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(remaining as? Bool, false)
   }
 
   private func until(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(60)  // only catches a hang
     while !condition() {
       guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
       try await Task.sleep(for: .milliseconds(10))
@@ -37,8 +37,8 @@ import XCTest
 }
 
 extension ReaderFindTests {
-  func testSameMarkdownAsFrameCountsTwoAndHighlightsABodyOnlyResult() async throws {
-    // This first paragraph is the Markdown file in Frame's rendered-find test.
+  func testSameMarkdownAsReaderCountsTwoAndHighlightsABodyOnlyResult() async throws {
+    // This first paragraph is the Markdown file in the Mac reader's rendered-find test.
     let sample = "A CAFÉ **noir**. Another Cafe\u{301} noir."
     func rendered(_ text: String) async throws -> ReadDocument {
       try await Format.markdown.render(path: "/notes/report.md",
@@ -65,7 +65,7 @@ extension ReaderFindTests {
     try await body.load()
     try await until { marked }
     let result = try await body.web.evaluateJavaScript("""
-      const range = Array.from(CSS.highlights.get('frame-library-hit'))[0];
+      const range = Array.from(CSS.highlights.get('reader-library-hit'))[0];
       range.toString() === 'Needle' && scrollY > 0
       """, in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(result as? Bool, true)
@@ -87,10 +87,10 @@ extension ReaderFindTests {
     try await preview.load()
     try await until { hit }
     let found = try await preview.web.evaluateJavaScript(
-      "CSS.highlights.get('frame-library-hit').size === 1 && scrollY > 0", in: nil, contentWorld: .defaultClient)
+      "CSS.highlights.get('reader-library-hit').size === 1 && scrollY > 0", in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(found as? Bool, true)
     find.clearMarks()
-    let cleared = try await preview.web.evaluateJavaScript("!CSS.highlights.has('frame-library-hit')",
+    let cleared = try await preview.web.evaluateJavaScript("!CSS.highlights.has('reader-library-hit')",
                                                           in: nil, contentWorld: .defaultClient)
     XCTAssertEqual(cleared as? Bool, true)
   }

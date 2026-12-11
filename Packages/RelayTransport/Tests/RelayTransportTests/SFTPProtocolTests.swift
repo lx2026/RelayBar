@@ -25,6 +25,8 @@ private struct PeerOptions: Sendable {
     var onForward: (@Sendable (Channel) -> Void)?
     var shortReplies = true
     var entryCount = 1
+    /// The names a listing returns, in place of `entryCount` copies of one placeholder name.
+    var listedNames: [[UInt8]]?
     var onRead: @Sendable (UInt64, Int) -> Void = { _, _ in }
     var onListPage: @Sendable (Int) -> Void = { _ in }
     var onPath: @Sendable (UInt8, [UInt8]) -> Void = { _, _ in }
@@ -169,13 +171,13 @@ private final class SFTPPeer: ChannelInboundHandler {
                 }
             case 12:
                 options.onListPage(listed)
-                let count = min(100, options.entryCount - listed)
+                let count = min(100, (options.listedNames?.count ?? options.entryCount) - listed)
                 if count == 0 { payload = status(id, 1); break }
                 payload.writeInteger(UInt8(104))
                 payload.writeInteger(id)
                 payload.writeInteger(UInt32(count))
-                for _ in 0..<count {
-                    payload.putString([255])
+                for offset in 0..<count {
+                    payload.putString(options.listedNames?[listed + offset] ?? [255])
                     payload.putString([])
                     payload.writeInteger(UInt32(0))
                 }
@@ -266,15 +268,27 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
 
 @Test func missedIdleProbesInterruptTheSession() async throws {
     let (probes, counter) = AsyncStream<Void>.makeStream()
-    let server = try await scriptedServer { counter.yield(()) }
+    let sent = OSAllocatedUnfairLock(initialState: 0)
+    let server = try await scriptedServer { counter.yield(()); sent.withLock { $0 += 1 } }
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
     config.policy.idle = .milliseconds(200)
     config.policy.probeTimeout = .milliseconds(100)
+    let time = TestClock()
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     _ = try await session.sftp()
+    // Time moves only once the monitor waits on it: idle, a first probe unanswered, a second unanswered.
+    try await time.waitUntil("the monitor waits for idle") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(200))
+    try await time.waitUntil("the first probe is sent") { _ in sent.withLock { $0 } == 1 }
+    try await time.waitUntil("the monitor waits for the first probe") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(100))
+    try await time.waitUntil("the second probe is sent") { _ in sent.withLock { $0 } == 2 }
+    try await time.waitUntil("the monitor waits for the second probe") { $0.sleeping == 1 }
+    time.advance(by: .milliseconds(100))
     let interrupted = await withTaskGroup(of: Bool.self) { group in
         group.addTask {
             for await state in session.states {
@@ -282,7 +296,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(5)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(30)); return false }  // only catches a hang
         let first = await group.next()
         group.cancelAll()
         return first == true
@@ -317,6 +331,35 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     await session.suspend()
 }
 
+/// A hostile host controls every name it lists. Each is checked on its bytes: a "/" followed by a combining mark is one
+/// Swift character but still the byte "/", so `../` plus a mark, or `a/` plus a mark and `b`, would leave the folder once
+/// joined to it. A name that only starts with a combining mark is an ordinary name.
+@Test func aListedNameIsCheckedOnItsBytes() async throws {
+    let mark = Array("\u{301}".utf8)
+    let accepted: [[UInt8]] = [mark + Array("x.md".utf8), Array(".".utf8) + mark, Array("..".utf8) + mark,
+                               Array("e".utf8) + mark + Array(".md".utf8), Array("\u{e9}.md".utf8)]
+    let refused: [[UInt8]] = [Array("../".utf8) + mark, Array("a/".utf8) + mark + Array("b".utf8),
+                              Array("/".utf8) + mark, Array(".".utf8), Array("..".utf8), [], Array("a\u{7}".utf8),
+                              Array(repeating: UInt8(ascii: "a"), count: 4097)]
+    for name in refused { #expect(!SFTPClient.acceptsListedName(name), "\(name)") }
+    for name in accepted { #expect(SFTPClient.acceptsListedName(name), "\(name)") }
+    // The character check this replaces passed the first two refused names.
+    #expect(!String(decoding: Array("../".utf8) + mark, as: UTF8.self).contains("/"))
+    #expect(!String(decoding: Array("a/".utf8) + mark + Array("b".utf8), as: UTF8.self).contains("/"))
+
+    let server = try await scriptedServer(.init(listedNames: refused + accepted))
+    defer { server.close(promise: nil) }
+    let port = UInt16(try #require(server.localAddress?.port))
+    let session = SSHSession(.init(host: "127.0.0.1", port: port, username: "test") { _ in true })
+    _ = try await session.resume()
+    let client = try await session.sftp()
+    let names = OSAllocatedUnfairLock(initialState: [[UInt8]]())
+    let result = try await client.list("/") { entry in names.withLock { $0.append(Array(entry.filename)) } }
+    #expect(result.count == accepted.count)
+    #expect(names.withLock { $0 } == accepted, "Only the names that stay in the folder are delivered, each spelling as sent")
+    await session.suspend()
+}
+
 @Test func slidingReadWindowDuringConsumption() async throws {
     struct Progress { var requested = 0; var consumed = 0; var offsets: [UInt64] = [] }
     let progress = OSAllocatedUnfairLock(initialState: Progress())
@@ -341,14 +384,14 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let bulkRead = Task {
         try await bulk.read(range: 0..<32) { data in
             if data.first == 0 {
-                let deadline = ContinuousClock.now + .seconds(2)
+                let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
                 while await client.queuedReadCount < 2 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(2))
                 }
                 #expect(await client.queuedReadCount == 2)
             }
             if data.first == 4 {
-                let deadline = ContinuousClock.now + .seconds(2)
+                let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
                 while !progress.withLock({ $0.offsets.contains(100) }) && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(2))
                 }
@@ -356,7 +399,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             progress.withLock { $0.consumed += data.count }
         }
     }
-    let deadline = ContinuousClock.now + .seconds(1)
+    let deadline = ContinuousClock.now + .seconds(30)  // only catches a hang
     while progress.withLock({ $0.requested }) < budget && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(2))
     }
@@ -380,19 +423,22 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
+    let time = TestClock()
     config.replyTimeout = .milliseconds(300)
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     let client = try await session.sftp()
     let missingReply = Task { try await client.stat("/") }
+    try await time.waitUntil("the unanswered request is sent") { _ in seen.withLock { $0 } }
+    // Two seconds pass while other replies keep arriving, each well inside the limit of the one before.
     for _ in 0..<10 {
         _ = try await client.stat("/other")
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(time.advance(by: .milliseconds(200)) == 0)
     }
-    #expect(seen.withLock { $0 })
-    let start = ContinuousClock.now
+    #expect(time.advance(by: .milliseconds(99)) == 0)
+    #expect(time.advance(by: .milliseconds(1)) == 1)
     await #expect(throws: TransportError.disconnected) { try await missingReply.value }
-    #expect(start.duration(to: .now) >= .milliseconds(120))
     await session.suspend()
 }
 
@@ -445,9 +491,10 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
 @Test func pathChangeDuringLargeReadPreservesSession() async throws {
     let seen = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
     let chunk = 32 * 1024
+    let time = TestClock()
     let server = try await scriptedServer(.init(readLimit: UInt32(chunk), deferProbeUntilClose: true,
                                                 shortReplies: false)) {
-        seen.withLock { $0 = .now }
+        seen.withLock { $0 = time.clock.now() }
     }
     defer { server.close(promise: nil) }
     let port = UInt16(try #require(server.localAddress?.port))
@@ -455,6 +502,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let timeout = Duration.milliseconds(300)
     config.policy.probeTimeout = timeout
     config.reads.readAheadBytes = chunk
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     let client = try await session.sftp()
@@ -462,12 +510,13 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     let total = 2 * 1024 * 1024
     let received = OSAllocatedUnfairLock(initialState: 0)
     async let probe: Void = session.networkPathChanged()
+    // Time passes only as data is read, so the read outlasts the probe's limit without a silence as long as it.
     try await file.read(range: 0..<UInt64(total)) { data in
         received.withLock { $0 += data.count }
-        try await Task.sleep(for: .milliseconds(15))
+        time.advance(by: .milliseconds(20))
     }
     let start = try #require(seen.withLock { $0 })
-    #expect(start.duration(to: .now) > timeout * 2)
+    #expect(start.duration(to: time.clock.now()) > timeout * 2)
     try await file.close() // releases the queued stat reply
     await probe
     #expect(received.withLock { $0 } == total)
@@ -483,10 +532,16 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     var config = SessionConfiguration(host: "127.0.0.1", port: port, username: "test") { _ in true }
     config.policy.probeTimeout = .milliseconds(200)
     config.policy.minimumBackoff = .seconds(30)
+    let time = TestClock()
+    config.clock = time.clock
     let session = SSHSession(config)
     _ = try await session.resume()
     _ = try await session.sftp()
-    await session.networkPathChanged()
+    async let changed: Void = session.networkPathChanged()
+    // The idle monitor and the probe's limit both wait on the clock; only the probe's limit is due.
+    try await time.waitUntil("the probe is sent and timed") { clock in probes.withLock { $0 } == 1 && clock.sleeping == 2 }
+    time.advance(by: .milliseconds(200))
+    await changed
     let recovered = await withTaskGroup(of: Bool.self) { group in
         group.addTask {
             var lost = false
@@ -496,7 +551,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
             }
             return false
         }
-        group.addTask { try? await Task.sleep(for: .seconds(4)); return false }
+        group.addTask { try? await Task.sleep(for: .seconds(30)); return false }  // only catches a hang
         let first = await group.next()
         group.cancelAll()
         return first == true

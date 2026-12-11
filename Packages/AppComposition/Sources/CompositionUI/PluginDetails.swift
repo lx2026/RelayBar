@@ -30,20 +30,8 @@ public struct PluginGroup: Identifiable {
 }
 
 extension PluginComposer {
-    /// Group and plugin order follow the first occurrence in the catalog.
-    public func groups(by title: (PluginDescriptor) -> String) -> [PluginGroup] {
-        var order: [String] = []
-        var members: [String: [PluginDescriptor]] = [:]
-        for plugin in plugins {
-            let group = title(plugin)
-            if members[group] == nil { order.append(group) }
-            members[group, default: []].append(plugin)
-        }
-        return order.map { PluginGroup(title: $0, plugins: members[$0] ?? []) }
-    }
-
     func members(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
-        graph.nodes.filter { plugin.owns($0.id, inRealm: $0.container) }
+        graph.nodes.filter { owns(plugin, $0) }
     }
 
     func needs(of nodes: [FeatureGraph.Node]) -> [FeatureGraph.Edge] {
@@ -57,21 +45,35 @@ extension PluginComposer {
         let consumers: Int
     }
 
+    /// What the nodes offer and what they contribute to, each with how many features use it.
     func offers(of nodes: [FeatureGraph.Node]) -> [Offer] {
         nodes.flatMap { node in
-            node.offers.map { service in
+            (node.offers + node.contributes).map { service in
                 let edges = graph.edges.filter { $0.provider == node.id && $0.service == service }
                 return Offer(provider: node.id, service: service, consumers: Set(edges.map(\.consumer)).count)
             }
         }
     }
 
+    /// The features a switch of the plugin's global choice unloads beyond its own: its fallback's, everything that
+    /// depends on what it removes or collects what it contributes, and what depends on those. A
+    /// host whose own choice wins is left out.
     func alsoUnloads(with plugin: PluginDescriptor) -> [String] {
-        let removed = members(of: plugin).filter { node in
-            guard let realm = node.container else { return true }
-            return effectiveState(for: plugin, in: realm).source != .host
-        }
-        let others = Set(removed.flatMap { dependents(of: $0.id) }).subtracting(removed.map(\.id))
+        let removed = members(of: plugin).filter { followsGlobalChoice(plugin, $0) }
+        let reloaded = fallbacks(of: plugin).filter { followsGlobalChoice(plugin, $0) }
+        let others = Set(reloaded.map(\.id) + (removed + reloaded).flatMap { dependents(of: $0.id) })
+            .subtracting(removed.map(\.id))
         return graph.nodes.map(\.id).filter(others.contains)
+    }
+
+    /// Whether a feature follows the plugin's global choice: it is outside every host, or its host has no choice of its own.
+    func followsGlobalChoice(_ plugin: PluginDescriptor, _ node: FeatureGraph.Node) -> Bool {
+        guard let realm = node.container else { return true }
+        return effectiveState(for: plugin, in: realm).source != .host
+    }
+
+    /// The nodes that stand in for the plugin while it is off, as the runtime stamped them.
+    func fallbacks(of plugin: PluginDescriptor) -> [FeatureGraph.Node] {
+        graph.nodes.filter { $0.fallbackOf == plugin.id }
     }
 }

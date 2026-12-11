@@ -51,4 +51,24 @@ final class SearchMatchingTests: XCTestCase {
         XCTAssertEqual(SearchMatching.missingWords(query, in: ["golden.md", "notes/at"]), ["harbor"])
         XCTAssertEqual(SearchMatching.tier(query, names: ["golden  harbor\tat sea"]), .namePrefix)
     }
+
+    /// Typing "note": names that contain it come first, and a name that only has its letters scattered through it is
+    /// listed only while fewer than five names contain the text.
+    func testLettersInOrderGiveWayToNamesThatContainTheText() throws {
+        let query = try XCTUnwrap(SearchMatching.Query("note"))
+        let scattered = SearchMatching.Candidate(name: "Insurance quote estimate.pdf", path: "Insurance quote estimate.pdf")
+        XCTAssertEqual(scattered.quickRank(query), SearchMatching.lettersInOrder)
+        func ranked(_ names: [String]) -> [String] {
+            let ranks = names.map { name in (name, SearchMatching.Candidate(name: name, path: name).quickRank(query)!) }
+            return SearchMatching.quickMatches(ranks.sorted { ($0.1, $0.0) < ($1.1, $1.0) }, rank: \.1).map(\.0)
+        }
+        let few = ["Insurance quote estimate.pdf", "notes.md", "RenewalNotice.pdf"]
+        XCTAssertEqual(ranked(few), ["notes.md", "Insurance quote estimate.pdf", "RenewalNotice.pdf"])
+        XCTAssertEqual(ranked(few + ["footnote.md", "Notebook.md", "keynote.key"]).count, 6, "four names contain it")
+        let five = few + ["footnote.md", "Notebook.md", "keynote.key", "my notes.txt"]
+        XCTAssertEqual(ranked(five), ["Notebook.md", "notes.md", "my notes.txt", "footnote.md", "keynote.key"])
+        // A match only across the path is no letters-in-order match and stays.
+        XCTAssertEqual(SearchMatching.quickMatches([0, 1, 2, 2, 2, 3, 4, 5, 6], rank: { $0 }), [0, 1, 2, 2, 2, 3, 6])
+        XCTAssertEqual(SearchMatching.quickMatches([0, 1, 2, 3, 4, 5], rank: { $0 }), [0, 1, 2, 3, 4, 5])
+    }
 }

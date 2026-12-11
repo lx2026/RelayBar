@@ -4,7 +4,7 @@ Status: the mobile app has been run on an iPad. Implemented behaviour is describ
 
 ## Purpose
 
-With the phone on the same tailnet as the Mac, connect to the same host over SSH and read the same documents, rendered as Frame renders them. The app also browses folders, shows images and video with their details, and opens web services that listen on the host.
+With the phone on the same tailnet as the Mac, connect to the same host over SSH and read the same documents, rendered as the Mac reader renders them. The app also browses folders, shows images and video with their details, and opens web services that listen on the host.
 
 It has no terminal, forwards nothing for other apps and installs no network extension. It works while it is on screen and reconnects and restores its pages on return. Minimum system: iOS and iPadOS 27. Display name: RelayBar. Bundle identifier: `com.lx2026.RelayBar.ios`.
 
@@ -49,7 +49,7 @@ One Composition runtime per process. Root features: profiles, trust (pinned host
 - SFTP version 3 with streamed directory reads, pipelined file reads (16 outstanding 32-KiB reads, 2 MiB of read-ahead per host, page traffic first) and `limits@openssh.com`.
 - Disk cache keyed by profile, account, pinned host key and path, revalidated on reopen, in a purgeable location.
 - Limits as on the Mac: Markdown, JSON and text 2 MiB; images 100 MiB; 10,000 directory entries.
-- Markdown goes through the shared renderer into a web view with scripts off and no network, using the same stylesheet and 680-point article width as Frame. Relative images and other assets are served from the document's folder.
+- Markdown goes through the shared renderer into a web view with scripts off and no network, using the same stylesheet and 680-point article width as the reader. Relative images and other assets are served from the document's folder.
 - Images show details from PNG text, EXIF and sidecar files. HTML files run scripts in a throwaway store with no credentials and load internet resources only after the user allows it for that host. Video is read by byte ranges.
 
 ## Web services

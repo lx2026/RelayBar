@@ -1,43 +1,8 @@
 import Composition
 import Foundation
+import ReaderCore
 import RelayTransport
 
-package let logPlugin = PluginDescriptor(
-  id: "log-follow", title: "Log Follow",
-  summary: "Follow a growing text file.", symbol: "text.alignleft", isOnByDefault: false,
-  realmRelativeFeatures: ["pages.follow"])
-package let deletePlugin = PluginDescriptor(
-  id: "delete-undo", title: "Delete with Undo",
-  summary: "Delete a file with five seconds to undo.", symbol: "trash", isOnByDefault: false,
-  realmRelativeFeatures: ["actions.remove"])
-
-package func canFollow(_ path: String) -> Bool {
-  let ext = (path as NSString).pathExtension.lowercased()
-  return Format.text.descriptor.extensions.contains(ext)
-    || ["out", "err", "text", "md", "json", "csv", "tsv"].contains(ext)
-}
-package enum FileCommand { case ordinary, deleteFile, follow }
-struct DeleteFeature: Feature {
-  @Need(FileActions.self) var actions
-  @Need(Files.self) var files
-  func run(_ context: FeatureContext) async throws {
-    try actions.register(
-      .init(id: "delete", title: "Delete…", command: .deleteFile) { _, _ in
-        try context.checkActive()
-      }, in: context)
-  }
-}
-struct LogFeature: Feature {
-  @Need(FileActions.self) var actions
-  @Need(Pages.self) var pages
-  func run(_ context: FeatureContext) async throws {
-    try pages.register(.init(id: "log") { view, path in view.log(path) }, in: context)
-    try actions.register(
-      .init(id: "follow", title: "Follow log", command: .follow) { _, _ in
-        try context.checkActive()
-      }, in: context)
-  }
-}
 
 @MainActor package final class PendingRemoval: ObservableObject {
   package init() {}
@@ -101,3 +66,4 @@ package struct LogCursor: Sendable {
     }
   }
 }
+

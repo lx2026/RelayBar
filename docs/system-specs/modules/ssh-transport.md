@@ -55,7 +55,9 @@ Open, stat, lstat and list accept either a string or raw path bytes (Data).
 Listing awaits the visitor before reading the next directory packet. It
 returns the delivered count and a truncation flag. The flag is true only if
 another eligible entry exists beyond the caller’s limit (default 10,000).
-Listing filters path-shaped, dot, control-containing and oversized basenames.
+Listing filters path-shaped, dot, control-containing and oversized basenames,
+on the bytes the host sent: a name holding the byte `/` anywhere is dropped,
+even where a combining mark after it makes it part of one Swift character.
 Entries preserve the original filename bytes and supply a display string with
 UTF-8 replacement characters. Attributes expose optional size, owner, group, mode and timestamps.
 

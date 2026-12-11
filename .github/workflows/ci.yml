@@ -17,8 +17,9 @@ jobs:
         run: bash ./scripts/select-ci-xcode.sh
       - name: Test desktop and mobile apps, shared packages and SSH transport
         run: ./scripts/test.sh
-      - name: Build Frame for Apple silicon
-        run: swift build --package-path Apps/Frame --arch arm64 --product Frame -Xswiftc -warnings-as-errors
+      - name: Show why a test process crashed
+        if: failure()
+        run: sleep 20 && python3 scripts/show-crash-reports.py
       - name: Build macOS project without signing
         run: >-
           xcodebuild

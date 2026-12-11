@@ -1,4 +1,5 @@
 import AppKit
+import ReaderKit
 import HouseStyle
 import PreviewSupport
 import SwiftUI
@@ -10,10 +11,9 @@ enum SettingsLayout {
     static let sizeLimitWidth: CGFloat = 96
 }
 
-/// The Settings window's content: General, Previews, Frame access and About.
+/// The one page of Settings: General, the reader's remote folders and Previews, and About.
 /// Its height is always its fitting height, so it never scrolls.
 struct SettingsView: View {
-    @HouseTracking private var house
     @ObservedObject var store: TunnelStore
     @ObservedObject var launchAtLogin: LaunchAtLoginModel
     @ObservedObject var updates: UpdateModel
@@ -41,11 +41,10 @@ struct SettingsView: View {
                 .padding(.horizontal, SettingsLayout.rowInset)
                 .padding(.top, 8)
 
-            RelayPreviewSettings(composition: composition)
-                .padding(.top, 20)
-
-            FrameAccessBox(composition: composition)
-                .defaultAppStorage(composition.environment.defaults)
+            ReaderSettingsSection(settings: composition.readerPreferences, reader: composition.reader?.store) { error in
+                composition.errorMessage = error.localizedDescription
+            }
+            .padding(.top, 20)
 
             aboutBox
                 .padding(.top, 20)
@@ -171,10 +170,10 @@ struct SettingsView: View {
                 .frame(width: 40)
                 .focused($retryFieldFocused)
                 .onSubmit(commitRetryDraft)
-                .onChange(of: retryFieldFocused) { focused in
+                .onChange(of: retryFieldFocused) { _, focused in
                     if !focused { commitRetryDraft() }
                 }
-                .onChange(of: store.maxRetryAttempts) { value in
+                .onChange(of: store.maxRetryAttempts) { _, value in
                     if retryDraft == value || !retryFieldFocused { retryDraft = nil }
                 }
                 .accessibilityValue(retryAccessibilityValue)
@@ -338,7 +337,6 @@ private func settingsSwitch(_ title: String, isOn: Binding<Bool>) -> some View {
 
 /// A rounded panel with a hairline edge that holds Settings rows.
 private struct SettingsBox<Content: View>: View {
-    @HouseTracking private var house
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -365,7 +363,6 @@ private struct SettingsDivider: View {
 
 /// A title, a line of detail, an optional note under it, and a trailing control.
 private struct SettingsRow<Note: View, Control: View>: View {
-    @HouseTracking private var house
     let title: String
     let detail: String
     @ViewBuilder let note: Note
@@ -397,66 +394,77 @@ extension SettingsRow where Note == EmptyView {
     }
 }
 
-/// Frame's access grant, shown only while Open in Frame runs and Frame has been allowed in.
-private struct FrameAccessBox: View {
-    @ObservedObject var composition: RelayBarComposition
-    @AppStorage("frameViewer.readAccess.v1") private var frameAllowed = false
+/// The reader's settings, which work whether or not the reader is open: whether remote folders show, and each preview
+/// format with its size limit. `reader` is the open reader's store, whose file operations hold the remote switch still
+/// while they run.
+private struct ReaderSettingsSection: View {
+    @ObservedObject var settings: ReaderPreferences
+    let reader: LibraryStore?
+    let failed: @MainActor (Error) -> Void
+    private let mib: Int64 = 1_024 * 1_024
 
     var body: some View {
-        if frameAllowed, composition.frameHost != nil {
+        VStack(alignment: .leading, spacing: 0) {
             SettingsBox {
-                SettingsRow(title: "Frame Viewer", detail: "Remote folder access") {
-                    Button("Revoke", role: .destructive) {
-                        composition.revokeFrame()
-                        frameAllowed = false
+                if let reader { BusyReader(work: reader.fileWork) { remoteFoldersRow(busy: $0) } } else { remoteFoldersRow(busy: false) }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Previews")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(HouseColor.muted)
+                    .padding(.horizontal, SettingsLayout.rowInset)
+                    .accessibilityAddTraits(.isHeader)
+
+                SettingsBox {
+                    ForEach(Array(settings.descriptors.enumerated()), id: \.element.id) { index, descriptor in
+                        if index > 0 { SettingsDivider() }
+                        previewRow(descriptor)
                     }
-                    .foregroundStyle(.red)
+                }
+            }
+            // One heading for the pop-up column, placed where the pop-ups are
+            // whatever width the system gives the switches beside them.
+            .overlayPreferenceValue(SizeLimitColumn.self) { [muted = HouseColor.muted] anchor in
+                if let anchor {
+                    GeometryReader { proxy in
+                        Text("Size limit")
+                            .font(.system(size: 11))
+                            .foregroundStyle(muted)
+                            .offset(x: proxy[anchor].x)
+                    }
+                    // Each pop-up names its format and limit instead.
+                    .accessibilityHidden(true)
                 }
             }
             .padding(.top, 20)
         }
-    }
-}
-
-private struct RelayPreviewSettings: View {
-    @HouseTracking private var house
-    @ObservedObject var composition: RelayBarComposition
-    private let mib: Int64 = 1_024 * 1_024
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Previews")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(HouseColor.muted)
-                .padding(.horizontal, SettingsLayout.rowInset)
-                .accessibilityAddTraits(.isHeader)
-
-            SettingsBox {
-                ForEach(Array(RemotePreviewPlugins.descriptors.enumerated()), id: \.element.id) { index, descriptor in
-                    if index > 0 { SettingsDivider() }
-                    row(descriptor)
-                }
-            }
+        .task {
+            do { try settings.load() }
+            catch { failed(error) }
         }
-        // One heading for the pop-up column, placed where the pop-ups are
-        // whatever width the system gives the switches beside them.
-        // Read here rather than in the closures, so a change of form redraws the heading with the body.
-        .overlayPreferenceValue(SizeLimitColumn.self) { [muted = HouseColor.muted] anchor in
-            if let anchor {
-                GeometryReader { proxy in
-                    Text("Size limit")
-                        .font(.system(size: 11))
-                        .foregroundStyle(muted)
-                        .offset(x: proxy[anchor].x)
-                }
-                // Each pop-up names its format and limit instead.
+    }
+
+    private func remoteFoldersRow(busy: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text("Show remote folders")
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
-            }
+            settingsSwitch("Show remote folders", isOn: Binding(get: { settings.showsRemoteFolders }, set: { value in
+                Task {
+                    do { try await settings.setShowsRemoteFolders(value) }
+                    catch { failed(error) }
+                }
+            }))
+            .disabled(busy)
         }
+        .padding(.horizontal, SettingsLayout.rowInset)
+        .frame(height: 36)
     }
 
-    private func row(_ descriptor: PreviewDescriptor) -> some View {
-        let enabled = composition.previewEnabled(descriptor.id)
+    private func previewRow(_ descriptor: PreviewDescriptor) -> some View {
+        let enabled = settings.isEnabled(descriptor.id)
         return HStack(spacing: 12) {
             // The switch carries the format's name for accessibility.
             Text(descriptor.title)
@@ -465,32 +473,48 @@ private struct RelayPreviewSettings: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
 
-            Picker("\(descriptor.title) size limit", selection: Binding(get: { composition.previewLimit(descriptor.id) }, set: { bytes in
-                Task {
-                    do { try await composition.setPreviewLimit(descriptor.id, bytes) }
-                    catch { composition.errorMessage = error.localizedDescription }
+            // Video has no size limit; its switch stays in the column of the others.
+            if descriptor.maximumBytes < Int64.max {
+                Picker("\(descriptor.title) size limit", selection: Binding(get: {
+                    settings.maximumBytes(descriptor.id) ?? descriptor.maximumBytes
+                }, set: { bytes in
+                    Task {
+                        do { try await settings.setMaximumBytes(descriptor.id, bytes) }
+                        catch { failed(error) }
+                    }
+                })) {
+                    // Every format's own maximum, which is also its default, is among the choices.
+                    let sizes = Set([1, 2, 5, 10, 20, 50, 100].map { Int64($0) * mib }
+                        .filter { $0 <= descriptor.maximumBytes } + [descriptor.maximumBytes]).sorted()
+                    ForEach(sizes, id: \.self) { bytes in Text("\(bytes / mib) MiB").tag(bytes) }
                 }
-            })) {
-                let sizes = Set([1, 2, 5, 10, 25, 50, 100, 200, 500].map { Int64($0) * mib }
-                    .filter { $0 <= descriptor.maximumBytes } + [descriptor.maximumBytes]).sorted()
-                ForEach(sizes, id: \.self) { bytes in Text("\(bytes / mib) MiB").tag(bytes) }
+                .labelsHidden()
+                .fillsProposedWidth()
+                .frame(width: SettingsLayout.sizeLimitWidth)
+                .anchorPreference(key: SizeLimitColumn.self, value: .leading) { $0 }
+                .disabled(!enabled)
+            } else {
+                Color.clear.frame(width: SettingsLayout.sizeLimitWidth, height: 1)
+                    .accessibilityHidden(true)
             }
-            .labelsHidden()
-            .fillsProposedWidth()
-            .frame(width: SettingsLayout.sizeLimitWidth)
-            .anchorPreference(key: SizeLimitColumn.self, value: .leading) { $0 }
-            .disabled(!enabled)
 
             settingsSwitch(descriptor.title, isOn: Binding(get: { enabled }, set: { value in
                 Task {
-                    do { try await composition.setPreviewEnabled(descriptor.id, value) }
-                    catch { composition.errorMessage = error.localizedDescription }
+                    do { try await settings.setEnabled(descriptor.id, value) }
+                    catch { failed(error) }
                 }
             }))
         }
         .padding(.horizontal, SettingsLayout.rowInset)
         .frame(height: 36)
     }
+}
+
+/// Redraws its content as the open reader's file operations start and finish.
+private struct BusyReader<Content: View>: View {
+    @ObservedObject var work: FileWork
+    @ViewBuilder let content: (Bool) -> Content
+    var body: some View { content(work.isFileOperation) }
 }
 
 /// The leading edge of the first preview pop-up.
@@ -554,8 +578,8 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         composition.login?.refresh()
         composition.updates.refresh()
-        window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        ScreenEffects.bringForward(window)
+        ScreenEffects.activate()
     }
 
     func close() {
@@ -580,8 +604,9 @@ final class RelaySettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// The one Settings window, which works whether or not the reader is open. The window keeps its fixed width and is
+/// as tall as its page.
 private struct SettingsWindowContent: View {
-    @HouseTracking private var house
     @ObservedObject var composition: RelayBarComposition
     let about: ApplicationAboutModel
 
@@ -603,6 +628,7 @@ private struct SettingsWindowContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .background(HouseColor.panel)
         .alert("RelayBar", isPresented: Binding(get: { composition.errorMessage != nil }, set: {
             if !$0 { composition.errorMessage = nil }
         })) { Button("OK") { composition.errorMessage = nil } } message: { Text(composition.errorMessage ?? "") }

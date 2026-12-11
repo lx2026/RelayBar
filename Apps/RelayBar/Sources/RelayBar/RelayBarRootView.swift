@@ -1,9 +1,9 @@
 import AppKit
+import ReaderKit
 import HouseStyle
 import SwiftUI
 
 struct RelayBarRootView: View {
-    @HouseTracking private var house
     @EnvironmentObject private var store: TunnelStore
     @State private var screen: Screen = .list
     private let onRemoteFiles: () -> Void
@@ -13,6 +13,7 @@ struct RelayBarRootView: View {
     private enum Screen {
         case list
         case editor(Tunnel?)
+        var isList: Bool { if case .list = self { true } else { false } }
     }
 
     init(
@@ -36,6 +37,7 @@ struct RelayBarRootView: View {
                     onRemoteFiles: onRemoteFiles,
                     onSettings: onSettings
                 )
+                .transition(.opacity)
             case .editor(let tunnel):
                 TunnelEditorView(
                     tunnel: tunnel,
@@ -50,8 +52,11 @@ struct RelayBarRootView: View {
                         screen = .list
                     }
                 )
+                .transition(.opacity)
             }
         }
+        // The list gives way to the editor, and back, with a short cross-fade (Task 119).
+        .animation(Motion.fade(Motion.state), value: screen.isList)
         .frame(width: RelayBarPopoverLayout.width, height: RelayBarPopoverLayout.height)
         .foregroundStyle(HouseColor.ink)
         .background(HouseColor.paper)
@@ -195,7 +200,6 @@ extension EnvironmentValues {
 #endif
 
 private struct TunnelListView: View {
-    @HouseTracking private var house
     @EnvironmentObject private var store: TunnelStore
     let serviceLabels: [UUID: ServiceLabel]
     let onAdd: () -> Void
@@ -410,8 +414,8 @@ private struct TunnelListView: View {
                 }
             }
             .buttonStyle(PopoverTextButtonStyle())
-            .help("Open a folder on a saved SSH server")
-            .accessibilityHint("Opens the Remote Files window")
+            .help(RelayBarPopoverLayout.remoteFilesHelp)
+            .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
 
             Spacer(minLength: 0)
 
@@ -423,7 +427,6 @@ private struct TunnelListView: View {
 }
 
 private struct TunnelRow: View {
-    @HouseTracking private var house
     let tunnel: Tunnel
     let phase: TunnelPhase
     let runtimePorts: [UUID: Int]
@@ -723,18 +726,15 @@ private struct TunnelRow: View {
     private func revealSocket(at path: String) {
         let url = URL(fileURLWithPath: path)
         if FileManager.default.fileExists(atPath: path) {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            ScreenEffects.revealInFinder([url])
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting(
-                [url.deletingLastPathComponent()]
-            )
+            ScreenEffects.revealInFinder([url.deletingLastPathComponent()])
         }
     }
 }
 
 /// A row's status, told apart by shape as well as colour.
 private struct TunnelStatusGlyph: View {
-    @HouseTracking private var house
     let phase: TunnelPhase
 
     var body: some View {
@@ -758,6 +758,8 @@ private struct TunnelStatusGlyph: View {
                     .foregroundStyle(HouseColor.failure)
             }
         }
+        .transition(.opacity)
+        .animation(Motion.fade(Motion.state), value: phase)
         .frame(width: RelayBarPopoverLayout.statusColumnWidth, height: RelayBarPopoverLayout.statusColumnWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(statusName)
@@ -774,10 +776,9 @@ private struct TunnelStatusGlyph: View {
     }
 }
 
-/// An open ring that turns while the tunnel connects; still under Reduce Motion.
+/// An open ring that turns while the tunnel connects; still under Reduce Motion (`Motion.reducesMotion`).
 private struct ProgressArc: View {
     let color: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isTurning = false
 
     var body: some View {
@@ -792,13 +793,14 @@ private struct ProgressArc: View {
                 value: isTurning
             )
             .frame(width: 10, height: 10)
-            .onAppear { isTurning = !reduceMotion }
-            .onChange(of: reduceMotion) { isTurning = !$0 }
+            .onAppear { isTurning = !Motion.reducesMotion }
+            .onReceive(NotificationCenter.default.publisher(for: Motion.didChangeNotification)) { _ in
+                isTurning = !Motion.reducesMotion
+            }
     }
 }
 
 private struct TunnelGroupHeader: View {
-    @HouseTracking private var house
     let name: String
     let availableGroups: [String]
     let availability: TunnelGroupActionAvailability
@@ -937,7 +939,6 @@ struct TunnelGroupActionAvailability: Equatable {
 }
 
 private struct InlineGroupNameEditor: View {
-    @HouseTracking private var house
     let placeholder: String
     let availableGroups: [String]
     let commitAccessibilityLabel: String
@@ -973,7 +974,7 @@ private struct InlineGroupNameEditor: View {
                     .focused($isFocused)
                     .onSubmit(commit)
                     .onExitCommand(perform: cancel)
-                    .onChange(of: draftName) { _ in
+                    .onChange(of: draftName) { _, _ in
                         validationMessage = nil
                     }
 

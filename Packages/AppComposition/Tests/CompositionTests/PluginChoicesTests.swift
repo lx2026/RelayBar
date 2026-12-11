@@ -4,9 +4,9 @@ import XCTest
 
 final class PluginChoicesTests: XCTestCase {
     private let services = PluginDescriptor(id: "services", title: "Services", summary: "Adds services.",
-                                            symbol: "gearshape", isOnByDefault: true, features: ["services"])
+                                            symbol: "gearshape", isOnByDefault: true, group: PluginHeading(title: "Network", position: 100), position: 10)
     private let places = PluginDescriptor(id: "places", title: "Places", summary: "Shows places.",
-                                          symbol: "map", isOnByDefault: false, features: ["places"])
+                                          symbol: "map", isOnByDefault: false, group: PluginHeading(title: "Pages", position: 100), position: 10)
 
     func testDefaultsApplyUntilSomethingIsChanged() {
         let choices = PluginChoices()
@@ -34,7 +34,7 @@ final class PluginChoicesTests: XCTestCase {
         choices.pin(services, enabled: true)
         XCTAssertEqual(choices.overrides, ["services": true])
         let laterServices = PluginDescriptor(id: "services", title: "Services", summary: "Adds services.",
-                                             symbol: "gearshape", isOnByDefault: false, features: ["services"])
+                                             symbol: "gearshape", isOnByDefault: false, group: PluginHeading(title: "Network", position: 100), position: 10)
         XCTAssertTrue(choices.isEnabled(laterServices))
         choices.pin(places, enabled: false)
         XCTAssertEqual(choices.overrides, ["services": true, "places": false])

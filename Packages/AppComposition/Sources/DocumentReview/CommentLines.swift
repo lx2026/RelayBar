@@ -1,7 +1,7 @@
 import Foundation
 import MarkdownRendering
 
-/// Where a passage sits on the page, as Frame's page script reports it.
+/// Where a passage sits on the page, as the reader's page script reports it.
 public struct PagePlace: Equatable, Sendable {
   /// Rendered Markdown: the lines of the positioned source covered by the blocks holding the passage's start and end.
   public var startBlock: CommentLineRange?
@@ -48,7 +48,7 @@ public struct CommentLineMapper: Sendable {
     }
   }
 
-  /// The file lines of a passage, or nil when Frame cannot tell.
+  /// The file lines of a passage, or nil when the reader cannot tell.
   public func lines(for place: PagePlace, quote: String) -> CommentLineRange? {
     switch kind {
     case .text:

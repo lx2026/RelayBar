@@ -5,7 +5,9 @@ let package = Package(
     name: "RelayTransport",
     platforms: [.macOS(.v14), .iOS("27.0")],
     products: [.library(name: "RelayTransport", targets: ["RelayTransport"]),
-               .library(name: "RelayWebRoutes", targets: ["RelayWebRoutes"])],
+               .library(name: "RelayWebRoutes", targets: ["RelayWebRoutes"]),
+               // Test support: the loopback OpenSSH server the transport and mobile tests start.
+               .library(name: "OpenSSHTestServer", targets: ["OpenSSHTestServer"])],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.0"),
         .package(url: "https://github.com/apple/swift-nio-ssh.git", exact: "0.15.1"),
@@ -24,7 +26,12 @@ let package = Package(
             .product(name: "NIOEmbedded", package: "swift-nio"),
             .product(name: "NIOHTTP1", package: "swift-nio"),
         ]),
+        .target(name: "OpenSSHTestServer", dependencies: [
+            "RelayTransport",
+            .product(name: "NIOSSH", package: "swift-nio-ssh"),
+        ]),
         .testTarget(name: "RelayTransportTests", dependencies: [
+            "OpenSSHTestServer",
             "RelayWebRoutes",
             .product(name: "NIOPosix", package: "swift-nio"),
             "RelayTransport",
