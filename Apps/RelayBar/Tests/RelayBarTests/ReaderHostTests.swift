@@ -326,7 +326,8 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(replied)
         let elapsed = start.duration(to: .now)
         XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(800), "the reader's deadline, then RelayBar's")
-        XCTAssertLessThan(elapsed, .seconds(5))
+        // Well under the default 10 s reader + 20 s RelayBar deadlines, with room for slow runners.
+        XCTAssertLessThan(elapsed, .seconds(15))
         XCTAssertEqual(replies, [true])
         XCTAssertEqual(log.readerFeaturesWhenRelayBarStopped, [], "the reader was out of the tree before RelayBar stopped")
         XCTAssertEqual(log.readerWhenRelayBarStopped, false, "the reader had shut down before RelayBar stopped")

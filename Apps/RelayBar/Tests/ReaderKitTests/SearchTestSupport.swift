@@ -163,6 +163,7 @@ func waitUntil(
 /// The longest gap between turns of a 5 ms loop on the main actor: how long the main thread was held.
 @MainActor final class StallMeter {
   private(set) var longest = Duration.zero
+  private(set) var ticks = 0
   private var task: Task<Void, Never>?
   private(set) var stages = ""
   private(set) var longestFlush = Duration.zero
@@ -179,6 +180,9 @@ func waitUntil(
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(5))
         let now = ContinuousClock.now
+        if let self {
+          self.ticks += 1
+        }
         if let self, last.duration(to: now) > longest {
           longest = last.duration(to: now)
           if trace {

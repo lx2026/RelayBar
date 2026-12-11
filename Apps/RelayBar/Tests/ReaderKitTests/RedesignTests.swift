@@ -103,7 +103,8 @@ final class RedesignTests: XCTestCase {
     let ready = await eventually { store.playback.player != nil }
     XCTAssertTrue(ready)
     let player = try XCTUnwrap(store.playback.player)
-    XCTAssertEqual(player.rate, 0)
+    let initiallyPaused = await eventually { player.rate == 0 }
+    XCTAssertTrue(initiallyPaused)
     store.togglePlayback()
     let playing = await eventually { player.rate != 0 }
     XCTAssertTrue(playing)
@@ -111,7 +112,8 @@ final class RedesignTests: XCTestCase {
     XCTAssertTrue(store.playback.player === player, "Opening an already-open viewer must not rebuild the player")
     XCTAssertTrue(store.playback.player === player)
     store.navigate(by: 1)
-    XCTAssertEqual(player.rate, 0)
+    let pausedAfterNavigate = await eventually { player.rate == 0 }
+    XCTAssertTrue(pausedAfterNavigate)
     XCTAssertNil(player.currentItem)
     let secondReady = await eventually { store.playback.player != nil }
     XCTAssertTrue(secondReady)
@@ -143,13 +145,15 @@ final class RedesignTests: XCTestCase {
     let playing = await eventually { player.rate != 0 }
     XCTAssertTrue(playing)
     store.windowDidClose()
-    XCTAssertEqual(player.rate, 0, "the video pauses when the window closes")
+    let pausedOnClose = await eventually { player.rate == 0 }
+    XCTAssertTrue(pausedOnClose, "the video pauses when the window closes")
     XCTAssertFalse(store.isWindowShown)
     XCTAssertTrue(store.playback.player === player, "the paused video is kept")
     XCTAssertNotNil(player.currentItem)
     store.windowDidShow()
     XCTAssertTrue(store.isWindowShown)
-    XCTAssertEqual(player.rate, 0, "it stays paused until the person plays it")
+    let staysPaused = await eventually { player.rate == 0 }
+    XCTAssertTrue(staysPaused, "it stays paused until the person plays it")
     store.togglePlayback()
     let resumed = await eventually { player.rate != 0 }
     XCTAssertTrue(resumed)

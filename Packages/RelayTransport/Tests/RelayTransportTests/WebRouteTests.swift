@@ -88,6 +88,7 @@ private func connect(_ peer: Peer, port: UInt16, name: String = "test.localhost"
     return try await peer.input.read(10)[1]
 }
 
+extension RelayTransportSuite {
 @Test func proxyAuthenticationAndPolicy() async throws {
     let opener = TestOpener()
     let proxy = try await SOCKSProxy.start(privateName: "test.localhost", opener: opener)
@@ -683,6 +684,7 @@ private struct HalfClosedUpstream: RouteStreamOpener {
     #expect(calls.withLock { $0 } == ["once", "once", "saved", "other", "slow"])
     #expect(opener.state.withLock { $0.hosts } == ["once", "once", "saved", "saved"])
     await proxy.stop()
+}
 }
 #endif
 

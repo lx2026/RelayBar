@@ -37,6 +37,10 @@ import RemoteHostContracts
   var hostWait: Duration = .milliseconds(400)
   /// Waits out `wait` or `hostWait`; tests end it when they choose.
   var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Waits out `interval` throttling for result handovers and widening; tests may advance `now` deterministically.
+  var throttleSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Clock for throttling and widening; tests may advance it deterministically.
+  var now: @Sendable () -> ContinuousClock.Instant = { .now }
   /// The shortest time between two results handed to the views, and between two widenings for changed files.
   var interval: Duration = .milliseconds(150)
   private(set) var provider: (any LibrarySearchProvider)?
@@ -104,10 +108,10 @@ import RemoteHostContracts
     provider.filesChanged()
     guard !running else { filesDirty = true; return }
     running = true
-    let generation = generation, interval = interval, last = lastRound
+    let generation = generation, interval = interval, last = lastRound, throttleSleep = throttleSleep, now = now
     task = Task { [weak self] in
-      if let last, case let delay = interval - last.duration(to: .now), delay > .zero {
-        try? await Task.sleep(for: delay)
+      if let last, case let delay = interval - last.duration(to: now()), delay > .zero {
+        try? await throttleSleep(delay)
       }
       guard !Task.isCancelled, let self, self.generation == generation else { return }
       await self.run(generation)
@@ -140,13 +144,13 @@ import RemoteHostContracts
     var again = false
     repeat {
       // A further round for files that changed during the last one, at most once every `interval`.
-      if again, let lastRound, case let delay = interval - lastRound.duration(to: .now), delay > .zero {
-        try? await Task.sleep(for: delay)
+      if again, let lastRound, case let delay = interval - lastRound.duration(to: now()), delay > .zero {
+        try? await throttleSleep(delay)
       }
       again = true
       guard self.generation == generation, !Task.isCancelled else { return }
       filesDirty = false
-      lastRound = .now
+      lastRound = now()
       await provider.search(query) { [weak self] progress in self?.receive(progress, generation) }
       guard self.generation == generation, !Task.isCancelled else { return }
     } while filesDirty
@@ -163,9 +167,10 @@ import RemoteHostContracts
     }
     pending = progress
     guard flushTask == nil else { return }
-    if let last = lastPublish, case let delay = interval - last.duration(to: .now), delay > .zero {
+    if let last = lastPublish, case let delay = interval - last.duration(to: now()), delay > .zero {
+      let throttleSleep = throttleSleep
       flushTask = Task { [weak self] in
-        try? await Task.sleep(for: delay)
+        try? await throttleSleep(delay)
         guard !Task.isCancelled, let self, self.generation == generation else { return }
         self.flushTask = nil
         self.flush()
@@ -180,7 +185,7 @@ import RemoteHostContracts
     defer { ReaderStage.end("handover", stage) }
     guard let progress = pending else { return }
     pending = nil
-    lastPublish = .now
+    lastPublish = now()
     var next = state
     next.progress = progress
     if finishPending { finishPending = false; next.phase = .finished }

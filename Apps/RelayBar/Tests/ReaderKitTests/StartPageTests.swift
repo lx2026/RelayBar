@@ -426,7 +426,6 @@ import XCTest
     again.press(#selector(NSResponder.moveDown(_:)), times: index)
     again.press(#selector(NSResponder.insertNewline(_:)))
     guard case .remote(let location) = now[index].destination else { return XCTFail("a host folder") }
-    // This wait has timed out on GitHub's runners and nowhere else; the message says what was open instead.
     try await waitUntil(
       failing: "wanted \(location.path); open \(store.remoteFolders?.rootPath ?? "nothing"), reading \(store.isReadingFolder),"
         + " sheet \(window.attachedSheet != nil), field \(String(describing: TypingGuard.field(for: window.firstResponder)))"

@@ -379,9 +379,10 @@ final class PDFViewerTests: XCTestCase {
     defer { window.orderOut(nil); window.contentView = nil }
     let report = try photo("Report.pdf", in: store)
     store.showFile(report)
-    try await waitUntil(seconds: 10, failing: "the PDF is shown") { self.pdfView(in: host)?.document != nil }
-    host.layoutSubtreeIfNeeded()
-    XCTAssertNotNil(PDFViewerSession.pages(in: host), "readable pages are pictured")
+    try await waitUntil(seconds: 10, failing: "readable pages are pictured") {
+      host.layoutSubtreeIfNeeded()
+      return self.pdfView(in: host)?.document != nil && PDFViewerSession.pages(in: host) != nil
+    }
     try Data("%PDF-1.4 damaged".utf8).write(to: report.url)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: report.url.path)
     store.refresh()

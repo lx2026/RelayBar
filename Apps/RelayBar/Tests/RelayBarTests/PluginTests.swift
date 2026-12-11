@@ -623,12 +623,9 @@ final class PluginTests: XCTestCase {
         // The server promises ten megabytes, sends 70,000 bytes and then keeps the connection open.
         let head = ["HTTP/1.1 200 OK", "Content-Type: text/html", "Content-Length: 10000000"].joined(separator: "\r\n") + "\r\n\r\n"
         server.serve("/endless", with: Data((head + String(repeating: "a", count: 70_000)).utf8), keepingOpen: true)
-        let clock = ContinuousClock()
-        let started = clock.now
         let fetched = await HTTPServiceProbe().fetch(URL(string: "http://127.0.0.1:\(server.port)/endless")!)
-        let elapsed = clock.now - started
         XCTAssertEqual(fetched?.body.count, 65_536)
-        XCTAssertLessThan(elapsed, .seconds(2), "The probe returned at the limit instead of waiting for the body or the timeout")
+        XCTAssertEqual(fetched?.interrupted, false, "The probe stopped at the 64 KiB limit instead of waiting for the body or the timeout")
     }
 
     func testRetryWaitingNowDoesNothingAfterAdmissionCloses() async throws {

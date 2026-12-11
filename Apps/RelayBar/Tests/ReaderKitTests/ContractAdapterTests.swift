@@ -14,8 +14,6 @@ import XCTest
 /// adapter reaches what it needs through the contract's own types, with no cast.
 @MainActor
 final class ContractAdapterTests: XCTestCase {
-  typealias Golden = ViewerAnswersGoldenTests
-
   private func store() throws -> LibraryStore {
     let suite = "ContractAdapters.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

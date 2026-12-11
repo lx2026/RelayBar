@@ -71,6 +71,7 @@ private func sshServer(allowNone: Bool, port: Int = 0, gate: Gate? = nil,
         }.bind(host: "127.0.0.1", port: port).get()
 }
 
+extension RelayTransportSuite {
 @Test(arguments: [0, 1, 2])
 func authentication(_ scenario: Int) async throws {
     let offers = OSAllocatedUnfairLock(initialState: [SignInMethod]())
@@ -246,4 +247,5 @@ private struct PromptDismissed: Error {}
     await #expect(throws: TransportError.unreachable) { try await session.resume() }
     #expect(ranDuringTrust.withLock { $0 } == 0)
     #expect(ranAfterTrust.withLock { $0 } == 1)
+}
 }

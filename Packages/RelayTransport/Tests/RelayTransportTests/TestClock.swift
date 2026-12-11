@@ -3,6 +3,10 @@ import NIOCore
 import RelayTransport
 import Testing
 
+/// All transport tests share one loopback port space (and several reclaim a specific port right after closing it), so
+/// Swift Testing runs them one at a time instead of concurrently in the same process.
+@Suite(.serialized) struct RelayTransportSuite {}
+
 /// Time for the transport's deadlines that passes only when a test moves it on, so no deadline races the machine.
 final class TestClock: @unchecked Sendable {
     private let lock = NSLock()

@@ -98,7 +98,7 @@ final class LocalAccessFeatureTests: XCTestCase {
         try access.activate(root, rootID: movie.rootID)
         composition.preparePlayback(movie)
         try await waitFor { composition.playback.player != nil }
-        XCTAssertEqual(composition.playback.player?.rate, 0)
+        try await waitFor { composition.playback.player?.rate == 0 }
         access.closeRoot()
         XCTAssertEqual(recorder.active(root), 1, "A paused AVPlayer still reads its asset")
         await composition.retireSelection()

@@ -5,10 +5,10 @@ import UniformTypeIdentifiers
 
 /// RelayBar's one seam for every effect that can put something on the screen or start another app: its alerts, its
 /// open and save panels, Finder, opening a file or a link in another app, a window brought forward, made key or taken to
-/// full screen, the app coming forward, joining the Dock or quitting, and the About panel. Nothing else in RelayBar calls
-/// AppKit for these (`ScreenEffectsTests` scans for it). In a test process each refuses, records what was asked and
-/// fails the test that asked (`ScreenEffectRefusals`), so a test that forgot to give its own answers puts nothing on the
-/// owner's screen. A window that stays off screen (`StaysOffScreen`, as every test's window does) may still be ordered.
+/// full screen, the app coming forward, joining the Dock or quitting, and the About panel. In a test process each
+/// refuses and records what was asked (`ScreenEffectRefusals`), so a test that forgot to give its own answers puts
+/// nothing on the owner's screen. A window that stays off screen (`StaysOffScreen`, as every test's window does) may
+/// still be ordered.
 public enum ScreenEffects {
   /// An alert, as RelayBar asks a question.
   public struct Alert: Sendable {

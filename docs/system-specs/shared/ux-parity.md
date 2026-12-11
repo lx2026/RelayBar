@@ -148,7 +148,7 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [Mobile labels]: ../../../Apps/RelayBarMobile/Sources/MobileCore/ServiceLabels.swift
 [Website browser]: ../../../Apps/RelayBarMobile/Sources/MobileUI/ServiceBrowser.swift
 [Grouping]: ../../../Packages/AppComposition/Sources/AssetGrouping/AssetCompanionNames.swift
-[Grouping fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/CompanionGroupingFixtures.swift
+[Grouping fixtures]: ../../../Packages/AppComposition/TestSupport/CompositionFixtures/CompanionGroupingFixtures.swift
 [Mac grouping test]: ../../../Apps/RelayBar/Tests/ReaderKitTests/AssetTests.swift
 [Mobile grouping test]: ../../../Apps/RelayBarMobile/Tests/MobileCoreTests/RemainingReadersTests.swift
 [Mac Markdown test]: ../../../Packages/AppComposition/Tests/MarkdownRenderingTests/ReferenceOutputTests.swift
@@ -169,11 +169,11 @@ The search cases in [Search fixtures] cover the rank tiers, every word, diacriti
 [PNG reader]: ../../../Packages/AppComposition/Sources/PreviewSupport/PNGTextReader.swift
 [Image details]: ../../../Packages/AppComposition/Sources/PreviewSupport/ImageDetails.swift
 [Connection failures]: ../../../Packages/AppComposition/Sources/PreviewSupport/ConnectionFailure.swift
-[Browsing fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/BrowsingFixtures.swift
+[Browsing fixtures]: ../../../Packages/AppComposition/TestSupport/CompositionFixtures/BrowsingFixtures.swift
 [Search rule]: ../../../Packages/AppComposition/Sources/PreviewSupport/SearchMatching.swift
 [Start page]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/StartPage.swift
 [Quick Open]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/QuickOpen.swift
-[Search fixtures]: ../../../Packages/AppComposition/Sources/CompositionFixtures/SearchRuleFixtures.swift
+[Search fixtures]: ../../../Packages/AppComposition/TestSupport/CompositionFixtures/SearchRuleFixtures.swift
 [Reader search]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/LibrarySearch.swift
 [Reader text]: ../../../Apps/RelayBar/Sources/ReaderKit/Search/DocumentTextSource.swift
 [Mobile search]: ../../../Apps/RelayBarMobile/Sources/MobileCore/FileSearch.swift

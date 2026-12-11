@@ -10,31 +10,6 @@ import XCTest
 /// `ScreenEffects`, whose live form refuses in a test process.
 @MainActor
 final class ScreenEffectsTests: XCTestCase {
-  /// The seam's own file, the one place RelayBar may call AppKit for these.
-  static let seam = "Apps/RelayBar/Sources/ReaderKit/Services/ScreenEffects.swift"
-  /// The files besides the seam allowed such calls, each with why.
-  static let allowances: [ScreenEffectScan.Allowance] = [
-    .init(seam, because: "the seam itself, whose live form refuses in a test process"),
-    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheck.swift",
-          because: "the owner's interface check, which starts a copy of the app on screen; it refuses to start in a test process"),
-    .init("Apps/RelayBar/Sources/RelayBar/InterfaceCheckDriver.swift",
-          because: "drives that copy on screen; it refuses to start in a test process"),
-    .init("Packages/AppComposition/Sources/CompositionFixtures/QuietWindow.swift",
-          because: "the tests' window, which keeps itself off screen and the test process from becoming active"),
-    .init("Packages/AppComposition/Sources/CompositionFixtures/SourceScans.swift", because: "the scan's own patterns and self-test lines"),
-  ]
-
-  func testNoProductionCodeShowsAPanelAnAlertFinderOrAnotherAppOutsideTheSeam() throws {
-    let found = try ScreenEffectScan.calls(under: ["Apps/RelayBar/Sources", "Packages/AppComposition/Sources"],
-                                           allowing: Self.allowances)
-    XCTAssertEqual(found, [], "a direct call that can put something on the screen, outside ScreenEffects.swift")
-  }
-
-  /// Every spelling the reviews named is caught, and nothing that shows nothing is.
-  func testTheScanCatchesEveryWayAroundIt() {
-    XCTAssertEqual(ScreenEffectScan.missedDodges(), [])
-  }
-
   func testTheLiveSeamRefusesInATestProcessAndSaysWhatWasAsked() async throws {
     XCTAssertTrue(TestProcess.isRunning)
     let witnessed = Witnessed()

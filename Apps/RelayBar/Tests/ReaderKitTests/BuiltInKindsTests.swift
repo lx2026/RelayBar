@@ -2,6 +2,7 @@ import Composition
 import Foundation
 import PreviewSupport
 import ReaderCore
+import RemoteHostContracts
 import XCTest
 @testable import ReaderKit
 @testable import ReaderViews
@@ -11,6 +12,33 @@ import XCTest
 /// declares only in this test target is seen by the catalog.
 @MainActor
 final class BuiltInKindsTests: XCTestCase {
+  private enum Place: String, CaseIterable { case local, host, limitedHost }
+
+  private static var sampleExtensions: [String] {
+    let known = PreviewFileTypes.markdown.union(PreviewFileTypes.html).union(PreviewFileTypes.json)
+      .union(PreviewFileTypes.notebook).union(PreviewFileTypes.table).union(PreviewFileTypes.text)
+      .union(PreviewFileTypes.video).union(["pdf"]).union(BuiltInKinds.catalog.extensions(of: "image", additionIsOn: { _ in true }))
+    return known.union(["", "ipynb", "csv", "tsv", "xyz", "out"]).sorted() + ["JPG", "Md", "PDF"]
+  }
+
+  private static let sampleSizes: [Int64] = [0, 11 << 20, 50 << 20, 150 << 20, 600 << 20]
+
+  private static func samplePhoto(_ ext: String, place: Place, size: Int64 = 1024) -> PhotoItem {
+    let name = ext.isEmpty ? "sample" : "sample.\(ext)"
+    let rootID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    var photo = PhotoItem(id: name, rootID: rootID, url: URL(fileURLWithPath: "/fixture/\(name)"), relativePath: name,
+                          folderRelativePath: "", name: name, format: .browsing(pathExtension: ext), fileSize: size,
+                          createdAt: nil, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000), fileIdentifier: nil)
+    if place != .local {
+      var remote = RemoteAssetReference(source: HostSource(id: String(repeating: "a", count: 64), name: "Fixture"),
+        listingID: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+        entry: HostEntry(name: name, path: "/fixture/\(name)", directory: false, size: size, modified: "1"))
+      remote.limitedHost = place == .limitedHost
+      photo.remote = remote
+    }
+    return photo
+  }
+
   private func store() throws -> LibraryStore {
     let suite = "BuiltInKinds.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -28,9 +56,9 @@ final class BuiltInKindsTests: XCTestCase {
   /// Settings kind on.
   func testEachViewerDeclaresWhatTheReaderDoes() throws {
     let store = try store()
-    for ext in ViewerAnswersGoldenTests.extensions {
-      for place in ViewerAnswersGoldenTests.Place.allCases {
-        let photo = ViewerAnswersGoldenTests.photo(ext, place: place)
+    for ext in Self.sampleExtensions {
+      for place in Place.allCases {
+        let photo = Self.samplePhoto(ext, place: place)
         let kind = photo.kind, viewer = BuiltInKinds.viewer(for: kind)
         let capabilities = viewer.capabilities(kind), label = "\(ext) \(place)"
         XCTAssertEqual(viewer.id, photo.facts.viewer, label)
@@ -50,8 +78,8 @@ final class BuiltInKindsTests: XCTestCase {
           : viewer.readiness == .afterWait ? .playerFile : .wholeOriginal
         XCTAssertEqual(viewer.remote.fetch, route, label)
         // Over the viewing limit, a host's file offers Export Exact Copy…; on this Mac it never does.
-        for size in ViewerAnswersGoldenTests.sizes {
-          let sized = ViewerAnswersGoldenTests.photo(ext, place: place, size: size)
+        for size in Self.sampleSizes {
+          let sized = Self.samplePhoto(ext, place: place, size: size)
           let limit: Int64? = switch viewer.limits.remoteViewing {
           case .none: nil
           case .fixed(let bytes): bytes
@@ -220,7 +248,7 @@ final class BuiltInKindsTests: XCTestCase {
     XCTAssertEqual(catalog.facts(forName: "a." + SampleKindPlugin.ext).symbol, "testtube.2")
     XCTAssertEqual(catalog.chip(forName: "a." + SampleKindPlugin.ext, kind: SampleKindPlugin.kind.id), "SMPL")
     XCTAssertEqual(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext), .file)
-    for ext in ViewerAnswersGoldenTests.extensions {
+    for ext in Self.sampleExtensions {
       XCTAssertEqual(catalog.facts(forExtension: ext), BuiltInKinds.catalog.facts(forExtension: ext), "the plugin takes nothing else")
     }
 

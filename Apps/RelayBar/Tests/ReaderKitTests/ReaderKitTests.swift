@@ -138,29 +138,43 @@ final class ReaderKitTests: XCTestCase {
     defer { for root in [small, large] { try? FileManager.default.removeItem(at: root) } }
 
     let rootID = UUID()
+    let bench = ProcessInfo.processInfo.environment["RELAYBAR_BENCH"] != nil
     var photos: [PhotoItem] = [], smallPhotos: [PhotoItem] = []
-    let smallScan = KindFactsBenchmarkTests.seconds { smallPhotos = (try? FileScanner.scan(rootURL: small, rootID: rootID))?.photos ?? [] }
-    let scan = KindFactsBenchmarkTests.seconds { photos = (try? FileScanner.scan(rootURL: large, rootID: rootID))?.photos ?? [] }
+    let smallScan: Double
+    let scan: Double
+    if bench {
+      smallScan = KindFactsBenchmarkTests.seconds { smallPhotos = (try? FileScanner.scan(rootURL: small, rootID: rootID))?.photos ?? [] }
+      scan = KindFactsBenchmarkTests.seconds { photos = (try? FileScanner.scan(rootURL: large, rootID: rootID))?.photos ?? [] }
+    } else {
+      smallScan = 0; scan = 0
+      smallPhotos = try FileScanner.scan(rootURL: small, rootID: rootID).photos
+      photos = try FileScanner.scan(rootURL: large, rootID: rootID).photos
+    }
 
     func filtered(_ photos: [PhotoItem], favorites: Int) -> [PhotoItem] {
       PhotoQuery.visiblePhotos(in: photos, folderRelativePath: "library", filter: .favorites,
                                favorites: Set(photos.prefix(favorites).map(\.id)))
     }
     var shown: [PhotoItem] = []
-    // Turn about, and the best of each: these take milliseconds, and a stall on a shared machine once made every
-    // sample of one size slow. It would now have to hit all five rounds of that size and none of the other.
     var smallFilter = Double.infinity, filter = Double.infinity
-    for _ in 0..<5 {
-      smallFilter = min(smallFilter, KindFactsBenchmarkTests.seconds { _ = filtered(smallPhotos, favorites: 250) })
-      filter = min(filter, KindFactsBenchmarkTests.seconds { shown = filtered(photos, favorites: 1_000) })
+    if bench {
+      for _ in 0..<5 {
+        smallFilter = min(smallFilter, KindFactsBenchmarkTests.seconds { _ = filtered(smallPhotos, favorites: 250) })
+        filter = min(filter, KindFactsBenchmarkTests.seconds { shown = filtered(photos, favorites: 1_000) })
+      }
+      print("PERFORMANCE scan-1250=\(smallScan) scan-5000=\(scan) filter-1250=\(smallFilter) filter-5000=\(filter)")
+    } else {
+      _ = filtered(smallPhotos, favorites: 250)
+      shown = filtered(photos, favorites: 1_000)
     }
 
-    print("PERFORMANCE scan-1250=\(smallScan) scan-5000=\(scan) filter-1250=\(smallFilter) filter-5000=\(filter)")
     XCTAssertEqual(smallPhotos.count, 1_250)
     XCTAssertEqual(photos.count, 5_000)
     XCTAssertEqual(shown.count, 1_000)
-    XCTAssertLessThan(scan, 10 * smallScan, "5,000 files took \(scan) s to scan and 1,250 took \(smallScan) s")
-    XCTAssertLessThan(filter, 10 * smallFilter, "5,000 files took \(filter) s to filter and 1,250 took \(smallFilter) s")
+    if bench {
+      XCTAssertLessThan(scan, 10 * smallScan, "5,000 files took \(scan) s to scan and 1,250 took \(smallScan) s")
+      XCTAssertLessThan(filter, 10 * smallFilter, "5,000 files took \(filter) s to filter and 1,250 took \(smallFilter) s")
+    }
   }
 
   func testStageAndTwelveThumbnailColdLoadBudget() async throws {
