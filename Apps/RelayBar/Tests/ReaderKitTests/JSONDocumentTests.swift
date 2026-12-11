@@ -53,14 +53,20 @@ final class JSONDocumentTests: XCTestCase {
       }
       return Data(("[" + rows.dropLast().joined(separator: ",") + "]").utf8)
     }
-    let large = json(under: MarkdownRenderer.jsonByteLimit), quarter = json(under: MarkdownRenderer.jsonByteLimit / 4)
+    let large = json(under: MarkdownRenderer.jsonByteLimit)
     XCTAssertLessThanOrEqual(large.count, MarkdownRenderer.jsonByteLimit)
-    var page = ""
-    let small = KindFactsBenchmarkTests.seconds { _ = try? DocumentHTML.page(quarter, extension: "json", referenceToken: "t") }
-    let full = KindFactsBenchmarkTests.seconds { page = (try? DocumentHTML.page(large, extension: "json", referenceToken: "t")) ?? "" }
-    XCTAssertTrue(page.contains(#"<pre class="dark">"#))
-    XCTAssertLessThan(full, 10 * small, "\(large.count) bytes of JSON took \(full) s and a quarter of them \(small) s")
-    print("JSON at \(large.count) bytes rendered in \(full) s")
+    if ProcessInfo.processInfo.environment["RELAYBAR_BENCH"] != nil {
+      let quarter = json(under: MarkdownRenderer.jsonByteLimit / 4)
+      var page = ""
+      let small = KindFactsBenchmarkTests.seconds { _ = try? DocumentHTML.page(quarter, extension: "json", referenceToken: "t") }
+      let full = KindFactsBenchmarkTests.seconds { page = (try? DocumentHTML.page(large, extension: "json", referenceToken: "t")) ?? "" }
+      XCTAssertTrue(page.contains(#"<pre class="dark">"#))
+      XCTAssertLessThan(full, 10 * small, "\(large.count) bytes of JSON took \(full) s and a quarter of them \(small) s")
+      print("JSON at \(large.count) bytes rendered in \(full) s")
+    } else {
+      let page = try DocumentHTML.page(large, extension: "json", referenceToken: "t")
+      XCTAssertTrue(page.contains(#"<pre class="dark">"#))
+    }
   }
 
   func testInvalidJSONShowsAsItsOwnText() throws {

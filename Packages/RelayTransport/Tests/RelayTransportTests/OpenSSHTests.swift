@@ -30,6 +30,7 @@ private actor Ordering: SSHSigner {
     }
 }
 
+extension RelayTransportSuite {
 @Test func openSSHKeysAndLifecycle() async throws {
     let fixture = try OpenSSHFixture()
     defer { fixture.cleanup() }
@@ -283,5 +284,6 @@ private final class HTTPResponder: ChannelInboundHandler {
     try await client.remove(Data(path.utf8), matching: current)
     await #expect(throws: SFTPError.noSuchFile) { try await client.remove(path, matching: current) }
     await session.suspend()
+}
 }
 #endif

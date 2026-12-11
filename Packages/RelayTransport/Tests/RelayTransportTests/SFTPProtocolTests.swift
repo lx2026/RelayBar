@@ -229,6 +229,7 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
         }.bind(host: "127.0.0.1", port: 0).get()
 }
 
+extension RelayTransportSuite {
 @Test func shortReorderedReadsAndLimits() async throws {
     let closes = OSAllocatedUnfairLock(initialState: 0)
     let paths = OSAllocatedUnfairLock(initialState: [[UInt8]]())
@@ -584,4 +585,5 @@ private func scriptedServer(_ options: PeerOptions = .init(), onProbe: @escaping
     }
     #expect(log.withLock { $0 } == (extended ? ["mkdir", "write", "sync", "replace"] : ["mkdir", "write", "rename"]))
     await session.suspend()
+}
 }

@@ -58,6 +58,7 @@ private func everything(_ peer: Peer) async throws -> String {
     return String(decoding: all, as: UTF8.self)
 }
 
+extension RelayTransportSuite {
 @Test func gateRefusesAmbiguousHeads() {
     let host = "Host: localhost:8080"
     let refused: [(String, [UInt8])] = [
@@ -218,5 +219,6 @@ private func everything(_ peer: Peer) async throws -> String {
         #expect(code == expected, "\(address)")
     }
     await proxy.stop()
+}
 }
 #endif

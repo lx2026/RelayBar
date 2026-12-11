@@ -29,7 +29,7 @@ let package = Package(
         .target(name: "OpenSSHTestServer", dependencies: [
             "RelayTransport",
             .product(name: "NIOSSH", package: "swift-nio-ssh"),
-        ]),
+        ], path: "TestSupport/OpenSSHTestServer"),
         .testTarget(name: "RelayTransportTests", dependencies: [
             "OpenSSHTestServer",
             "RelayWebRoutes",

@@ -45,15 +45,15 @@ let package = Package(
       dependencies: [
         "MobileUI", "MobileCore",
         .product(name: "CompositionFixtures", package: "AppComposition"),
-      ], swiftSettings: checks),
+      ], path: "Tools/MobileGallery", swiftSettings: checks),
     .executableTarget(
-      name: "ScreenGallery", dependencies: ["MobileGallery"], swiftSettings: checks,
+      name: "ScreenGallery", dependencies: ["MobileGallery"], path: "Tools/ScreenGallery", swiftSettings: checks,
       linkerSettings: webKitPlist),
     .executableTarget(
       name: "WebViewCheck",
       dependencies: [
         "MobileCore", .product(name: "CompositionFixtures", package: "AppComposition"),
-      ], swiftSettings: checks, linkerSettings: webKitPlist),
+      ], path: "Tools/WebViewCheck", swiftSettings: checks, linkerSettings: webKitPlist),
     .testTarget(
       name: "MobileCoreTests", dependencies: [
         "MobileCore", "MobileUI", "MobileGallery", .product(name: "CompositionFixtures", package: "AppComposition"),

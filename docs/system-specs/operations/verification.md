@@ -74,18 +74,21 @@
   pictures its earlier window of its own drew.
 - Every panel, alert, sheet, menu or popover shown from code, Finder, a URL
   opening and another app go through one seam per app (`ScreenEffects`), whose
-  live form refuses in a test process (`ScreenEffectRefusals`); a scan of the
-  sources fails on such a call outside it. A refusal is recorded and written to
-  standard error, naming what was asked.
-- The transport package's tests and the mobile app's tests start one loopback
-  OpenSSH server, `OpenSSHFixture` in RelayTransport's `OpenSSHTestServer`
-  test-support library, which no app links. It waits for every process it
-  starts through a termination handler, and stopping it gives the server three
-  seconds, then kills it and reports a server that still will not exit. Each
-  RelayBar test target waits through one helper per kind (`waitUntil`, and
-  `assertEventually` in `RelayBarTests`), every call naming its own time limit,
-  and test recorders shared across threads hold their values in the system's
-  `OSAllocatedUnfairLock`.
+  live form refuses in a test process (`ScreenEffectRefusals`). A refusal is
+  recorded and written to standard error, naming what was asked, and unit tests
+  in each app verify the seam refuses live calls in a test process.
+- The transport package's tests run inside one serialized Swift Testing suite
+  (`RelayTransportSuite`), and both the transport and mobile test suites share
+  `OpenSSHFixture` in RelayTransport's `OpenSSHTestServer` test-support library
+  (under `TestSupport/`, never linked by an app). Wall-clock and hardware
+  instruction performance budgets are opt-in behind `RELAYBAR_BENCH=1`, while
+  correctness and cooperative-yield checks always run in CI. It waits for every
+  process it starts through a termination handler, and stopping it gives the
+  server three seconds, then kills it and reports a server that still will not
+  exit. Each RelayBar test target waits through one helper per kind (`waitUntil`,
+  and `assertEventually` in `RelayBarTests`), every call naming its own time
+  limit, and test recorders shared across threads hold their values in the
+  system's `OSAllocatedUnfairLock`.
 - `HousePaletteTests` check every text token against the surfaces and fills it
   is drawn on, in both forms and both appearances, at 4.5:1 or more; that the
   paper form keeps the reader's values and the standard form follows macOS; that

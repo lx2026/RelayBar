@@ -14,13 +14,22 @@ struct StartPageView: View {
   @EnvironmentObject private var searchState: LibrarySearchState
   @EnvironmentObject private var mutations: FileMutations
   @State private var query = ""
-  @State private var libraries: [StartLibrary] = []
+  @State private var libraries: [StartLibrary]
   @State private var expanded = false
   /// Hosts whose recent paths are listed under them (Task 109).
   @State private var expandedHosts: Set<String> = []
   @State private var selection: String?
   @State private var removal: HostSource?
   @State private var clearingRecents = false
+
+  init(store: LibraryStore) {
+    self.store = store
+    let initial = store.startLibraries()
+    _libraries = State(initialValue: initial)
+    _selection = State(initialValue: StartPage.content("", libraries: initial,
+      hosts: store.showsRemoteFolders ? store.remoteHosts : [], expanded: false,
+      expandedHosts: [], kinds: store.previews.kinds).firstSelection)
+  }
 
   /// The column the field, the list and the bar's contents share; it fits the smallest window (960 points wide).
   static let column: CGFloat = 600
@@ -64,9 +73,8 @@ struct StartPageView: View {
       actions.frame(width: Self.column).frame(maxWidth: .infinity).frame(height: Self.barHeight)
     }
     .background(ReaderPalette.paper)
-    .task(id: revision) {
-      libraries = store.startLibraries()
-      selectFirst()
+    .onChange(of: revision) { _, _ in
+      refreshLibraries()
     }
     .task(id: showsRemote) {
       if showsRemote { await store.refreshRemoteLocations() }
@@ -215,6 +223,13 @@ struct StartPageView: View {
     case .recent, .recentFile(.local, _): store.canOpenLocalFolder
     default: !fileWork.isFileOperation
     }
+  }
+  private func refreshLibraries() {
+    let next = store.startLibraries()
+    libraries = next
+    selection = StartPage.content(query, libraries: next, hosts: showsRemote ? store.remoteHosts : [],
+                                  expanded: expanded, expandedHosts: expandedHosts,
+                                  kinds: store.previews.kinds).firstSelection
   }
   private func selectFirst() { selection = content.firstSelection }
   private func move(_ delta: Int) {

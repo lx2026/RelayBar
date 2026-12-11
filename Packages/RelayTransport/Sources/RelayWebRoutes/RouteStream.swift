@@ -130,6 +130,7 @@ final class Listeners: Sendable {
               evictOldest: Bool = false, onBound: @Sendable (UInt16) -> Void = { _ in },
               serve: @escaping @Sendable (Peer) async -> Void) async throws -> UInt16 {
         let bootstrap = ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.allowRemoteHalfClosure, value: true)
             .childChannelInitializer { [self] channel in
                 channel.eventLoop.makeCompletedFuture {
