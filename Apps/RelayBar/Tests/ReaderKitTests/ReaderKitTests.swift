@@ -147,8 +147,13 @@ final class ReaderKitTests: XCTestCase {
                                favorites: Set(photos.prefix(favorites).map(\.id)))
     }
     var shown: [PhotoItem] = []
-    let smallFilter = KindFactsBenchmarkTests.seconds { _ = filtered(smallPhotos, favorites: 250) }
-    let filter = KindFactsBenchmarkTests.seconds { shown = filtered(photos, favorites: 1_000) }
+    // Turn about, and the best of each: these take milliseconds, and a stall on a shared machine once made every
+    // sample of one size slow. It would now have to hit all five rounds of that size and none of the other.
+    var smallFilter = Double.infinity, filter = Double.infinity
+    for _ in 0..<5 {
+      smallFilter = min(smallFilter, KindFactsBenchmarkTests.seconds { _ = filtered(smallPhotos, favorites: 250) })
+      filter = min(filter, KindFactsBenchmarkTests.seconds { shown = filtered(photos, favorites: 1_000) })
+    }
 
     print("PERFORMANCE scan-1250=\(smallScan) scan-5000=\(scan) filter-1250=\(smallFilter) filter-5000=\(filter)")
     XCTAssertEqual(smallPhotos.count, 1_250)

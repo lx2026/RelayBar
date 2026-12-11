@@ -426,7 +426,11 @@ import XCTest
     again.press(#selector(NSResponder.moveDown(_:)), times: index)
     again.press(#selector(NSResponder.insertNewline(_:)))
     guard case .remote(let location) = now[index].destination else { return XCTFail("a host folder") }
-    try await waitUntil { store.remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path) && !store.isReadingFolder }
+    // This wait has timed out on GitHub's runners and nowhere else; the message says what was open instead.
+    try await waitUntil(
+      failing: "wanted \(location.path); open \(store.remoteFolders?.rootPath ?? "nothing"), reading \(store.isReadingFolder),"
+        + " sheet \(window.attachedSheet != nil), field \(String(describing: TypingGuard.field(for: window.firstResponder)))"
+    ) { store.remoteFolders?.rootPath == RemoteFolderIndex.normalize(location.path) && !store.isReadingFolder }
   }
 
   /// Task 109, item 12: a host with recent paths says how many and expands to list them under it; Right and Left
