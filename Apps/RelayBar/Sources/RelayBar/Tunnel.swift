@@ -32,7 +32,14 @@ enum ForwardingRuleKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-struct TCPListenEndpoint: Codable, Equatable, Hashable, Sendable {
+protocol ForwardTCPEndpoint: Codable, Equatable, Hashable, Sendable {
+    var specification: String { get }
+    var displayText: String { get }
+    static var invalidDisplayText: String { get }
+}
+
+struct TCPListenEndpoint: ForwardTCPEndpoint {
+    static let invalidDisplayText = "Invalid TCP listener"
     var bindAddress: String?
     var port: Int
 
@@ -58,86 +65,27 @@ struct TCPListenEndpoint: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-struct ForwardListenEndpoint: Codable, Equatable, Hashable, Sendable {
-    enum Kind: String, Codable, CaseIterable, Sendable {
-        case tcp
-        case unix
-    }
-
-    var kind: Kind
-    var tcp: TCPListenEndpoint?
-    var path: String?
-
-    static func tcp(bindAddress: String? = nil, port: Int) -> ForwardListenEndpoint {
-        ForwardListenEndpoint(
-            kind: .tcp,
-            tcp: TCPListenEndpoint(bindAddress: bindAddress, port: port),
-            path: nil
-        )
-    }
-
-    static func unix(path: String) -> ForwardListenEndpoint {
-        ForwardListenEndpoint(kind: .unix, tcp: nil, path: path)
-    }
-
-    var specification: String {
-        switch kind {
-        case .tcp: tcp?.specification ?? ""
-        case .unix: path ?? ""
-        }
-    }
-
-    var displayText: String {
-        switch kind {
-        case .tcp: tcp?.displayText ?? "Invalid TCP listener"
-        case .unix: path ?? "Invalid Unix socket"
-        }
-    }
-
-    var isStructurallyValid: Bool {
-        switch kind {
-        case .tcp:
-            tcp != nil && path == nil
-        case .unix:
-            tcp == nil && path != nil
-        }
-    }
-}
-
-struct TCPDestinationEndpoint: Codable, Equatable, Hashable, Sendable {
+struct TCPDestinationEndpoint: ForwardTCPEndpoint {
+    static let invalidDisplayText = "Invalid TCP destination"
     var host: String
     var port: Int
 
-    var specification: String {
-        "\(SSHForwardingFormat.bracketIPv6(host)):\(port)"
-    }
-
-    var displayText: String {
-        "\(host):\(port)"
-    }
+    var specification: String { "\(SSHForwardingFormat.bracketIPv6(host)):\(port)" }
+    var displayText: String { "\(host):\(port)" }
 }
 
-struct ForwardDestinationEndpoint: Codable, Equatable, Hashable, Sendable {
+/// Shared TCP-or-Unix endpoint model preserving exact JSON coding keys (`kind`, `tcp`, `path`).
+struct ForwardEndpoint<TCP: ForwardTCPEndpoint>: Codable, Equatable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case tcp
         case unix
     }
 
     var kind: Kind
-    var tcp: TCPDestinationEndpoint?
+    var tcp: TCP?
     var path: String?
 
-    static func tcp(host: String, port: Int) -> ForwardDestinationEndpoint {
-        ForwardDestinationEndpoint(
-            kind: .tcp,
-            tcp: TCPDestinationEndpoint(host: host, port: port),
-            path: nil
-        )
-    }
-
-    static func unix(path: String) -> ForwardDestinationEndpoint {
-        ForwardDestinationEndpoint(kind: .unix, tcp: nil, path: path)
-    }
+    static func unix(path: String) -> Self { Self(kind: .unix, tcp: nil, path: path) }
 
     var specification: String {
         switch kind {
@@ -148,18 +96,31 @@ struct ForwardDestinationEndpoint: Codable, Equatable, Hashable, Sendable {
 
     var displayText: String {
         switch kind {
-        case .tcp: tcp?.displayText ?? "Invalid TCP destination"
+        case .tcp: tcp?.displayText ?? TCP.invalidDisplayText
         case .unix: path ?? "Invalid Unix socket"
         }
     }
 
     var isStructurallyValid: Bool {
         switch kind {
-        case .tcp:
-            tcp != nil && path == nil
-        case .unix:
-            tcp == nil && path != nil
+        case .tcp: tcp != nil && path == nil
+        case .unix: tcp == nil && path != nil
         }
+    }
+}
+
+typealias ForwardListenEndpoint = ForwardEndpoint<TCPListenEndpoint>
+typealias ForwardDestinationEndpoint = ForwardEndpoint<TCPDestinationEndpoint>
+
+extension ForwardEndpoint where TCP == TCPListenEndpoint {
+    static func tcp(bindAddress: String? = nil, port: Int) -> Self {
+        Self(kind: .tcp, tcp: TCPListenEndpoint(bindAddress: bindAddress, port: port), path: nil)
+    }
+}
+
+extension ForwardEndpoint where TCP == TCPDestinationEndpoint {
+    static func tcp(host: String, port: Int) -> Self {
+        Self(kind: .tcp, tcp: TCPDestinationEndpoint(host: host, port: port), path: nil)
     }
 }
 

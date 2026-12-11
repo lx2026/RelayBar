@@ -46,8 +46,6 @@ public struct LibraryScanBatch: Sendable {
   public internal(set) var unreadable: [String] = []
   public internal(set) var finished = false
   public internal(set) var limit: LibraryScanStatus.Limit?
-  /// The library's folders as a tree, for a scan that started at the library root.
-  public internal(set) var rootFolder: FolderNode?
   /// The library's Archive, read at the end of a scan that started at the library root.
   public internal(set) var archive: [PhotoItem]?
   /// Files an interrupted Archive move left where they were; the Archive lists them instead.
@@ -195,8 +193,6 @@ enum LibraryScanWalker {
     var entered = Set<String>(), folders = 0, files = 0
     var batch = LibraryScanBatch()
     var lastEmit = clock.now
-    // Kept for the tree built at the end: each listed folder's children in listing order and its own file count.
-    var shape: [String: (children: [String], own: Int)] = [:]
     var limit: LibraryScanStatus.Limit?
     walking: while true {
       try Task.checkCancellation()
@@ -211,17 +207,14 @@ enum LibraryScanWalker {
       catch is CancellationError { throw CancellationError() }
       catch { batch.unreadable.append(path); continue }
       folders += 1
-      var admitted = listing.files, own = listing.photos.count
+      var admitted = listing.files
       if files + admitted.count > limits.files {
         admitted = Array(admitted.prefix(limits.files - files))
-        let ids = Set(admitted.map(\.id))
-        own = listing.photos.filter { ids.contains($0.id) }.count
         limit = .files(limits.files)
       }
       files += admitted.count
       let children = listing.rootFolder.children.map(\.relativePath)
       batch.folders.append(ScannedFolder(path: path, files: admitted, children: children))
-      shape[path] = (children, own)
       if limit != nil { break walking }
       // A folder skipped here is recorded even when it was a start of its own, so it never counts above itself.
       for child in listing.rootFolder.children {
@@ -243,7 +236,6 @@ enum LibraryScanWalker {
     batch.finished = true
     batch.limit = limit
     if starts.contains("") {
-      batch.rootFolder = tree(at: "", name: root.lastPathComponent, shape: shape)
       let archive = ArchiveService.load(root: root, rootID: rootID, kinds: kinds)
       batch.archive = archive.photos
       batch.warnings = archive.warnings
@@ -287,24 +279,6 @@ enum LibraryScanWalker {
     return batch
   }
 
-  /// The folders below `path` as one tree, each counting the files in it and below it, as `FolderTreeBuilder` does.
-  private static func tree(at path: String, name: String, shape: [String: (children: [String], own: Int)]) -> FolderNode {
-    var nodes: [String: FolderNode] = [:]
-    // Deepest first, so each folder's children are built before it; no recursion on deep trees.
-    for folder in shape.keys.sorted(by: { $0.utf8.count > $1.utf8.count }) {
-      guard let entry = shape[folder] else { continue }
-      let children = entry.children.map { child in
-        nodes.removeValue(forKey: child) ?? FolderNode(id: child, name: (child as NSString).lastPathComponent,
-                                                       relativePath: child, photoCount: 0, children: [])
-      }
-      nodes[folder] = FolderNode(id: folder.isEmpty ? "root" : folder,
-                                 name: folder.isEmpty ? name : (folder as NSString).lastPathComponent,
-                                 relativePath: folder, photoCount: entry.own + children.reduce(0) { $0 + $1.photoCount },
-                                 children: children)
-    }
-    return nodes[path] ?? FolderNode(id: "root", name: name, relativePath: "", photoCount: 0, children: [])
-  }
-
   /// A scan supplied as one finished result, as tests do: handed over as a single last batch.
   static func batch(from result: ScanResult) -> LibraryScanBatch {
     var batch = LibraryScanBatch()
@@ -322,7 +296,6 @@ enum LibraryScanWalker {
       batch.folders.append(ScannedFolder(path: folder, files: files, children: []))
     }
     batch.finished = true
-    batch.rootFolder = result.rootFolder
     batch.archive = result.files.filter { $0.archiveID != nil }
     batch.warnings = result.warnings
     return batch

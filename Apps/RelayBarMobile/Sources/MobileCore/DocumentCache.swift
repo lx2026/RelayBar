@@ -280,24 +280,7 @@ package actor DocumentCache {
     }
     guard original.count == size, try await files.stat(key.path) == stamp else { return nil }
     try Task.checkCancellation()
-    let data = await Task.detached { () -> Data? in
-      guard let source = CGImageSourceCreateWithData(original as CFData, nil),
-        let small = CGImageSourceCreateThumbnailAtIndex(
-          source, 0,
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 128,
-          ] as CFDictionary)
-      else { return nil }
-      let bytes = NSMutableData()
-      guard
-        let output = CGImageDestinationCreateWithData(
-          bytes, UTType.png.identifier as CFString, 1, nil)
-      else { return nil }
-      CGImageDestinationAddImage(output, small, nil)
-      return CGImageDestinationFinalize(output) ? bytes as Data : nil
-    }.value
+    let data = await Task.detached { ImageThumbnail.pngData(from: original, maxPixelSize: 128) }.value
     if let data, generation == generations[key.profile, default: 0] {
       try? store(
         .init(stamp: stamp, data: data, date: Date()), key: identifier, profile: key.profile)

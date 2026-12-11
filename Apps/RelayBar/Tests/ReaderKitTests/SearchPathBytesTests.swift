@@ -52,12 +52,12 @@ final class SearchPathBytesTests: XCTestCase {
     try await waitUntil { store.remoteFolders?.cachedFiles(at: "/lib/" + self.mark + "d") != nil }
 
     try await searchAndSettle(store, "md")
-    let hits = store.searchState.searchResults
+    let hits = store.searchResults
     XCTAssertEqual(Set(hits.map(\.photo.relativePath.pathKey)),
                    Set(["/lib/x.md", "/lib/" + mark + "x.md", "/lib/" + mark + "d/y.md"].map(\.pathKey)))
     let below = try XCTUnwrap(hits.first { $0.photo.name == "y.md" })
     XCTAssertTrue(below.folder.isSamePath(mark + "d"), "The folder is shown within the library under its own name")
-    store.searchState.openSearchResult(below)
+    store.openSearchResult(below)
     try await waitUntil { store.selectedPhoto?.relativePath.isSamePath("/lib/" + self.mark + "d/y.md") == true }
   }
 
@@ -66,7 +66,7 @@ final class SearchPathBytesTests: XCTestCase {
     await store.openRemote(RemoteSearchTests.source, path: "/lib")
     store.setRemoteFolderExpanded("/lib/" + mark + "d", true)
     try await waitUntil { store.remoteFolders?.cachedFiles(at: "/lib/" + self.mark + "d") != nil }
-    let rows = try await store.searchState.quickOpenRows("md")
+    let rows = try await store.quickOpenRows("md")
     let files = rows.filter { $0.section == "Files" }
     XCTAssertEqual(Set(files.map(\.title.pathKey)), Set(["x.md", mark + "x.md", "y.md"].map(\.pathKey)))
     let marked = try XCTUnwrap(files.first { $0.title.isSamePath(mark + "x.md") })
@@ -74,7 +74,7 @@ final class SearchPathBytesTests: XCTestCase {
     XCTAssertTrue(path.isSamePath("/lib/" + mark + "x.md"))
     store.openQuickRow(marked)
     try await waitUntil { store.selectedPhoto?.relativePath.isSamePath("/lib/" + self.mark + "x.md") == true }
-    let folders = try await store.searchState.quickOpenRows(mark + "d")
+    let folders = try await store.quickOpenRows(mark + "d")
     let folder = try XCTUnwrap(folders.first { $0.section == "Folders" })
     guard case .folder(let opened) = folder.destination else { return XCTFail("Not a folder row") }
     XCTAssertTrue(opened.isSamePath("/lib/" + mark + "d"))
@@ -128,7 +128,7 @@ final class SearchPathBytesTests: XCTestCase {
     }
     await store.openRemote(RemoteSearchTests.source, path: "/lib")
     try await waitUntil { store.remoteFolders?.cachedFiles(at: "/lib") != nil }
-    let rows = try await store.searchState.quickOpenRows("caf")
+    let rows = try await store.quickOpenRows("caf")
     XCTAssertEqual(rows.count, Set(rows.map(\.id)).count, "Every row's id is its own")
     let files = rows.filter { $0.section == "Files" }
     XCTAssertEqual(files.count, 1, "One row for the two spellings")

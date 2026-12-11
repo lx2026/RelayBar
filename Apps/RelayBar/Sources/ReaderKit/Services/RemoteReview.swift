@@ -62,7 +62,7 @@ extension RelayRemoteClient: RemoteReviewing {
         url: Self.remoteURL(source: library.source.id, path: path), relativePath: path, folderRelativePath: folder,
         name: entry.name, kind: kinds.facts(forName: entry.name),
         fileSize: entry.size, createdAt: nil, modifiedAt: modified, fileIdentifier: nil)
-      // Opening lists the parent. A thumbnail requested before then uses the usual fingerprint-checked listing renewal.
+      // Opening lists the parent folder so the broker grants a listing ID before any fetch or mutation.
       photo.remote = RemoteAssetReference(source: library.source, listingID: library.id, entry: entry)
       let prefix = library.path == "/" ? "/" : library.path + "/"
       let relative = folder.isSamePath(library.path) ? "" : String(decoding: folder.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)

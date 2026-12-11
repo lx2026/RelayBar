@@ -17,7 +17,7 @@ import WebKit
   private let demoProxy: SOCKSProxy?
   private let host: String?
   private let internet: Bool
-  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, tools: PageTools? = nil,
+  package init(path: String, html: String, files: (any RemoteFiles)?, scripts: Bool, internet: Bool, host: String? = nil, comments: ReaderComments? = nil,
                     typing: PageTyping? = nil) async throws
   {
     self.host = host
@@ -47,10 +47,10 @@ import WebKit
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     config.defaultWebpagePreferences.allowsContentJavaScript = scripts
     config.setURLSchemeHandler(handler, forURLScheme: MobileScheme.policy.scheme)
-    tools?.install(in: config)
+    comments?.install(in: config)
     #if os(iOS)
       let reader = ReviewWebView(frame: .zero, configuration: config)
-      reader.tools = tools
+      reader.comments = comments
       web = reader
     #else
       web = WKWebView(frame: .zero, configuration: config)

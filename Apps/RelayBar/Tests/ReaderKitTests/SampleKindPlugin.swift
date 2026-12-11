@@ -65,12 +65,17 @@ enum SampleKindPlugin {
   }
 }
 
-/// The test-only plugin's feature: it gives one typing field while it runs.
+/// Test-only contribution key offered by `SampleField`.
+enum SampleOffers: ContributionKey {
+  typealias Entry = String
+}
+
+/// The test-only plugin's feature: it gives one test offer while it runs.
 struct SampleField: Feature {
   let id: String
-  @Contribute(ReaderKeys.TypingFields.self) var fields
+  @Contribute(SampleOffers.self) var offers
   @MainActor func run(_ context: FeatureContext) async throws {
-    try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
+    try offers.add(id, id: id)
   }
 }
 

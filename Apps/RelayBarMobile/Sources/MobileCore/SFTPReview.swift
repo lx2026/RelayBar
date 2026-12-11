@@ -81,10 +81,8 @@ struct SFTPReview: Sendable {
     for attempt in 0...1 {
       do {
         let before = try await read()
-        var file = try before.file ?? CommentsFile(document: facts)
-        try file.apply(change)
-        file.update(document: facts, lines: lines)
-        let bytes = try file.encoded()
+        let (_, bytes) = try CommentsFile.mutated(from: before.file, applying: change,
+                                                  document: facts, lines: lines)
         try await install(bytes, before)
         return try CommentsFile(data: bytes)
       } catch SFTPError.fileChanged where attempt == 0 { continue }

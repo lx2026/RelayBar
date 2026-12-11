@@ -49,7 +49,7 @@ final class ReviewAidsTests: XCTestCase {
     return store
   }
   private func settle(_ store: LibraryStore) async throws {
-    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.isReadingFolder || store.scans.isScanning {
+    for _ in 0..<200 where store.localFolders?.results[""] == nil || store.isReadingFolder || store.isScanning {
       try await Task.sleep(for: .milliseconds(5))
     }
   }
@@ -100,16 +100,16 @@ final class ReviewAidsTests: XCTestCase {
     let root = try folder(["a.md", "b.png", "c.md"])
     let container = try catalog()
     let store = try await store(container, root: root)
-    XCTAssertEqual(store.scans.folderBaselines[""], baseline.addingTimeInterval(-3_600), "The baseline is the newest file time listed")
-    XCTAssertFalse(store.files(in: "").contains(where: store.scans.isChanged), "Files present at the first listing carry no marker")
+    XCTAssertEqual(store.folderBaselines[""], baseline.addingTimeInterval(-3_600), "The baseline is the newest file time listed")
+    XCTAssertFalse(store.files(in: "").contains(where: store.isChanged), "Files present at the first listing carry no marker")
     store.setViewMode(.contactSheet)
 
     try touch(root.appendingPathComponent("a.md"), baseline.addingTimeInterval(60))
     try touch(root.appendingPathComponent("c.md"), baseline.addingTimeInterval(30))
     try await reload(store) { (try? file(store, "a.md"))?.modifiedAt == baseline.addingTimeInterval(60) }
-    XCTAssertTrue(store.scans.isChanged(try file(store, "a.md")))
-    XCTAssertTrue(store.scans.isChanged(try file(store, "c.md")))
-    XCTAssertFalse(store.scans.isChanged(try file(store, "b.png")))
+    XCTAssertTrue(store.isChanged(try file(store, "a.md")))
+    XCTAssertTrue(store.isChanged(try file(store, "c.md")))
+    XCTAssertFalse(store.isChanged(try file(store, "b.png")))
 
     // Selected in Icons mode, then another file chosen in the tree: the first was never displayed.
     store.select(try file(store, "a.md"))
@@ -117,29 +117,29 @@ final class ReviewAidsTests: XCTestCase {
     store.showFile(try file(store, "b.png"))
     store.noteDisplayed(try file(store, "a.md"))
     XCTAssertEqual(store.viewMode, .inspect)
-    XCTAssertTrue(store.scans.isChanged(try file(store, "a.md")), "Only the file displayed in Files mode counts as opened")
+    XCTAssertTrue(store.isChanged(try file(store, "a.md")), "Only the file displayed in Files mode counts as opened")
 
     try display(store, "a.md")
-    XCTAssertFalse(store.scans.isChanged(try file(store, "a.md")))
-    XCTAssertEqual(store.scans.openedTimes[try file(store, "a.md").favoriteID], baseline.addingTimeInterval(60), "The file's own time is kept")
+    XCTAssertFalse(store.isChanged(try file(store, "a.md")))
+    XCTAssertEqual(store.openedTimes[try file(store, "a.md").favoriteID], baseline.addingTimeInterval(60), "The file's own time is kept")
 
     store.setViewMode(.contactSheet)
     try touch(root.appendingPathComponent("a.md"), baseline.addingTimeInterval(120))
     try await reload(store) { (try? file(store, "a.md"))?.modifiedAt == baseline.addingTimeInterval(120) }
-    XCTAssertTrue(store.scans.isChanged(try file(store, "a.md")), "A later change brings the marker back")
+    XCTAssertTrue(store.isChanged(try file(store, "a.md")), "A later change brings the marker back")
     await store.shutdown()
 
     // Everything persists; a file deleted outside the reader loses its entry when its folder is listed again.
     let later = try await self.store(container, root: root)
-    XCTAssertEqual(later.scans.folderBaselines[""], baseline.addingTimeInterval(-3_600))
-    XCTAssertTrue(later.scans.isChanged(try file(later, "c.md")))
+    XCTAssertEqual(later.folderBaselines[""], baseline.addingTimeInterval(-3_600))
+    XCTAssertTrue(later.isChanged(try file(later, "c.md")))
     try display(later, "c.md")
     let key = try file(later, "c.md").favoriteID
-    XCTAssertNotNil(later.scans.openedTimes[key])
+    XCTAssertNotNil(later.openedTimes[key])
     later.setViewMode(.contactSheet)
     try FileManager.default.removeItem(at: root.appendingPathComponent("c.md"))
-    try await reload(later) { later.scans.openedTimes[key] == nil }
-    XCTAssertNil(later.scans.openedTimes[key])
+    try await reload(later) { later.openedTimes[key] == nil }
+    XCTAssertNil(later.openedTimes[key])
     XCTAssertFalse(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).map(\.key).contains(key))
     await later.shutdown()
   }
@@ -148,12 +148,12 @@ final class ReviewAidsTests: XCTestCase {
     let ahead = Date().addingTimeInterval(400 * 86_400)
     let root = try folder(["remote-ish.md", "other.md"], modified: ahead)
     let store = try await store(try catalog(), root: root)
-    XCTAssertEqual(store.scans.folderBaselines[""], ahead)
-    XCTAssertFalse(store.files(in: "").contains(where: store.scans.isChanged), "Only file times are compared, never this Mac's clock")
+    XCTAssertEqual(store.folderBaselines[""], ahead)
+    XCTAssertFalse(store.files(in: "").contains(where: store.isChanged), "Only file times are compared, never this Mac's clock")
     store.setViewMode(.contactSheet)
     try touch(root.appendingPathComponent("other.md"), ahead.addingTimeInterval(5))
     try await reload(store) { (try? file(store, "other.md"))?.modifiedAt == ahead.addingTimeInterval(5) }
-    XCTAssertTrue(store.scans.isChanged(try file(store, "other.md")))
+    XCTAssertTrue(store.isChanged(try file(store, "other.md")))
     await store.shutdown()
   }
 
@@ -165,28 +165,28 @@ final class ReviewAidsTests: XCTestCase {
     try await reload(store) { (try? file(store, "a.md"))?.modifiedAt == baseline.addingTimeInterval(60) }
     try display(store, "a.md")
     let key = try file(store, "a.md").favoriteID
-    XCTAssertNotNil(store.scans.openedTimes[key])
+    XCTAssertNotNil(store.openedTimes[key])
 
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("a.md").path))
     try await reload(store) { store.files(in: "").count == 1 }
-    XCTAssertNotNil(store.scans.openedTimes[key], "A file the reader moved to the Trash keeps its entry")
+    XCTAssertNotNil(store.openedTimes[key], "A file the reader moved to the Trash keeps its entry")
     store.dismissNotice()
-    await store.mutations.restoreLastTrash()
+    await store.restoreLastTrash()
     try await reload(store) { store.files(in: "").count == 2 }
-    XCTAssertFalse(store.scans.isChanged(try file(store, "a.md")), "Undo brings the file back without a marker")
+    XCTAssertFalse(store.isChanged(try file(store, "a.md")), "Undo brings the file back without a marker")
 
     try display(store, "a.md")
-    await store.mutations.archiveSelection()
+    await store.archiveSelection()
     try await reload(store) { store.files(in: "").count == 1 }
-    XCTAssertNotNil(store.scans.openedTimes[key], "A file the reader archived keeps its entry")
+    XCTAssertNotNil(store.openedTimes[key], "A file the reader archived keeps its entry")
     store.setFilter(.archive)
     try await wait { store.visiblePhotos.count == 1 }
     store.select(try XCTUnwrap(store.visiblePhotos.first))
-    await store.mutations.archiveSelection()
+    await store.archiveSelection()
     store.setFilter(.all)
     try await reload(store) { store.files(in: "").count == 2 }
-    XCTAssertFalse(store.scans.isChanged(try file(store, "a.md")), "Restore brings the file back without a marker")
+    XCTAssertFalse(store.isChanged(try file(store, "a.md")), "Restore brings the file back without a marker")
     await store.shutdown()
   }
 
@@ -200,18 +200,18 @@ final class ReviewAidsTests: XCTestCase {
     try await reload(store) { (try? file(store, "inside.md", in: "Notes.rtfd"))?.modifiedAt == baseline.addingTimeInterval(60) }
     try display(store, "inside.md", in: "Notes.rtfd")
     let key = try file(store, "inside.md", in: "Notes.rtfd").favoriteID
-    XCTAssertNotNil(store.scans.openedTimes[key])
+    XCTAssertNotNil(store.openedTimes[key])
     store.selectFolder("")
-    await store.scans.setIncludesSubfolders(true)
-    try await wait { store.scans.includesSubfolders }
+    await store.setIncludesSubfolders(true)
+    try await wait { store.includesSubfolders }
     // Entering Icons mode with Subfolders on scans the whole library.
     store.setViewMode(.contactSheet)
-    try await wait { store.scans.libraryScan.phase == .finished && !store.scans.isScanningSubfolders }
+    try await wait { store.libraryScan.phase == .finished && !store.isScanningSubfolders }
     XCTAssertTrue(store.visiblePhotos.contains { $0.relativePath == "top.md" })
-    XCTAssertNil(store.scans.scanIndex.files(in: "Notes.rtfd"), "The scan skips the package")
+    XCTAssertNil(store.scanIndex.files(in: "Notes.rtfd"), "The scan skips the package")
     XCTAssertFalse(store.visiblePhotos.contains { $0.relativePath == "Notes.rtfd/inside.md" },
                    "Subfolders leaves out what the scan skips, even when the tree has listed it")
-    XCTAssertNotNil(store.scans.openedTimes[key], "Absence from the whole scan drops nothing")
+    XCTAssertNotNil(store.openedTimes[key], "Absence from the whole scan drops nothing")
     await store.shutdown()
   }
 
@@ -236,35 +236,35 @@ final class ReviewAidsTests: XCTestCase {
     await fixture.set("a.png", modified: early); await fixture.set("b.png", modified: early)
     let store = await remoteStore(container, fixture)
     await store.openRemote(fixture.source, path: "/photos")
-    XCTAssertEqual(store.scans.folderBaselines["/photos"], HostTime.parse(early))
+    XCTAssertEqual(store.folderBaselines["/photos"], HostTime.parse(early))
     await fixture.set("a.png", modified: late)
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     let shown = try file(store, "a.png", in: "/photos"), key = shown.favoriteID
     store.showFile(shown); store.noteDisplayed(shown)
-    XCTAssertEqual(store.scans.openedTimes[key], HostTime.parse(late))
+    XCTAssertEqual(store.openedTimes[key], HostTime.parse(late))
 
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
-    XCTAssertNil(store.scans.openedTimes[key], "A remote Delete cannot be undone, so nothing is kept for it")
+    XCTAssertNil(store.openedTimes[key], "A remote Delete cannot be undone, so nothing is kept for it")
     XCTAssertFalse(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).contains { $0.key == key })
     // A new file at the same path is not taken for the one opened before.
     await fixture.set("a.png", modified: late)
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     let arrived = try file(store, "a.png", in: "/photos")
-    XCTAssertTrue(store.scans.isChanged(arrived))
+    XCTAssertTrue(store.isChanged(arrived))
 
     // Archive can be undone by Restore: the entry is kept, and dropped once the archived file is deleted.
     store.showFile(arrived); store.noteDisplayed(arrived)
-    XCTAssertNotNil(store.scans.openedTimes[key])
-    await store.mutations.archiveSelection()
+    XCTAssertNotNil(store.openedTimes[key])
+    await store.archiveSelection()
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
     XCTAssertNil(store.files(in: "/photos").first { $0.name == "a.png" })
-    XCTAssertNotNil(store.scans.openedTimes[key], "A file the reader archived keeps its entry")
+    XCTAssertNotNil(store.openedTimes[key], "A file the reader archived keeps its entry")
     store.setFilter(.archive)
-    try await wait { store.visiblePhotos.count == 1 && !store.scans.isScanning }
+    try await wait { store.visiblePhotos.count == 1 && !store.isScanning }
     store.select(try XCTUnwrap(store.visiblePhotos.first))
-    await store.mutations.deleteSelection()
-    XCTAssertNil(store.scans.openedTimes[key])
+    await store.deleteSelection()
+    XCTAssertNil(store.openedTimes[key])
     XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).isEmpty)
     await store.shutdown()
   }
@@ -284,18 +284,18 @@ final class ReviewAidsTests: XCTestCase {
       store.showFile(shown); store.noteDisplayed(shown)
       keys[name] = shown.favoriteID
     }
-    XCTAssertEqual(Set(store.scans.openedTimes.keys), Set(keys.values))
+    XCTAssertEqual(Set(store.openedTimes.keys), Set(keys.values))
 
     store.showFile(try file(store, "a.png", in: "/photos"))
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
-    XCTAssertEqual(Set(store.scans.openedTimes.keys), [keys["b.png"]!, keys["c.png"]!], "Only the deleted file's entry goes")
+    XCTAssertEqual(Set(store.openedTimes.keys), [keys["b.png"]!, keys["c.png"]!], "Only the deleted file's entry goes")
     let stored = try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>())
     XCTAssertEqual(Set(stored.map(\.key)), [keys["b.png"]!, keys["c.png"]!])
     XCTAssertFalse(stored.contains { $0.held }, "Nothing was archived yet")
 
     store.showFile(try file(store, "b.png", in: "/photos"))
-    await store.mutations.archiveSelection()
+    await store.archiveSelection()
     let held = try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).filter(\.held).map(\.key)
     XCTAssertEqual(held, [keys["b.png"]!], "Archive holds the archived file's entry only")
     await store.shutdown()
@@ -311,19 +311,19 @@ final class ReviewAidsTests: XCTestCase {
     let image = try file(store, "a.png", in: "/photos")
     let sidecar = try XCTUnwrap(store.companionItems(of: image).first), key = sidecar.favoriteID
     store.openCompanion(sidecar); store.noteDisplayed(sidecar)
-    XCTAssertNotNil(store.scans.openedTimes[key], "The sidecar was opened")
+    XCTAssertNotNil(store.openedTimes[key], "The sidecar was opened")
     store.showFile(image)
-    await store.mutations.archiveSelection()
+    await store.archiveSelection()
     await store.openRemote(fixture.source, path: "/photos", preserveSelection: true)
-    XCTAssertNotNil(store.scans.openedTimes[key], "Archive holds the sidecar's entry under its own path")
+    XCTAssertNotNil(store.openedTimes[key], "Archive holds the sidecar's entry under its own path")
     store.setFilter(.archive)
-    try await wait { store.visiblePhotos.count == 1 && !store.scans.isScanning }
+    try await wait { store.visiblePhotos.count == 1 && !store.isScanning }
     let archived = try XCTUnwrap(store.visiblePhotos.first)
     XCTAssertTrue(archived.companions.allSatisfy { $0.relativePath.hasPrefix("/photos/Archive/") }, "Delete uses the stored paths")
     store.select(archived)
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertEqual(store.notice?.message, "1 deleted")
-    XCTAssertNil(store.scans.openedTimes[key])
+    XCTAssertNil(store.openedTimes[key])
     XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<OpenedFileRecord>()).isEmpty)
     await store.shutdown()
   }
@@ -334,20 +334,20 @@ final class ReviewAidsTests: XCTestCase {
     await fixture.addFolder("Opened"); await fixture.addFolder("Expanded")
     let store = await remoteStore(try catalog(), fixture)
     await store.openRemote(fixture.source, path: "/photos/Opened")
-    XCTAssertEqual(store.scans.folderBaselines["/photos/Opened"], .distantPast, "An empty folder's baseline is the distant past")
+    XCTAssertEqual(store.folderBaselines["/photos/Opened"], .distantPast, "An empty folder's baseline is the distant past")
     await store.openRemote(fixture.source, path: "/photos")
     let tree = try XCTUnwrap(store.remoteFolders)
     XCTAssertNil(tree.cachedFiles(at: "/photos/Expanded"), "Never listed is not the same as empty")
     store.setRemoteFolderExpanded("/photos/Expanded", true)
-    try await wait { tree.nodes["/photos/Expanded"]?.isLoaded == true && store.scans.folderBaselines["/photos/Expanded"] != nil }
+    try await wait { tree.nodes["/photos/Expanded"]?.isLoaded == true && store.folderBaselines["/photos/Expanded"] != nil }
     XCTAssertEqual(tree.cachedFiles(at: "/photos/Expanded")?.count, 0)
-    XCTAssertEqual(store.scans.folderBaselines["/photos/Expanded"], .distantPast)
+    XCTAssertEqual(store.folderBaselines["/photos/Expanded"], .distantPast)
     // A file that arrives afterwards is new to both folders.
     await fixture.set("new.png", modified: late, in: "/photos/Expanded")
     await fixture.set("new.png", modified: late, in: "/photos/Opened")
     for folder in ["/photos/Expanded", "/photos/Opened"] {
       await store.openRemote(fixture.source, path: folder, preserveSelection: true)
-      XCTAssertTrue(store.scans.isChanged(try file(store, "new.png", in: folder)), folder)
+      XCTAssertTrue(store.isChanged(try file(store, "new.png", in: folder)), folder)
     }
     await store.shutdown()
   }
@@ -355,11 +355,11 @@ final class ReviewAidsTests: XCTestCase {
   func testCatalogWithoutTheNewModelsHasNoMarkers() async throws {
     let root = try folder(["a.md"])
     let store = try await store(try catalog(tracking: false), root: root)
-    XCTAssertTrue(store.scans.folderBaselines.isEmpty)
+    XCTAssertTrue(store.folderBaselines.isEmpty)
     store.setViewMode(.contactSheet)
     try touch(root.appendingPathComponent("a.md"), baseline.addingTimeInterval(60))
     try await reload(store) { (try? file(store, "a.md"))?.modifiedAt == baseline.addingTimeInterval(60) }
-    XCTAssertFalse(store.scans.isChanged(try file(store, "a.md")))
+    XCTAssertFalse(store.isChanged(try file(store, "a.md")))
     try display(store, "a.md")
     await store.shutdown()
   }
@@ -432,26 +432,26 @@ final class ReviewAidsTests: XCTestCase {
     let container = try catalog()
     let store = try await store(container, root: root)
     try await store.previews.setPlugin(PreviewPlugins.promptSearch, enabled: false)
-    XCTAssertTrue(store.searchState.isSearchAvailable)
-    var requests = store.searchState.searchFocusRequests
+    XCTAssertTrue(store.isSearchAvailable)
+    var requests = store.searchFocusRequests
     store.revealSearch()
-    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1, "From the reader the field is asked at once")
+    XCTAssertEqual(store.searchFocusRequests, requests + 1, "From the reader the field is asked at once")
     store.showsFolderOutline = false
-    requests = store.searchState.searchFocusRequests
+    requests = store.searchFocusRequests
     store.revealSearch()
     XCTAssertEqual(store.showsFolderOutline, true)
     XCTAssertFalse(store.isFocusMode)
-    try await wait { store.searchState.searchFocusRequests > requests }
-    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1, "The field is asked for the focus once it can exist")
+    try await wait { store.searchFocusRequests > requests }
+    XCTAssertEqual(store.searchFocusRequests, requests + 1, "The field is asked for the focus once it can exist")
     let window = QuietWindow(size: NSSize(width: 960, height: 640))
     store.beginFocusMode(watching: window)
     XCTAssertTrue(store.isFocusMode)
-    requests = store.searchState.searchFocusRequests
+    requests = store.searchFocusRequests
     store.revealSearch()
     XCTAssertFalse(store.isFocusMode, "The full-screen viewer ends")
     XCTAssertEqual(store.showsFolderOutline, true)
-    try await wait { store.searchState.searchFocusRequests > requests }
-    XCTAssertEqual(store.searchState.searchFocusRequests, requests + 1)
+    try await wait { store.searchFocusRequests > requests }
+    XCTAssertEqual(store.searchFocusRequests, requests + 1)
     window.close()
     await store.shutdown()
   }
@@ -529,14 +529,20 @@ final class ReviewAidsTests: XCTestCase {
       "typeof window.readerOutlineGo + ' ' + typeof (window.webkit && window.webkit.messageHandlers.readerOutline)") as? String
     XCTAssertEqual(pageSees, "undefined undefined")
     renderer.scrollToHeading(3)
-    try await Task.sleep(for: .milliseconds(400))
+    try await waitUntil(seconds: 10, failing: "heading scroll did not settle") {
+      let scrolled = try? await renderer.webView.evaluateJavaScript("window.scrollY > 0") as? Bool
+      return scrolled == true && renderer.activeHeading == 3
+    }
     let scrolled = try await renderer.webView.evaluateJavaScript("window.scrollY > 0") as? Bool
     XCTAssertEqual(scrolled, true)
     XCTAssertEqual(renderer.activeHeading, 3)
     renderer.setShowsSource(true)
     XCTAssertTrue(renderer.outline.isEmpty)
-    try await waitFor { renderer.loading == false && renderer.webView.url != nil }
-    try await Task.sleep(for: .milliseconds(500))
+    try await waitUntil(seconds: 10, failing: "source view did not render") {
+      guard renderer.loading == false, renderer.webView.url != nil else { return false }
+      let source = try? await renderer.webView.evaluateJavaScript("document.querySelector('article pre')?.textContent ?? ''") as? String
+      return source?.contains("## Part 1") == true
+    }
     XCTAssertTrue(renderer.outline.isEmpty, "Source has no outline")
     let text = try await renderer.webView.evaluateJavaScript("document.querySelector('article pre')?.textContent ?? ''") as? String
     XCTAssertTrue(text?.contains("## Part 1") == true)

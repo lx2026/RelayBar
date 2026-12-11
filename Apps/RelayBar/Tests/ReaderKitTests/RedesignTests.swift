@@ -125,7 +125,7 @@ final class RedesignTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertNil(store.selectedPhoto)
     XCTAssertNil(store.playback.player)
-    XCTAssertFalse(store.transfers.canExport)
+    XCTAssertFalse(store.canExport)
   }
 
   /// Closing the window pauses the video on show and keeps it, ready to play on from where it stopped.
@@ -173,7 +173,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(root)
     let id = try XCTUnwrap(store.activeRootID)
     store.setViewMode(.contactSheet)
-    let loaded = await eventually { store.photos.count == 2 && !store.scans.isScanningSubfolders }
+    let loaded = await eventually { store.photos.count == 2 && !store.isScanningSubfolders }
     XCTAssertTrue(loaded)
     XCTAssertEqual(store.folderChoices.map(\.relativePath), ["Child"], "Root files plus one child need a scope menu")
     store.selectFolder("Child")
@@ -184,7 +184,7 @@ final class RedesignTests: XCTestCase {
     await store.openRoot(relocated, replacingRootID: id)
     XCTAssertEqual(store.activeRootID, id)
     // Icons is remembered: the top level is on show at once and the subfolder's file arrives with the scan.
-    let relocatedScan = await eventually { !store.scans.isScanningSubfolders && store.scans.libraryScan.phase == .finished }
+    let relocatedScan = await eventually { !store.isScanningSubfolders && store.libraryScan.phase == .finished }
     XCTAssertTrue(relocatedScan)
     XCTAssertEqual(store.selectionID, selectedID)
     XCTAssertTrue(store.favorites.contains(selectedID))
@@ -210,20 +210,27 @@ final class RedesignTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: slow); try? FileManager.default.removeItem(at: fast) }
     _ = try copyFixture("landscape.mp4", to: slow)
     _ = try copyFixture("portrait.mov", to: fast)
+    let slowGate = ListingGate(), slowDone = ListingGate()
+    addTeardownBlock { await slowGate.open(); await slowDone.open() }
     let container = try catalog()
     let store = store { url, id in
       let value = try FileScanner.scan(rootURL: url, rootID: id)
-      if url.path == slow.path { try? await Task.sleep(for: .milliseconds(200)) }
+      if url.path == slow.path {
+        await slowGate.wait()
+        await slowDone.open()
+      }
       return value // Deliberately ignore cancellation to exercise generation protection.
     }
     await store.start(modelContext: container.mainContext)
     await store.openRoot(slow)
     store.setViewMode(.contactSheet)
-    let scanning = await eventually { store.scans.isScanningSubfolders }
-    XCTAssertTrue(scanning)
+    await slowGate.arrived()
+    XCTAssertTrue(store.isScanningSubfolders)
     XCTAssertFalse(store.isReadingFolder, "The Subfolders scan never makes the folder on show \"reading\"")
     await store.openRoot(fast)
-    try await Task.sleep(for: .milliseconds(250))
+    await slowGate.open()
+    await slowDone.wait()
+    await Task.yield()
     XCTAssertEqual(store.rootURL?.path, fast.path)
     XCTAssertEqual(store.selectedPhoto?.name, "portrait.mov")
     let metadataReady = await eventually { store.metadata.identity.contains { $0.label == "Dimensions" } }
@@ -252,7 +259,7 @@ final class RedesignTests: XCTestCase {
     store.validateSourceAvailability()
     XCTAssertTrue(store.selectionMissing)
     XCTAssertFalse(store.hasAvailableSelection)
-    XCTAssertFalse(store.transfers.canExport)
+    XCTAssertFalse(store.canExport)
     XCTAssertNil(store.playback.player)
     XCTAssertTrue(store.metadata.identity.isEmpty)
   }
@@ -284,22 +291,22 @@ final class RedesignTests: XCTestCase {
     await store.start(modelContext: container.mainContext)
     await store.openRoot(root)
     store.select(try XCTUnwrap(store.selectedPhoto))
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertNil(store.errorMessage)
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-    XCTAssertTrue(store.mutations.canUndoTrash)
+    XCTAssertTrue(store.canUndoTrash)
     store.dismissNotice()
     try Data("occupied".utf8).write(to: url)
-    await store.mutations.restoreLastTrash()
+    await store.restoreLastTrash()
     XCTAssertEqual(try Data(contentsOf: url), Data("occupied".utf8))
-    XCTAssertTrue(store.mutations.canUndoTrash)
+    XCTAssertTrue(store.canUndoTrash)
     try FileManager.default.removeItem(at: url)
     store.errorMessage = nil
-    await store.mutations.restoreLastTrash()
+    await store.restoreLastTrash()
     XCTAssertNil(store.errorMessage)
     XCTAssertEqual(try Data(contentsOf: url), original)
-    XCTAssertFalse(store.mutations.canUndoTrash)
-    let restored = await eventually { store.selectedPhoto != nil && !store.scans.isScanning }
+    XCTAssertFalse(store.canUndoTrash)
+    let restored = await eventually { store.selectedPhoto != nil && !store.isScanning }
     XCTAssertTrue(restored)
   }
 
@@ -312,9 +319,9 @@ final class RedesignTests: XCTestCase {
     let photo = try XCTUnwrap(FileScanner.scan(rootURL: root, rootID: UUID()).photos.first { $0.name == source.lastPathComponent })
     let store = store()
     store.showLibraryForTest(at: root)
-    await store.transfers.export(photo, to: ExportDestination(chosen: destination))
+    await store.export(photo, to: ExportDestination(chosen: destination))
     XCTAssertNil(store.errorMessage)
-    XCTAssertFalse(store.fileWork.isExporting)
+    XCTAssertFalse(store.isExporting)
     XCTAssertEqual(try Data(contentsOf: destination), original)
     XCTAssertEqual(try Data(contentsOf: source), original)
   }

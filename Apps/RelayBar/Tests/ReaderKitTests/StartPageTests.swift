@@ -297,15 +297,14 @@ import XCTest
     let recent = try XCTUnwrap(content(store, "summary").rows.last)
     await store.openQuickRow(recent)?.value
     try await waitUntil { store.selectedPhoto?.name == "summary.md" }
-    if let comments = store.previews.pageTools.first(DocumentComments.self) {
-      let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
-      comments.draft = draft
-      store.showStartPage()
-      XCTAssertEqual(comments.draft, draft)
-      XCTAssertEqual(store.selectedPhoto?.name, "summary.md")
-      XCTAssertEqual(store.remoteFolders?.rootPath, Self.root)
-      comments.draft = nil
-    }
+    let comments = store.previews.comments
+    let draft = DocumentComments.Draft(quote: .init(exact: "report"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
+    comments.draft = draft
+    store.showStartPage()
+    XCTAssertEqual(comments.draft, draft)
+    XCTAssertEqual(store.selectedPhoto?.name, "summary.md")
+    XCTAssertEqual(store.remoteFolders?.rootPath, Self.root)
+    comments.draft = nil
     store.showStartPage()
     XCTAssertNil(store.activeRootID)
   }
@@ -369,7 +368,7 @@ import XCTest
     XCTAssertTrue(localDelegate.control(localField, textView: try XCTUnwrap(localField.currentEditor() as? NSTextView),
                                         doCommandBy: #selector(NSResponder.insertNewline(_:))))
     try await waitUntil { store.selectedPhoto?.name == "journal.md" }
-    let (panel, sheet) = host(AddPathSheet(store: store, hosts: [Self.nightly, Self.staging], host: Self.staging.id).observingParts(of: store),
+    let (panel, sheet) = host(AddPathSheet(store: store, hosts: [Self.nightly, Self.staging], host: Self.staging.id),
                               size: NSSize(width: 430, height: Self.sheetHeight))
     let pathField = try await Self.pathField(sheet)
     try await waitUntil { pathField.stringValue == "/runs/" }
@@ -515,8 +514,10 @@ import XCTest
       window.setContentSize(size)
       var bars: [Int] = [], fields: [CGFloat] = []
       func shoot(_ name: String) async throws {
-        try await Task.sleep(for: .milliseconds(150))
-        page.layoutSubtreeIfNeeded()
+        try await waitUntil(failing: "the bar did not lay out for \(name)") {
+          page.layoutSubtreeIfNeeded()
+          return Self.barTop(page) != nil
+        }
         bars.append(try XCTUnwrap(Self.barTop(page)))
         fields.append(keys.field.convert(keys.field.bounds, to: page).minY)
         try await record(page, window, "\(name)-\(label)", prefix: "start-111")
@@ -544,7 +545,7 @@ import XCTest
     store.presentOpenChooser()
     for (label, size) in sizes {
       window.setContentSize(size)
-      try await Task.sleep(for: .milliseconds(300))
+      page.layoutSubtreeIfNeeded()
       try await record(page, window, "palette-\(label)", prefix: "start-111")
     }
   }
@@ -599,7 +600,25 @@ import XCTest
     return try XCTUnwrap(field)
   }
 
+  /// Text and accessibility labels visible in a SwiftUI-hosted view (once AXEnhancedUserInterface is enabled).
+  private static func accessibilityTexts(in root: AnyObject, depth: Int = 0) -> [String] {
+    guard depth < 40 else { return [] }
+    var result: [String] = []
+    if root.responds(to: NSSelectorFromString("accessibilityValue")),
+       let value = root.perform(NSSelectorFromString("accessibilityValue"))?.takeUnretainedValue() as? String,
+       !value.isEmpty {
+      result.append(value)
+    }
+    if let label = (root.accessibilityLabel?() ?? nil), !label.isEmpty { result.append(label) }
+    if let title = (root.accessibilityTitle?() ?? nil), !title.isEmpty { result.append(title) }
+    for child in (root.accessibilityChildren?() ?? nil) ?? [] {
+      result.append(contentsOf: accessibilityTexts(in: child as AnyObject, depth: depth + 1))
+    }
+    return result
+  }
+
   /// A key the sheet's field handles, as AppKit's field editor would send it; true when the sheet took it.
+
   private static func press(_ field: NSTextField, _ selector: Selector) -> Bool {
     guard let delegate = field.delegate as? PathField.Coordinator else { return false }
     field.window?.makeFirstResponder(field)
@@ -671,7 +690,7 @@ import XCTest
   /// The field starts at the host's home folder; ↓, Tab, ⌘↓ and ⌘↑ move through folders, and ↩ opens the selected one.
   func testAddPathSheetGoesTwoFoldersDownFromTheHomeFolder() async throws {
     let (store, _, _) = try await fixture()
-    let (_, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id).observingParts(of: store),
+    let (_, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
                           size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/runs/" }
@@ -692,7 +711,7 @@ import XCTest
   /// Typing narrows the list and ↩ opens the best match.
   func testAddPathSheetOpensTheBestMatchForWhatIsTyped() async throws {
     let (store, _, _) = try await fixture()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id).observingParts(of: store),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.nightly.id),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/runs/" }
@@ -718,7 +737,7 @@ import XCTest
     let (store, _) = try await openSearchStore(self, root.appendingPathComponent("Notes", isDirectory: true),
                                                composition: .fixture(library: library))
     await store.refreshRemoteLocations()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id).observingParts(of: store),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     var asked = 0
@@ -754,23 +773,29 @@ import XCTest
                                                composition: .fixture(library: library))
     await store.refreshRemoteLocations()
     let shown = store.activeRootID
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: staging.id).observingParts(of: store),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: staging.id),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     let field = try await Self.pathField(sheet)
     try await waitUntil { field.stringValue == "/srv/" }
     XCTAssertTrue(window.makeFirstResponder(field))
     let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
     editor.insertText("/missing/report.md", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
-    try await Task.sleep(for: .milliseconds(30))
+    try await waitUntil(failing: "the typed path did not appear") { field.stringValue == "/missing/report.md" }
     XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
-    var paths: [String] = []
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !paths.contains("/missing") {
-      guard ContinuousClock.now < deadline else { return XCTFail("The folder was not asked for: \(paths)") }
-      try await Task.sleep(for: .milliseconds(10))
-      paths = await asked.paths
+    try await waitUntil(failing: "the folder was not asked for") {
+      let paths = await asked.paths
+      return paths.contains("/missing/report.md") && paths.contains("/missing")
     }
-    try await Task.sleep(for: .milliseconds(200))
+    _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                      with: NSNumber(value: true), with: "AXEnhancedUserInterface")
+    defer {
+      _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                        with: NSNumber(value: false), with: "AXEnhancedUserInterface")
+    }
+    try await waitUntil(failing: "the failure message did not appear") {
+      sheet.layoutSubtreeIfNeeded()
+      return Self.accessibilityTexts(in: sheet).contains { $0.contains("No such folder") }
+    }
     XCTAssertEqual(field.stringValue, "/missing/report.md", "The path stays as typed")
     XCTAssertEqual(store.activeRootID, shown, "The folder on show stays")
     try await record(sheet, window, "add-path-error", prefix: "task-109")
@@ -778,7 +803,7 @@ import XCTest
 
   func testAddPathSheetOpensOnlyAnAbsolutePathOnTheChosenHost() async throws {
     let (store, _, _) = try await fixture()
-    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id).observingParts(of: store),
+    let (window, sheet) = host(AddPathSheet(store: store, hosts: store.startHosts, host: Self.staging.id),
                                size: NSSize(width: 430, height: Self.sheetHeight))
     sheet.layoutSubtreeIfNeeded()
     let field = try await Self.pathField(sheet)
@@ -786,7 +811,7 @@ import XCTest
       XCTAssertTrue(window.makeFirstResponder(field))
       let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
       editor.insertText(value, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
-      try await Task.sleep(for: .milliseconds(30))
+      try await waitUntil(failing: "the field did not take \(value)") { field.stringValue == value }
       XCTAssertTrue(Self.press(field, #selector(NSResponder.insertNewline(_:))))
       await Task.yield()
     }

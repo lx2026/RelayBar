@@ -66,12 +66,7 @@ public actor ImageRepository {
     guard !Task.isCancelled, generation == token else { decoders.release(); return nil }
     let task = Task.detached {
       guard !Task.isCancelled else { return nil as CGImage? }
-      guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }
-      return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize)
-      ] as CFDictionary)
+      return ImageThumbnail.downsample(data: data, maxPixelSize: max(64, maxPixelSize))
     }
     let value = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     decoders.release()
@@ -102,7 +97,7 @@ public actor ImageRepository {
       case .poster: result = await Self.poster(url: url, maxPixelSize: normalizedSize)
       // A picture the file's kind draws of it, such as a PDF's first page; nil when it cannot be read.
       case .drawn(let draw): result = draw(url, normalizedSize)
-      case .image: result = Self.downsample(url: url, maxPixelSize: normalizedSize)
+      case .image: result = ImageThumbnail.downsample(url: url, maxPixelSize: normalizedSize)
       }
       slots.release()
       return result
@@ -133,24 +128,6 @@ public actor ImageRepository {
       return result.image
     }
     return try? await generator.image(at: .zero).image
-  }
-
-  private static func downsample(url: URL, maxPixelSize: Int) -> CGImage? {
-    let sourceOptions: [CFString: Any] = [
-      kCGImageSourceShouldCache: false
-    ]
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary)
-    else {
-      return nil
-    }
-
-    let thumbnailOptions: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-    ]
-    return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary)
   }
 }
 

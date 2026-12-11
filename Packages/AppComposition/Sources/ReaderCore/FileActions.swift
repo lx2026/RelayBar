@@ -275,16 +275,13 @@ public struct ActionRequirement: Hashable, Sendable {
     public static let filesInViewOrHidden = Self(.filesInView, otherwise: .hidden)
 }
 
-/// Something an action cannot act without, such as a service or the viewer's session. An action whose need is not met
-/// is not offered at all.
+/// Something an action cannot act without, such as a service. An action whose need is not met is not offered at all.
 public struct ActionNeed: Sendable {
     public let name: String
     let isMet: @MainActor @Sendable (FileActionContext) -> Bool
     public init(_ name: String, isMet: @escaping @MainActor @Sendable (FileActionContext) -> Bool) {
         self.name = name; self.isMet = isMet
     }
-    /// The session of the viewer on show, which the viewer stage gives the host.
-    public static let session = Self("the viewer's session") { $0.host.session != nil }
     /// A service of the host, or one the action brought (`FileActionContribution.using`).
     public static func service<Service>(_ type: Service.Type) -> Self {
         Self(String(describing: type)) { $0.service(Service.self) != nil }
@@ -599,7 +596,6 @@ public struct ActionConfirmation: Hashable, Sendable {
     /// The files chosen: Select mode's or the contact sheet's selection, or the file on show.
     var targets: [ViewerFile] { get }
     var shownFile: ViewerFile? { get }
-    var session: (any ViewerSession)? { get }
     var isBusy: Bool { get }
     /// Whether `condition` holds where an action is drawn at `placement`, such as whether a library's files are in view.
     func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool

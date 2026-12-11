@@ -1,4 +1,40 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Shared ImageIO thumbnail decoding and PNG encoding used by both apps.
+public enum ImageThumbnail {
+  public static func downsample(data: Data, maxPixelSize: Int, cacheImmediately: Bool = false) -> CGImage? {
+    let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else { return nil }
+    return thumbnail(from: source, maxPixelSize: maxPixelSize, cacheImmediately: cacheImmediately)
+  }
+
+  public static func downsample(url: URL, maxPixelSize: Int, cacheImmediately: Bool = true) -> CGImage? {
+    let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else { return nil }
+    return thumbnail(from: source, maxPixelSize: maxPixelSize, cacheImmediately: cacheImmediately)
+  }
+
+  public static func pngData(from data: Data, maxPixelSize: Int) -> Data? {
+    guard let image = downsample(data: data, maxPixelSize: maxPixelSize) else { return nil }
+    let bytes = NSMutableData()
+    guard let output = CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(output, image, nil)
+    return CGImageDestinationFinalize(output) ? bytes as Data : nil
+  }
+
+  private static func thumbnail(from source: CGImageSource, maxPixelSize: Int, cacheImmediately: Bool) -> CGImage? {
+    var options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixelSize),
+    ]
+    if cacheImmediately { options[kCGImageSourceShouldCacheImmediately] = true }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+  }
+}
 
 public struct MetadataRow: Identifiable, Hashable, Sendable {
   public let id: String

@@ -1,5 +1,6 @@
 import RemoteHostContracts
 import AppKit
+import Observation
 import SwiftData
 import XCTest
 @testable import ReaderKit
@@ -140,13 +141,18 @@ final class DeleteAndNavigationTests: XCTestCase {
       let listed = store.photos
       let removed = try XCTUnwrap(listed.first)
       store.folderIndex?.filesRemoved([removed])
-      var published: [[String]] = []
-      let watch = store.$publishedPhotos.dropFirst().sink { published.append($0.map(\.id)) }
-      defer { watch.cancel() }
+      @MainActor final class Counter { var writes = 0 }
+      let counter = Counter()
+      @MainActor func observe() {
+        withObservationTracking { _ = store.publishedPhotos } onChange: {
+          MainActor.assumeIsolated { counter.writes += 1; observe() }
+        }
+      }
+      observe()
       store.photos = listed
-      XCTAssertEqual(published.count, 1, "one write, one value")
-      XCTAssertFalse(published.contains { $0.contains(removed.id) }, "no value published holds the removed file")
-      XCTAssertEqual(store.photos.map(\.id), published.last, "what is held is what was published")
+      XCTAssertEqual(counter.writes, 1, "one write, one observation")
+      XCTAssertFalse(store.publishedPhotos.contains { $0.id == removed.id }, "no value published holds the removed file")
+      XCTAssertEqual(store.photos.map(\.id), store.publishedPhotos.map(\.id), "what is held is what was published")
       XCTAssertEqual(store.photos.count, listed.count - 1 - removed.companions.count, "the file and its companions left")
     }
   }
@@ -155,29 +161,29 @@ final class DeleteAndNavigationTests: XCTestCase {
     try await withRemoteStore { store, fixture in
       let gate = KeyedGate(failure: "Deletion did not start", timeout: CancellationError())
       await fixture.holdDeletion(at: gate)
-      store.mutations.deletionClock = { _ in }
+      store.deletionClock = { _ in }
       let photo = try XCTUnwrap(store.visiblePhotos.first)
       store.updateGridSelection([photo.id], currentID: photo.id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       try await gate.waitFor()
-      XCTAssertTrue(store.fileWork.isFileOperation)
+      XCTAssertTrue(store.isFileOperation)
       store.showStartPage()
       XCTAssertEqual(store.remotePath, "/photos")
-      XCTAssertTrue(store.fileWork.isFileOperation)
+      XCTAssertTrue(store.isFileOperation)
       await gate.releaseAll()
-      try await waitUntil { !store.fileWork.isFileOperation }
+      try await waitUntil { !store.isFileOperation }
     }
   }
 
   @MainActor func testRemoteDeleteWaitsWithUndoThenSendsTheBatchAndPairOnce() async throws {
     try await withRemoteStore { store, fixture in
       let clock = ManualDeletionClock()
-      store.mutations.deletionClock = { try await clock.sleep($0) }
+      store.deletionClock = { try await clock.sleep($0) }
       let photos = store.visiblePhotos
       store.updateGridSelection(Set(photos.prefix(2).map(\.id)), currentID: photos[0].id)
       XCTAssertEqual(store.selectedMemberCount, 3)
-      XCTAssertEqual(store.mutations.deleteTitle, "Delete")
-      store.mutations.deleteSelected()
+      XCTAssertEqual(store.deleteTitle, "Delete")
+      store.deleteSelected()
       // The items leave at once and the selection moves on; nothing reaches the host during the wait.
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"])
       XCTAssertEqual(store.selectedPhoto?.name, "c.jpg")
@@ -190,7 +196,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(calls, 0)
       await clock.fire()
       for _ in 0..<400 {
-        if await fixture.deleteCalls == 1, !store.fileWork.isFileOperation { break }
+        if await fixture.deleteCalls == 1, !store.isFileOperation { break }
         try await Task.sleep(for: .milliseconds(5))
       }
       let actions = await fixture.actions, files = await fixture.files
@@ -199,11 +205,11 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"])
       store.clearFileFilters()
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"], "Deleting a group also removes its visible companion row")
-      XCTAssertFalse(store.mutations.canUndoTrash)
+      XCTAssertFalse(store.canUndoTrash)
       XCTAssertNil(store.notice?.actionTitle)
       XCTAssertEqual(store.notice?.message, "2 deleted")
-      XCTAssertTrue(store.mutations.fileActionFailures.isEmpty)
-      XCTAssertTrue(store.mutations.deletionHidden.isEmpty)
+      XCTAssertTrue(store.fileActionFailures.isEmpty)
+      XCTAssertTrue(store.deletionHidden.isEmpty)
       calls = await fixture.deleteCalls
       let lists = await fixture.listCalls
       XCTAssertEqual(calls, 1)
@@ -214,18 +220,18 @@ final class DeleteAndNavigationTests: XCTestCase {
   @MainActor func testUndoDuringTheWaitRestoresEveryPendingItemAndDeletesNothing() async throws {
     try await withRemoteStore { store, fixture in
       let clock = ManualDeletionClock()
-      store.mutations.deletionClock = { try await clock.sleep($0) }
+      store.deletionClock = { try await clock.sleep($0) }
       let photos = store.visiblePhotos
       store.updateGridSelection([photos[0].id], currentID: photos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       XCTAssertEqual(store.notice?.message, "Deleting a.jpg…")
       store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["c.jpg"])
-      XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["a.jpg", "b.jpg"])
+      XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["a.jpg", "b.jpg"])
       store.performNoticeAction()
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["a.jpg", "b.jpg", "c.jpg"])
-      XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
+      XCTAssertTrue(store.pendingDeletionItems.isEmpty)
       XCTAssertNil(store.notice)
       await clock.fire()
       try await Task.sleep(for: .milliseconds(50))
@@ -238,12 +244,12 @@ final class DeleteAndNavigationTests: XCTestCase {
   @MainActor func testSecondDeleteJoinsThePendingSetAndRestartsTheWait() async throws {
     try await withRemoteStore { store, fixture in
       let clock = ManualDeletionClock()
-      store.mutations.deletionClock = { try await clock.sleep($0) }
+      store.deletionClock = { try await clock.sleep($0) }
       store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       try await clock.waitForSleepers(1)
       store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       // The first wait was abandoned and a full new one started.
       try await clock.waitForCancelled(1)
       try await clock.waitForSleepers(1)
@@ -252,7 +258,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(store.notice?.message, "Deleting 2 files…")
       await clock.fire()
       for _ in 0..<400 {
-        if await fixture.deleteCalls == 1, !store.fileWork.isFileOperation { break }
+        if await fixture.deleteCalls == 1, !store.isFileOperation { break }
         try await Task.sleep(for: .milliseconds(5))
       }
       let calls = await fixture.deleteCalls, actions = await fixture.actions
@@ -264,13 +270,13 @@ final class DeleteAndNavigationTests: XCTestCase {
   @MainActor func testLeavingTheLibraryDuringTheWaitDeletesNothing() async throws {
     try await withRemoteStore { store, fixture in
       let clock = ManualDeletionClock()
-      store.mutations.deletionClock = { try await clock.sleep($0) }
+      store.deletionClock = { try await clock.sleep($0) }
       store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       try await clock.waitForSleepers(1)
       store.showStartPage()
-      XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
-      XCTAssertTrue(store.mutations.deletionHidden.isEmpty)
+      XCTAssertTrue(store.pendingDeletionItems.isEmpty)
+      XCTAssertTrue(store.deletionHidden.isEmpty)
       try await clock.waitForCancelled(1)
       await clock.fire()
       await store.openRemote(fixture.source, path: "/photos")
@@ -285,9 +291,9 @@ final class DeleteAndNavigationTests: XCTestCase {
   @MainActor func testClosingTheReaderDuringTheWaitDeletesNothing() async throws {
     try await withRemoteStore { store, fixture in
       let clock = ManualDeletionClock()
-      store.mutations.deletionClock = { try await clock.sleep($0) }
+      store.deletionClock = { try await clock.sleep($0) }
       store.updateGridSelection([store.visiblePhotos[0].id], currentID: store.visiblePhotos[0].id)
-      store.mutations.deleteSelected()
+      store.deleteSelected()
       try await clock.waitForSleepers(1)
       await store.shutdown()
       try await clock.waitForCancelled(1)
@@ -311,7 +317,7 @@ final class DeleteAndNavigationTests: XCTestCase {
       XCTAssertEqual(store.selectedPhoto?.name, "c.jpg")
       store.navigate(by: -1)
       XCTAssertEqual(store.selectedPhoto?.name, "b.jpg")
-      await store.mutations.deleteSelection()
+      await store.deleteSelection()
       XCTAssertEqual(store.selectedPhoto?.name, "c.jpg")
       XCTAssertEqual(store.viewMode, .inspect)
       XCTAssertEqual(store.viewMode, .inspect)
@@ -325,11 +331,11 @@ final class DeleteAndNavigationTests: XCTestCase {
   @MainActor func testFailedDeleteStaysVisibleAndDoesNotOfferUndo() async throws {
     try await withRemoteStore { store, fixture in
       await fixture.failNextDelete()
-      await store.mutations.deleteSelection()
+      await store.deleteSelection()
       XCTAssertEqual(store.visiblePhotos.count, 3)
-      XCTAssertEqual(store.mutations.fileActionFailures.count, 1)
-      XCTAssertEqual(store.mutations.fileActionFailures.first?.reason, "Permission denied")
-      XCTAssertFalse(store.mutations.canUndoTrash)
+      XCTAssertEqual(store.fileActionFailures.count, 1)
+      XCTAssertEqual(store.fileActionFailures.first?.reason, "Permission denied")
+      XCTAssertFalse(store.canUndoTrash)
       XCTAssertNil(store.notice?.actionTitle)
     }
   }
@@ -346,11 +352,11 @@ final class DeleteAndNavigationTests: XCTestCase {
       store.navigate(by: -1) // preview b; delete a and c
       XCTAssertEqual(store.selectedPhoto?.name, "b.jpg")
       XCTAssertEqual(store.actionPhotos.map(\.name), ["a.jpg", "c.jpg"])
-      await store.mutations.deleteSelection()
+      await store.deleteSelection()
       XCTAssertEqual(store.selectedPhoto?.name, "b.jpg")
       XCTAssertEqual(store.visiblePhotos.map(\.name), ["b.jpg"])
       XCTAssertTrue(store.batchSelection.ids.isEmpty)
-      XCTAssertFalse(store.mutations.canDelete)
+      XCTAssertFalse(store.canDelete)
       XCTAssertTrue(store.canInspect)
       store.toggleCurrentSelection()
       store.inspect(photos[1])

@@ -59,7 +59,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 - [Task 122 — Typing straight after Find keeps every letter](122-typing-straight-after-find-keeps-every-letter.md) — active; built and installed as build 49: ⌘F stays in the full-screen viewer and the interface check passes; the owner's own typing and the iPad result are open
 
-- [Task 120 — A new capability is a small plugin](120-a-new-capability-is-a-small-plugin.md) — active; the owner's goal of 2026-12-08: a plugin kernel both apps share, one Plugins screen, the reader's extension points, the seam and the store taken apart, and PDF rebuilt as a plugin as the proof.
+- [Task 120 — Lean shared architecture and plugin boundaries](120-a-new-capability-is-a-small-plugin.md) — active (revised 2026-12-11); keeps shared engines, one Plugins screen, PDF, and real security/plugin boundaries while retiring third-party-SDK ceremony, migrating `LibraryStore` to `@Observable`, finishing cross-app deduplication, and closing the two open parity rows.
 
 - [Task 100 — One file window](100-one-file-window.md) — installed and tested on a live host without a click as RelayBar 2.0.0 (40) on 2026-12-06; what only the window shows is the owner's to see; the reader takes over upload, unlimited download and hosts without Python 3, and the Remote Files window is removed; see the [verification record](../verification/100-one-file-window.md)
 

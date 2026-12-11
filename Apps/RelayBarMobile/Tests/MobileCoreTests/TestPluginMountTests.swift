@@ -296,24 +296,6 @@ import Testing
   return screen.actionHost(document)
 }
 
-/// A test-only plugin whose action needs the session of the viewer on show.
-enum SessionActionPlugin {
-  static let action = FileActionContribution(
-    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true), .viewerBar(order: 10)],
-    needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" }, act: { _ in })
-  static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
-                                           symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
-  static let plugin = Plugin(describedBy: descriptor, nodes: [
-    .at(PluginSites.AppRoot.self) { _ in [FeatureNode("test-session.action") { SessionActionFeature() }] }
-  ])
-}
-
-/// Gives the session plugin's action.
-struct SessionActionFeature: Feature {
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
-}
-
 private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
 

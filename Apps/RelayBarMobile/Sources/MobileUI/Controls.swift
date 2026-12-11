@@ -1,6 +1,7 @@
 import PreviewSupport
 import HouseStyle
 import MobileCore
+import ReaderCore
 import SwiftUI
 
 enum MobileAccent {
@@ -46,11 +47,6 @@ extension View {
     #else
       self
     #endif
-  }
-}
-struct Hairline: View {
-  var body: some View {
-    Rectangle().fill(HouseColor.line).frame(height: 1).accessibilityHidden(true)
   }
 }
 struct Glyph: View {
@@ -140,16 +136,7 @@ struct LocationBar: View {
 func searchEmphasis(_ title: String, query: String, prepared: SearchMatching.Candidate? = nil) -> AttributedString {
   guard let query = SearchMatching.Query(query) else { return AttributedString(title) }
   let offsets = prepared?.emphasis(query, inName: true) ?? SearchMatching.emphasis(query, in: title)
-  var result = AttributedString()
-  for (index, character) in title.enumerated() {
-    var letter = AttributedString(String(character))
-    if offsets.contains(index) {
-      letter.inlinePresentationIntent = .stronglyEmphasized
-      letter.foregroundColor = MobileAccent.link
-    }
-    result.append(letter)
-  }
-  return result
+  return SearchMatching.emphasized(title, marks: offsets, color: MobileAccent.link)
 }
 
 func searchTitle(_ title: String, query: String, prepared: SearchMatching.Candidate? = nil) -> some View {

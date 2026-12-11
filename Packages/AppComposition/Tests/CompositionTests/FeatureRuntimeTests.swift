@@ -325,33 +325,6 @@ final class FeatureRuntimeTests: XCTestCase {
         XCTAssertNil(port.value)
     }
 
-    func testOwnerCanWaitUntilNothingHoldsAWithdrawnValue() async throws {
-        struct SlowConsumer: Feature {
-            @Constant var log: Log
-            @Need(Connection.self) var connection
-            @MainActor func run(_ context: FeatureContext) async throws {
-                let log = log
-                try context.effect("slow consumer") { await log.wait("consumer"); log.events.append("consumer released") }
-            }
-        }
-        let log = Log(), wire = Wire(), runtime = FeatureRuntime()
-        try runtime.set {
-            FeatureNode("provider") { Provider(log: log, wire: wire) }
-            FeatureNode("consumer") { SlowConsumer(log: log) }
-        }
-        await runtime.settled()
-        let slot = try XCTUnwrap(wire.slot)
-        slot.clear()
-        let release = Task { await slot.drained(); log.events.append("provider released") }
-        for _ in 0..<10 { await Task.yield() }
-        XCTAssertTrue(log.events.isEmpty, "The old value is still held by a consumer that is cleaning up")
-        log.open("consumer")
-        await release.value
-        XCTAssertEqual(log.events, ["consumer released", "provider released"])
-        await slot.drained()
-        await runtime.shutdown()
-    }
-
     func testAStaleSlotFromAnEarlierLoadCannotPublish() async throws {
         let log = Log(), wire = Wire(), runtime = FeatureRuntime()
         let port = runtime.port(Connection.self)

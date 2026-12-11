@@ -23,7 +23,7 @@ struct ReaderPreferenceValues: Codable, Equatable, Sendable {
 
 /// Everything the reader stores about the user's choices. Catalog records, bookmarks and favourites stay in their own
 /// store; plugin choices are the app's, kept with its own preferences.
-struct ReaderPreferenceDocument: Codable, Equatable, PluginSettingsDocument {
+struct ReaderPreferenceDocument: Codable, Equatable {
     struct Preview: Codable, Equatable {
         var enabled = true
         var maximumBytes: Int64

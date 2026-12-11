@@ -49,7 +49,7 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       // Letters held for the find field are its, never shortcuts.
       if store.findTypeAhead.isHolding { return event }
       guard window.attachedSheet == nil, NSApp.modalWindow == nil,
-            store.mutations.fileActionFailures.isEmpty, store.errorMessage == nil else { return event }
+            store.fileActionFailures.isEmpty, store.errorMessage == nil else { return event }
       // The start page over a kept folder takes keys as the start page does; none reaches the folder behind it.
       guard !store.startPageCoversLibrary else { return event }
       let focused = TypingGuard.field(for: window.firstResponder)
@@ -65,7 +65,7 @@ struct MediaKeyboardShortcuts: NSViewRepresentable {
       if case .swallow(let refocusSearch) = typing.key(code: event.keyCode, focused: focused,
                                                        wouldAct: shortcut != nil || documentKey != nil || ownShortcut != nil) {
         if refocusSearch {
-          store.searchState.focusSearch()
+          store.focusSearch()
         }
         return nil
       }

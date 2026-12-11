@@ -35,7 +35,7 @@ import ReaderCore
   /// "Page N of M", where the reader shows how far a page has been read.
   package var pageLabel: String { "Page \(page + 1) of \(pageCount)" }
   /// The outline row of the page being read: the last that starts on it or before it.
-  package var activeEntry: Int? { outline.lastIndex { $0.page <= page } }
+  package var activeEntry: Int? { outline.activeIndex(for: page) }
 
   /// Opens the document once per read, off the main thread as RelayBar does: PDFKit parses it and its untrusted actions
   /// are taken away there. A failure is kept to show in place of the pages, and find lets go of the PDF before.
@@ -84,8 +84,7 @@ import ReaderCore
   /// A clicked link in a PDF, taken as a link in a host's page is: a web or email link goes to the system, and any
   /// other is refused with the reader's notice.
   package nonisolated static func link(_ url: URL) -> ReaderLink {
-    ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "")
-      ? .external(url) : .refused(ReaderLinkNotice.refused(url))
+    PDFReading.isExternalLink(url) ? .external(url) : .refused(ReaderLinkNotice.refused(url))
   }
 
   /// The reader is left: a find under way stops and never answers.

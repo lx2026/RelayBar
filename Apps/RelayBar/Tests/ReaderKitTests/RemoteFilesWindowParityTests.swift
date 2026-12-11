@@ -280,7 +280,7 @@ extension RemoteFilesWindowParityTests {
     addTeardownBlock { await store.shutdown(); await client.shutdown(); _ = container }
     await store.start(modelContext: container.mainContext)
     await store.openRemote(host.source, path: "/photos")
-    store.mutations.deletionClock = { _ in try await Task.sleep(for: .seconds(60)) }
+    store.deletionClock = { _ in try await Task.sleep(for: .seconds(60)) }
     return (store, container)
   }
   private func node(_ store: LibraryStore, _ name: String) throws -> FileTree.Coordinator.Node {
@@ -296,7 +296,7 @@ extension RemoteFilesWindowParityTests {
     let host = RowHost()
     let store = try await rowStore(host)
     var heard: [String] = []
-    store.mutations.announce = { heard.append($0) }
+    store.announce = { heard.append($0) }
     let tree = FileTree.Coordinator(store)
     let notes = try node(store, "notes.md"), folder = FileTree.Coordinator.Node(path: "/photos/sub", name: "sub")
     XCTAssertEqual(tree.rowActions(notes).map(\.title), ["Open", "Export Exact Copy…", "Delete"])
@@ -310,18 +310,18 @@ extension RemoteFilesWindowParityTests {
     // Download Folder… on a folder row copies that folder, not the one on show.
     let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Parity.\(UUID())")
     addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
-    store.transfers.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in destination }, chooseExportFile: { _ in nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
     tree.rowActions(folder)[1].run()
-    try await waitUntil { store.transfers.transfer == nil && !store.fileWork.isFileOperation && store.notice?.message == "Downloaded sub" }
+    try await waitUntil { store.transfer == nil && !store.isFileOperation && store.notice?.message == "Downloaded sub" }
     let downloads = await host.downloads
     XCTAssertEqual(downloads, ["/photos/sub/"])
     // Delete on a row shows it, then deletes it with Undo; when it reaches the host VoiceOver hears it.
     XCTAssertFalse(tree.rowActions(try node(store, "data.bin"))[2].enabled, "Only documents and media are deleted, as before")
     let other = try node(store, "notes.md")
-    store.mutations.remoteDeletionDelay = .milliseconds(1)
-    store.mutations.deletionClock = { _ in }
+    store.remoteDeletionDelay = .milliseconds(1)
+    store.deletionClock = { _ in }
     tree.rowActions(other)[2].run()
     try await waitUntil { !heard.isEmpty }
     XCTAssertEqual(heard, ["Deleted notes.md."])
@@ -335,12 +335,12 @@ extension RemoteFilesWindowParityTests {
     let host = RowHost()
     let store = try await rowStore(host)
     var asked: [String] = []
-    store.transfers.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
+    store.panels = ReaderPanels(chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false },
                                 chooseFolderDownload: { _ in nil }, chooseExportFile: { asked.append($0.name); return nil },
                                 chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
     try await waitUntil { store.visiblePhotos.contains { $0.name == "data.bin" } && !store.isReadingFolder }
     // The tree as the window draws it, with its own key handling, off screen.
-    let view = NSHostingView(rootView: LibraryColumn(store: store).observingParts(of: store).frame(width: 260, height: 700))
+    let view = NSHostingView(rootView: LibraryColumn(store: store).frame(width: 260, height: 700))
     let window = QuietWindow(size: NSSize(width: 260, height: 700))
     window.contentView = view
     window.orderInOffscreen()
@@ -385,17 +385,17 @@ extension RemoteFilesWindowParityTests {
     let host = RowHost()
     let store = try await rowStore(host)
     var heard: [String] = []
-    store.mutations.announce = { heard.append($0) }
+    store.announce = { heard.append($0) }
     let menus = ReaderMenus(store: store)
     let edit = try XCTUnwrap(menus.menus().first { $0.title == "Edit" }?.submenu)
     let undo = try XCTUnwrap(edit.items.first { $0.keyEquivalent == "z" && $0.keyEquivalentModifierMask == .command })
     XCTAssertFalse(menus.validateMenuItem(undo), "Nothing to undo on a host")
-    store.mutations.deleteFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" }))
+    store.deleteFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes.md" }))
     XCTAssertEqual(store.notice?.message, "Deleting notes.md…")
     XCTAssertTrue(menus.validateMenuItem(undo))
     XCTAssertEqual(undo.title, "Undo Delete 1 Assets")
     menus.performCommand(undo)
-    XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
+    XCTAssertTrue(store.pendingDeletionItems.isEmpty)
     XCTAssertTrue(store.visiblePhotos.contains { $0.name == "notes.md" })
     XCTAssertEqual(heard, ["Deletion undone. No files were deleted."])
     XCTAssertFalse(menus.validateMenuItem(undo))

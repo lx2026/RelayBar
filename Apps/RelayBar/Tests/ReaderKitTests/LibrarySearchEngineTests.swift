@@ -287,7 +287,7 @@ final class LibrarySearchEngineTests: XCTestCase {
     defer { withExtendedLifetime(catalog) {} }
     let quickMeter = StallMeter()
     quickMeter.start()
-    let quick = try await store.searchState.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
+    let quick = try await store.quickOpenRows("fl9999", files: .init(lists: [files], rootID: rootID))
     await quickMeter.stop()
     XCTAssertEqual(quick.count, 46)
     print("Quick Open 100k main-actor stall", quickMeter.longest)

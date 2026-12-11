@@ -87,13 +87,13 @@ extension ReaderRemoteLink {
     }
   }
   func preview(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> HostPreview {
-    try await session(ReaderServices.SessionPreviews.self) { try await $0.preview(photo, pixels: pixels, priority: priority) }
+    try await session(ReaderServices.RelaySession.self) { try await $0.previews.preview(photo, pixels: pixels, priority: priority) }
   }
   func mutate(_ photo: PhotoItem, _ change: HostChange, root: String) async throws -> UUID? {
-    try await session(ReaderServices.SessionActions.self) { try await $0.mutate(photo, change, root: root) }
+    try await session(ReaderServices.RelaySession.self) { try await $0.actions.mutate(photo, change, root: root) }
   }
   func delete(_ photos: [PhotoItem], root: String) async -> [FileActionFailure] {
-    do { return try await session(ReaderServices.SessionActions.self) { await $0.delete(photos, root: root) } }
+    do { return try await session(ReaderServices.RelaySession.self) { await $0.actions.delete(photos, root: root) } }
     catch { return photos.map { FileActionFailure(photo: $0, reason: error.localizedDescription) } }
   }
 }

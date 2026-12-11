@@ -13,11 +13,7 @@ import SwiftUI
 /// them, and its outline in "On this page" beside them when it has one and there is room. Nothing else of PDFKit's
 /// own is shown: no toolbar and no thumbnails.
 struct PDFReader: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   let photo: PhotoItem
   let showsRail: Bool
   @StateObject private var model = PDFReaderModel()
@@ -181,7 +177,7 @@ enum PDFRail { case none, details, outline }
   var reading: PDFReading? { finder?.reading }
 
   /// The outline row of the page being read: the last that starts on it or before it.
-  var activeEntry: Int? { outline.lastIndex { $0.page <= page } }
+  var activeEntry: Int? { outline.activeIndex(for: page) }
 
   func load(_ photo: PhotoItem, previews: ReaderComposition, find: DocumentFind) async {
     let id = photo.fileStamp
@@ -289,18 +285,13 @@ enum PDFRail { case none, details, outline }
   }
 
   func go(_ index: Int) {
-    guard outline.indices.contains(index), let document = view.document, let page = document.page(at: outline[index].page) else { return }
-    let entry = outline[index]
-    if let point = entry.point { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
+    guard outline.indices.contains(index) else { return }
+    view.go(to: outline[index])
   }
 
   private func mark(_ current: PDFSelection?, _ matches: [PDFSelection], reveal: Bool) {
-    for match in matches { match.color = NSColor.findHighlightColor.withAlphaComponent(0.45) }
-    let place = reveal ? nil : PDFPlace(view, fit: view.fit)
-    view.highlightedSelections = matches.isEmpty ? nil : matches
-    view.setCurrentSelection(current, animate: false)
-    if let current, reveal { view.go(to: current) }
-    place?.restore(in: view)
+    view.applyFindMarks(current: current, matches: matches, reveal: reveal, fit: view.fit,
+                        highlightColor: NSColor.findHighlightColor.withAlphaComponent(0.45))
   }
 
   private func notePage() {
@@ -400,9 +391,7 @@ final class ReaderPDFView: PDFView {
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    displayMode = .singlePageContinuous
-    displayDirection = .vertical
-    displaysPageBreaks = true
+    configureReaderDefaults()
     acceptsDraggedFiles = false
     delegate = links
   }
@@ -431,7 +420,7 @@ final class ReaderPDFView: PDFView {
 final class PDFLinkPolicy: NSObject, PDFViewDelegate {
   var refuse: (String) -> Void = { _ in }
   func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { ScreenEffects.open(url) }
+    if PDFReading.isExternalLink(url) { ScreenEffects.open(url) }
     else { refuse(ReaderLinkNotice.refused(url)) }
   }
 }

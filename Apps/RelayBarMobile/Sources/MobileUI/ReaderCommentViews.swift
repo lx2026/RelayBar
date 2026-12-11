@@ -4,17 +4,9 @@ import MobileCore
 import ReaderCore
 import SwiftUI
 
-/// The Comments plugin's views in the mobile reader: its button with the list and the editor, and its notice.
-enum CommentsViews {
-  static let contribution = PageToolViewContribution(
-    id: CommentsTool.id,
-    button: { AnyView(CommentsButton(comments: $0 as! ReaderComments)) },
-    notice: { AnyView(CommentsNotice(comments: $0 as! ReaderComments)) })
-}
-
 /// The Comments button, while the host's files can be reached: the open comments' count, the list it opens and the
 /// editor for a passage chosen on the page.
-private struct CommentsButton: View {
+struct CommentsButton: View {
   @ObservedObject var comments: ReaderComments
   var body: some View {
     if comments.connected != nil {
@@ -41,7 +33,7 @@ private struct CommentsButton: View {
 }
 
 /// Why the last read or write of the comments failed.
-private struct CommentsNotice: View {
+struct CommentsNotice: View {
   @ObservedObject var comments: ReaderComments
   var body: some View {
     if let issue = comments.issue { Text(issue).secondaryText().padding(.horizontal) }
@@ -174,7 +166,7 @@ struct ReaderCommentList: View {
       }
       ForEach(Array(item.replies.enumerated()), id: \.offset) { _, reply in
         VStack(alignment: .leading, spacing: 3) {
-          Text([reply.author ?? "Reply", reply.created.map(Self.time)].compactMap { $0 }.joined(separator: " · "))
+          Text(CommentPageReport.replyHeader(for: reply, formatDate: Self.time))
             .secondaryText()
           Text(reply.body).mobileFont(15)
         }.padding(.leading, 12).overlay(alignment: .leading) { Rectangle().fill(HouseColor.line).frame(width: 2) }
@@ -200,11 +192,6 @@ struct ReaderCommentList: View {
   private static func time(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
 
   private func metadata(_ item: ReaderComment) -> String {
-    var parts = item.created.map { [Self.time($0)] } ?? []
-    if item.edited != nil { parts.append("Edited") }
-    if let lines = comments.located[item.id] ?? item.lines {
-      parts.append(lines.start == lines.end ? "Line \(lines.start)" : "Lines \(lines.start)–\(lines.end)")
-    }
-    return parts.joined(separator: " · ")
+    CommentPageReport.metadata(for: item, lines: comments.located[item.id], formatDate: Self.time)
   }
 }

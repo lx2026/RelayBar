@@ -443,8 +443,11 @@ final class DocumentPreviewTests: XCTestCase {
     XCTAssertFalse(renderer.loading)
     let afterFetches = await fixture.fetches
     XCTAssertEqual(priorFetches, afterFetches)
+    var reconnectErrors = 0
+    features.errorHandler = { _ in reconnectErrors += 1 }
     features.showDocument(photo, path: "report.html", location: .remote(source, "/project"))
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil(failing: "the failed reconnect did not report an error") { reconnectErrors > 0 }
+    features.errorHandler = nil
     let failedRetryRetained = try await renderer.webView.evaluateJavaScript("window.result") as? Int
     XCTAssertEqual(failedRetryRetained, 42, "A failed explicit reconnect must retain the last-good page")
     offer.restore(); await fixture.changeData()

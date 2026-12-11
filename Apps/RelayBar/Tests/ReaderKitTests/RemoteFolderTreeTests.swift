@@ -70,10 +70,17 @@ final class RemoteFolderTreeTests: XCTestCase {
   }
 
   @MainActor func testConcurrentExpansionDeduplicatesAndOneCancellationDoesNotCancelAnother() async throws {
-    let fixture = TreeFixture(delay: .milliseconds(40)), tree = index(fixture)
+    let gate = ListingGate(), fixture = TreeFixture(held: ["/photos": gate]), tree = index(fixture)
     let first = Task { try await tree.load("/photos") }
-    let second = Task { try await tree.load("/photos") }
-    try await Task.sleep(for: .milliseconds(10)); first.cancel()
+    await gate.arrived()
+    var secondStarted = false
+    let second = Task { secondStarted = true; return try await tree.load("/photos") }
+    try await waitUntil(failing: "second caller did not join the in-flight load") { secondStarted }
+    // Let `second` enter `tree.load` on MainActor and join `consumers` before cancelling `first`.
+    await Task.yield()
+    first.cancel()
+    await Task.yield()
+    await gate.open()
     do { _ = try await first.value; XCTFail("Expected cancellation") } catch {}
     _ = try await second.value
     let calls = await fixture.paths
@@ -138,17 +145,17 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertEqual(store.selectedFolderPath, "/photos/A")
     XCTAssertEqual(store.visiblePhotos.map(\.folderRelativePath), ["/photos/A"])
     store.setViewMode(.contactSheet)
-    XCTAssertTrue(store.mutations.canDelete)
-    await store.scans.setIncludesSubfolders(true)
-    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertTrue(store.canDelete)
+    await store.setIncludesSubfolders(true)
+    for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 2)
-    await store.scans.setIncludesSubfolders(false)
+    await store.setIncludesSubfolders(false)
     XCTAssertEqual(store.photos.count, 1)
     await store.setShowsRemoteFolders(false)
     XCTAssertNil(store.remoteFolders)
     XCTAssertNil(store.activeRootID)
     XCTAssertTrue(store.photos.isEmpty)
-    XCTAssertFalse(store.scans.isScanningSubfolders)
+    XCTAssertFalse(store.isScanningSubfolders)
     let reopened = makeRemoteStore(defaults: defaults, preferencesURL: storage)
     try await reopened.previews.start()
     XCTAssertFalse(reopened.showsRemoteFolders)
@@ -167,16 +174,18 @@ final class RemoteFolderTreeTests: XCTestCase {
     XCTAssertTrue(store.remoteLocations.isEmpty)
   }
   @MainActor func testNewNavigationAndStopRejectOldRecursiveResults() async throws {
-    let fixture = TreeFixture(delay: .milliseconds(15))
+    let gate = ListingGate(), fixture = TreeFixture(held: ["/photos/A": gate])
     let store = makeRemoteStore(remoteCatalogLoader: { .fixture() }, remoteFolderLoader: { try await fixture.load($1) })
     await store.openRemote(source, path: "/photos")
-    await store.scans.setIncludesSubfolders(true)
-    store.scans.stopSubfolderScan()
-    try await Task.sleep(for: .milliseconds(80))
+    await store.setIncludesSubfolders(true)
+    await gate.arrived()
+    store.stopSubfolderScan()
+    await gate.open()
+    try await waitUntil(failing: "the stopped subfolder scan did not settle") { !store.isScanningSubfolders }
     XCTAssertEqual(store.photos.count, 1)
-    XCTAssertNotNil(store.scans.subfolderScanIssue)
+    XCTAssertNotNil(store.subfolderScanIssue)
     await store.openRemote(source, path: "/photos/B")
-    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitUntil(failing: "B subfolder scan did not finish") { !store.isScanningSubfolders }
     XCTAssertTrue(store.photos.allSatisfy { $0.folderRelativePath == "/photos/B" })
   }
   func testLocalTreeIncludesEmptyFoldersAndDirectScope() throws {
@@ -204,37 +213,38 @@ final class RemoteFolderTreeTests: XCTestCase {
     for _ in 0..<100 where store.remoteFolders?.nodes["/photos/A"]?.isLoaded != true {
       try await Task.sleep(for: .milliseconds(5))
     }
-    await store.scans.setIncludesSubfolders(true)
-    for _ in 0..<100 where store.scans.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
+    await store.setIncludesSubfolders(true)
+    for _ in 0..<100 where store.isScanningSubfolders { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertEqual(store.photos.count, 4)
     let loadsBefore = await fixture.paths.count
     await store.openRemote(source, path: "/photos/A")
     let loadsAfter = await fixture.paths.count
     XCTAssertEqual(loadsAfter, loadsBefore, "Cached explicit open must not relist over SSH")
-    await store.scans.setIncludesSubfolders(false)
+    await store.setIncludesSubfolders(false)
     store.refresh()
     for _ in 0..<100 {
-      if await fixture.paths.count > loadsAfter, !store.scans.isScanning { break }
+      if await fixture.paths.count > loadsAfter, !store.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     let refreshedLoads = await fixture.paths.count
     XCTAssertGreaterThan(refreshedLoads, loadsAfter)
     store.remoteParent()
     for _ in 0..<100 {
-      if store.remotePath == "/photos", !store.scans.isScanning { break }
+      if store.remotePath == "/photos", !store.isScanning { break }
       try await Task.sleep(for: .milliseconds(5))
     }
   }
   @MainActor func testFailedSupersededAndHiddenOpensLeaveNoLibrary() async throws {
-    let fixture = TreeFixture(delay: .milliseconds(40), failing: "/photos/B")
+    let gate = ListingGate(), fixture = TreeFixture(failing: "/photos/B", held: ["/photos": gate])
     let suite = "ReaderHistory.\(UUID())", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = makeRemoteStore(defaults: defaults, remoteCatalogLoader: { .fixture() },
       remoteFolderLoader: { try await fixture.load($1) })
     let source = source
     let abandoned = Task { await store.openRemote(source, path: "/photos") }
-    try await Task.sleep(for: .milliseconds(5))
+    await gate.arrived()
     await store.openRemote(source, path: "/photos/A")
+    await gate.open()
     await abandoned.value
     await store.openRemote(source, path: "/photos/B")
     XCTAssertNotNil(store.remoteError)
@@ -247,9 +257,9 @@ final class RemoteFolderTreeTests: XCTestCase {
     })
     await store.openRemote(source, path: "/photos")
     await store.openRemote(source, path: "/photos")
-    XCTAssertEqual(store.rootFolder?.relativePath, "/photos")
+    XCTAssertEqual(store.remoteFolders?.rootPath, "/photos")
     XCTAssertNil(store.remoteError)
-    XCTAssertFalse(store.scans.isScanning)
+    XCTAssertFalse(store.isScanning)
     XCTAssertNil(store.errorMessage)
   }
   @MainActor func testExplicitOpenRetriesVerifiedDirectoryAndUsesItAsTheLibraryRoot() async throws {
@@ -263,7 +273,7 @@ final class RemoteFolderTreeTests: XCTestCase {
     await store.openRemote(source, path: alias)
     XCTAssertNil(store.remoteError)
     XCTAssertEqual(store.remotePath, target)
-    XCTAssertEqual(store.rootFolder?.relativePath, target)
+    XCTAssertEqual(store.remoteFolders?.rootPath, target)
     XCTAssertEqual(store.photos.first?.folderRelativePath, target)
   }
 
@@ -311,10 +321,15 @@ private actor TreeFixture {
   var paths: [String] = []
   let delay: Duration
   let failing: String?
-  init(delay: Duration = .zero, failing: String? = nil) { self.delay = delay; self.failing = failing }
+  let held: [String: ListingGate]
+  init(delay: Duration = .zero, failing: String? = nil, held: [String: ListingGate] = [:]) {
+    self.delay = delay; self.failing = failing; self.held = held
+  }
   func load(_ path: String) async throws -> ScanResult {
     paths.append(path)
+    if let gate = held[path] { await gate.wait() }
     if delay != .zero { try await Task.sleep(for: delay) }
+    try Task.checkCancellation()
     if path == failing { throw HostError("Permission denied") }
     let names = path == "/photos" ? ["A", "B"] : path == "/photos/A" ? ["deep"] : []
     let children = names.map { FolderNode(id: path + "/" + $0, name: $0, relativePath: path + "/" + $0, photoCount: 0, children: []) }

@@ -57,8 +57,8 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
     }
   }
 
-  /// A transfer has no deadline: it reports its bytes until it ends. A listing RelayBar has forgotten is made again
-  /// once, as a fetch does.
+  /// A transfer has no deadline: it reports its bytes until it ends. A folder RelayBar has not yet listed in this
+  /// session is listed once first.
   private func transfer(source: HostSource, listed folder: String, stale: HostError.Reason,
                         _ body: @escaping @MainActor @Sendable (RemoteHost) async throws -> Void) async throws {
     if case .failure(let refusal) = try await attempt(bounded: false, body) {

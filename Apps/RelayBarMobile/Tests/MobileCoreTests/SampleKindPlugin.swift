@@ -45,7 +45,7 @@ enum SampleKindPlugin {
     id: "test-sample-text", additions: [KindAddition(id: "test-sample-text", kind: "text", extensions: [textExt])])])
 
   /// A switchable plugin of the test target, mounted through the same plugins input: a feature of its own in each
-  /// place the reader runs, offering a typing field. The Plugins screens list it, with what it offers, from the
+  /// place the reader runs, offering a test contribution. The Plugins screens list it, with what it offers, from the
   /// placements and stamps the runtime reports, with no change to any screen.
   static let switchable = PluginDescriptor(
     id: "test-sample-switch", title: "Sample Switch", summary: "A plugin only the tests define.", symbol: "testtube.2",
@@ -53,7 +53,7 @@ enum SampleKindPlugin {
   static let field = "test-sample-field"
   static let screenPlugin = Plugin(describedBy: switchable, nodes: [
     .at(ReaderSite.self) { place in
-      // One field per place: the key is seen from nested places, so each gives its own id.
+      // One entry per place: the key is seen from nested places, so each gives its own id.
       [FeatureNode("test-sample.field") { SampleField(id: place == .localRoot ? field : "\(field) \(place)") }]
     }
   ])
@@ -71,12 +71,17 @@ enum SampleKindPlugin {
   }
 }
 
-/// The test-only plugin's feature: it gives one typing field while it runs.
+/// Test-only contribution key offered by `SampleField`.
+enum SampleOffers: ContributionKey {
+  typealias Entry = String
+}
+
+/// The test-only plugin's feature: it gives one test offer while it runs.
 struct SampleField: Feature {
   let id: String
-  @Contribute(ReaderKeys.TypingFields.self) var fields
+  @Contribute(SampleOffers.self) var offers
   @MainActor func run(_ context: FeatureContext) async throws {
-    try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
+    try offers.add(id, id: id)
   }
 }
 

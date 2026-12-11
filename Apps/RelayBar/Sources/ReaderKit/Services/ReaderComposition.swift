@@ -12,13 +12,11 @@ import SwiftData
 @MainActor
 final class DocumentRendererOwner {
     let client: any RemoteDocumentReading
-    /// The scripts of the tools on a page, installed in the page before it loads.
-    let scripts: [PageScript]
     private var current: DocumentRenderer?
-    init(client: any RemoteDocumentReading, scripts: [PageScript]) { self.client = client; self.scripts = scripts }
+    init(client: any RemoteDocumentReading) { self.client = client }
     var renderer: DocumentRenderer {
         if let current { return current }
-        let renderer = DocumentRenderer(client: client, scripts: scripts); current = renderer; return renderer
+        let renderer = DocumentRenderer(client: client); current = renderer; return renderer
     }
     func stop() { current?.stop() }
     func suspendRemote(_ message: String) { current?.suspendRemote(message) }
@@ -193,11 +191,10 @@ struct DocumentsFeature: Feature {
 
 /// The remote world's source: the session, while there is one.
 struct RemoteSourceFeature: Feature {
-    @Need(ReaderServices.SessionFiles.self) var files
-    @Need(ReaderServices.SessionPreviews.self) var previews
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.MediaSource.self) var source
 
-    func run(_ context: FeatureContext) async throws { source.set(.remote(ReaderRemoteMedia(files: files, previews: previews))) }
+    func run(_ context: FeatureContext) async throws { source.set(.remote(session)) }
 }
 
 // MARK: - The reader's features
@@ -235,24 +232,14 @@ public final class ReaderComposition: ObservableObject {
     var remotePlaybackRegistry: Registry { registries.remotePlayback }
     private let documentOwner: DocumentRendererOwner
     public var documentRenderer: DocumentRenderer { documentOwner.renderer }
-    /// The tools on the page the window shows, one of each its plugins declare, made with the reader: each is given
-    /// this composition. The page's messages for a tool, its context menu and the opening of a table or notebook reach
-    /// them through the renderer.
-    public private(set) lazy var pageTools: PageTools = {
-        let tools = PageTools(plugins.pageTools, services: [self])
+    /// Comments on the page the window shows, gated by the Comments plugin.
+    public private(set) lazy var comments: DocumentComments = {
+        let comments = DocumentComments(self)
         let renderer = documentRenderer
-        renderer.toolMessage = { [weak tools] in tools?.receive($0, body: $1) }
-        renderer.openingHint = { [weak tools] in tools?.opening() }
-        renderer.contextMenuItems = { [weak tools] in
-            (tools?.contextMenu ?? []).map { item in
-                let target = ToolMenuTarget(item.perform)
-                let menuItem = NSMenuItem(title: item.title, action: item.enabled ? #selector(ToolMenuTarget.run) : nil,
-                                          keyEquivalent: "")
-                menuItem.target = target; menuItem.representedObject = target; menuItem.isEnabled = item.enabled
-                return menuItem
-            }
-        }
-        return tools
+        renderer.commentsMessage = { [weak comments] in comments?.receive($0) }
+        renderer.openingHint = { [weak comments] in comments?.opening() }
+        renderer.contextMenuItems = { [weak comments] in comments?.contextMenuItems() ?? [] }
+        return comments
     }()
     /// The library window's store, which a tool on a page asks about the file on show.
     public internal(set) weak var libraryStore: LibraryStore?
@@ -324,6 +311,7 @@ public final class ReaderComposition: ObservableObject {
         self.runtime = runtime
         mount = runtime.mount(at: path)
         self.plugins = plugins
+        plugins.registerStaticActions(in: runtime)
         let kinds = plugins.catalog
         self.kinds = kinds
         files = fileFeatures ?? ReaderFileFeatures()
@@ -339,7 +327,7 @@ public final class ReaderComposition: ObservableObject {
         self.additionalFeatures = additionalFeatures
         remoteAccess = runtime.port(ReaderServices.RemoteAccess.self)
         playback = PlaybackController()
-        documentOwner = DocumentRendererOwner(client: link, scripts: plugins.pageTools.compactMap(\.script))
+        documentOwner = DocumentRendererOwner(client: link)
         files.attach(runtime); library.attach(runtime); media.attach(runtime, remoteRealm: mount.realm("remote"))
         remoteLibrary.attach(runtime)
         link.runtime = runtime
@@ -455,7 +443,6 @@ public final class ReaderComposition: ObservableObject {
                 FeatureNode("search") { HostLibrarySearchFeature(kinds: kinds) }
             }
         }
-        if place == .localRoot { plugins.actionNodes(enabled: choices.isEnabled) }
         plugins.place(.site(MacReaderSites.Formats.self, ReaderFormatsSite(place: place, kinds: kinds, document: parts?.document)),
                       .site(ReaderSite.self, place), enabled: choices.isEnabled)
     }
@@ -792,6 +779,16 @@ public final class ReaderComposition: ObservableObject {
         await documentRetirement?.value; await playbackRetirement?.value
     }
 
+    /// The text a search reads besides names: Markdown and plain text, and with Prompt Search on an image's companions
+    /// and PNG text. A library on a host is read through the host's realm, and only when the host can review its files.
+    func searchSources(remote: Bool, reviewLibrary: Bool) -> SearchSources {
+        if remote {
+            guard reviewLibrary else { return SearchSources() }
+            return runtime.service(ReaderServices.Search.self, realm: remoteRealm)?.current ?? SearchSources()
+        }
+        return runtime.service(ReaderServices.Search.self)?.current ?? SearchSources()
+    }
+
     /// Takes the reader's subtree out of the app's tree and waits for it to unload. Never waits past the deadline;
     /// whatever did not finish is logged.
     public func stop() async {
@@ -813,11 +810,4 @@ public final class ReaderComposition: ObservableObject {
         shutdownTask = task
         await task.value
     }
-}
-
-/// Runs a tool's context menu item.
-@MainActor private final class ToolMenuTarget: NSObject {
-    let action: @MainActor () -> Void
-    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
-    @objc func run() { action() }
 }

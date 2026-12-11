@@ -92,7 +92,7 @@ private func changed(_ before: [String: UInt64], _ after: [String: UInt64]) -> S
 @Test func aPluginBothAppsOfferHasOneTitleSummaryAndIcon() throws {
   let shared = [
     PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages, PreviewPlugins.promptSearch,
-    PaperAppearance.plugin,
+    PaperAppearance.plugin, CommentsTool.descriptor,
   ]
   for plugin in shared {
     let mine = try #require(MobileComposition.plugins.descriptors.first { $0.id == plugin.id })
@@ -337,7 +337,7 @@ extension OpeningHost: FileOpening {
     let stamped = core.runtime.graph.nodes.filter { $0.plugin == plugin.id }.map(\.id)
     #expect(stamped == [profile.realm + "/test-sample.field"])
     #expect(core.runtime.status(profile.realm + "/test-sample.field")?.phase == .active)
-    #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["TypingFields"])
+    #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["SampleOffers"])
     #expect(composer.row(plugin, hostRealms: nil, realmTitle: { _ in profile.host }).status?.text == "Running on " + profile.host)
     for folder in ["Sources/MobileCore", "Sources/MobileUI"] {
       let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -380,10 +380,10 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
     #expect(shippedOrder(rows.map { $0.rows.map(\.id) }) == orderAt8e6d4d5.map(\.1))
     // The plugins both apps have, defined once, stand in the same order in each: RelayBar checks the same.
     let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
-                  PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
+                  PreviewPlugins.promptSearch, CommentsTool.descriptor, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
     #expect(composer.plugins.filter { shared.contains($0) }.map(\.id) == shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
     #expect(shared.sorted(by: PluginComposer.declaredOrder).map(\.id)
-      == ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
+      == ["notebook-preview", "table-preview", "more-images", "prompt-search", "comments", "service-labels", "paper"])
     // Declared: by the heading's position, then the plugin's own.
     for group in composer.groups {
       #expect(group.plugins.map(\.position) == group.plugins.map(\.position).sorted())
@@ -457,5 +457,19 @@ private func shippedOrder(_ groups: [[String]]) -> [[String]] {
     unpin.action.start(unpin.context)
     #expect(!prefs.value.places(for: profile.id).contains { $0.path == folder })
     #expect(titles() == ["Retry", "Dismiss"])
+  }
+}
+
+@Test @MainActor func commentsCanBeSwitchedPerHostAndWithdrawsCommentAccess() async throws {
+  try await withDemo { core, profile, _ in
+    try await settle(core.runtime)
+    #expect(core.composer.plugins.contains(CommentsTool.descriptor))
+    #expect(core.runtime.service(CommentAccess.self, realm: profile.realm) != nil)
+    await core.composer.setHostChoice(.off, for: CommentsTool.descriptor, in: profile.realm)
+    try await settle(core.runtime)
+    #expect(core.runtime.service(CommentAccess.self, realm: profile.realm) == nil)
+    await core.composer.setHostChoice(.on, for: CommentsTool.descriptor, in: profile.realm)
+    try await settle(core.runtime)
+    #expect(core.runtime.service(CommentAccess.self, realm: profile.realm) != nil)
   }
 }

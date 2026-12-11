@@ -7,7 +7,7 @@ extension Plugin {
     title: { library, _ in library.store.filter == .archive ? "Restore Selected Assets" : "Archive Selected Assets" },
     symbol: { library, _ in library.store.filter == .archive ? "arrow.uturn.backward" : "archivebox" },
     tint: { _, _ in .standard },
-    help: { library, _ in library.store.mutations.groupedActionHelp ?? (library.store.filter == .archive ? "Restore selected groups" : "Move selected groups to Archive") },
+    help: { library, _ in library.store.groupedActionHelp ?? (library.store.filter == .archive ? "Restore selected groups" : "Move selected groups to Archive") },
     accessibilityLabel: { library, _ in library.store.filter == .archive ? "Restore" : "Archive" },
-    isEnabled: { library, _ in library.store.mutations.canArchive }, perform: { library, _ in library.store.mutations.archiveSelected() }))
+    isEnabled: { library, _ in library.store.canArchive }, perform: { library, _ in library.store.archiveSelected() }))
 }

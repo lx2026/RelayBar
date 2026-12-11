@@ -161,25 +161,3 @@ public enum SettingsValue: Codable, Equatable, Sendable {
         }
     }
 }
-
-/// A preference document that holds plugin settings.
-public protocol PluginSettingsDocument {
-    var pluginSettings: PluginSettings { get set }
-}
-
-extension PreferenceStore where Value: PluginSettingsDocument {
-    /// A plugin's settings, app-wide or for one scope.
-    public func settings<K: PluginSettingsKey>(_ key: K.Type, scope: String? = nil) -> K.Value {
-        scope.map { value.pluginSettings[key, scope: $0] } ?? value.pluginSettings[key]
-    }
-
-    /// Changes a plugin's settings, validated and written as every edit is.
-    public func update<K: PluginSettingsKey>(_ key: K.Type, scope: String? = nil,
-                                             _ change: (inout K.Value) throws -> Void) throws {
-        try update { document in
-            var current = scope.map { document.pluginSettings[key, scope: $0] } ?? document.pluginSettings[key]
-            try change(&current)
-            if let scope { document.pluginSettings[key, scope: scope] = current } else { document.pluginSettings[key] = current }
-        }
-    }
-}

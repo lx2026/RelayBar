@@ -125,3 +125,35 @@ Build 45's interface check exited 1 (167 passed, 9 failed, 14 skipped of 190); t
 - **Net Swift against `e0c57b23`.** Production −290, tests −286. The −1,500 target was not reached: what is left in the named layers is behaviour with real users.
 - **Seen by a person.** The Plugins legend no longer lists Refused; nothing else.
 - **Tests.** Shared 277, RelayBar 1,077, mobile 199 plus 14 XCTest cases passed with warnings as errors; parity has 0 rows to fix. No app was built for release, installed or launched.
+
+## Revised Task 120 execution (2026-12-11, build 54)
+
+Executed on feature branch `codex/phase-1b-2b-sleeps-and-store-cleanup` (based on `origin/main` `2bda51d4`) against the revised 2026-12-11 Task 120 specification.
+
+- **Changes landed in this slice:**
+  1. `LibraryStore` migrated to Swift `@Observable` with `OperationActivity` and manual forwarding removed; `StoreObservationTests` verifies search keystrokes, scan batches, and transfer progress ticks do not redraw unrelated views. Local folder children unified on `localFolders.results` and `FolderTreeBuilder` retired.
+  2. Confirmed-dead code and unused kernel primitives removed (`TypingFields`, `Slot.drained`, `ActionNeed.session`/`FileActionHost.session`, `PluginDescriptor.requires`, `Plugin.settings`, `PreferenceStore.settings/update`, dead `ReaderScanningFeature.scan`, unread `HostAssetResult.companions` in Swift and Python helper).
+  3. Cross-app sharing and internal deduplication landed for `DocumentReview` (`CommentsFile.mutated`, `CommentPageReport` anchoring/report helpers), `HouseStyle` (`Hairline`, `HouseClipboard`), `PreviewSupport` (`ImageThumbnail`), `ReaderCore` (`PDFReading` helpers, `KeyShortcut`/`SearchMatching` emphasis), `ObsidianMarkdownCompatibility.swift` (before/after WebKit rendered PNGs under `.build/markdown-check/{before,after}` for `ordinary-{light,dark}.png` and `extended-{light,dark}.png` are byte-for-byte identical, `diff -rq` exit 0), Mobile `HostWorkspace`/`PadWorkspace`, and Mac UI/tunnel/SFTP modules (with saved-tunnel JSON decode compatibility test).
+  4. Both open UX parity rows closed: mobile notebook/table files fall back to plain text when their preview node fails, and Comments uses one shared switchable `CommentsTool.descriptor` / `SharedPlugins.comments` in both apps (per-host `CommentAccess` on mobile, with `ReviewAccess` identity guarding and live page re-attach when toggled while a document is open).
+  5. `RemoteFileBroker` retains listings and libraries in memory for the opening session's lifetime (dropping 32-entry / 1-hour eviction while preserving all listing-authority checks and session scoping), and `RelayRemoteClient` drops stale-renewal/retry and 16-listing batch-split churn.
+  6. `ActionPlacementGoldenTests` captured against the prior `GiveActions` fibers before replacing static built-in action fibers with `FeatureRuntime.registerStatic`, then extended to assert zero `actions.*` fibers exist and to cover both root (`at: nil`) and `"reader"` (`at: "reader"`) mounts (switchable plugin actions remain dynamic); seven `Session*` keys collapsed into one `RelaySession`; single-implementation `PageTools` replaced with direct Comments wiring gated by the Comments plugin.
+- **Production Swift LOC (`Sources/`):**
+  - `cf63478` (pre-Task-120): 63,248 lines (253 files)
+  - `a277a317` (Task-120 peak): 75,644 lines (386 files)
+  - `origin/main` (PR #43): 73,188 lines (367 files)
+  - Current working tree (build 54 + mobile review fix): **70,390 lines (358 files)** — **−5,254 lines vs `a277a317`** (−2,798 lines vs `origin/main`).
+- **Automated checks (all exit 0, 0 failures):**
+  - `./scripts/test.sh all`: Python 22; `RelayTransport` 48; shared (`ReaderCoreTests` 11, `MarkdownRenderingTests` 59 with 2 skipped, `DocumentReviewTests` 55, `CompositionTests` 144 with 2 skipped); `RelayBarTests` 464 (39 skipped); `ReaderKitTests` 576 (18 skipped); `MobileCoreTests` 9 XCTest + 188 Swift Testing; `WebViewCheck` 11/11 PASS.
+  - `./scripts/test.sh parity`: 2 definitions, 36/36 fixture cases, 64 ledger rows, **0 rows to fix**.
+  - `plutil -lint Apps/RelayBar/Packaging/Info.plist Apps/RelayBarMobile/App/Info.plist`: OK.
+  - `git diff --check`: clean.
+  - iOS Simulator build (`xcodebuild -project Apps/RelayBarMobile/RelayBarMobile.xcodeproj -scheme RelayBarMobile -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/mobile-ios CODE_SIGNING_ALLOWED=NO build`): **BUILD SUCCEEDED**.
+- **Local install (RelayBar 2.0.0 build 54):**
+  - Notarized (`Accepted` by Apple with `AC_NOTARY`), stapled, backed up build 53 under `.build/app-backups/`, quit build 53 normally, installed into `/Applications/RelayBar.app`, and relaunched in background. (Follow-up edits after build 54 installation touch only MobileCore/MobileUI, comment text, tests, and docs; RelayBar compiled code is unchanged.)
+  - Verified on installed bundle: `codesign --verify --deep --strict` OK, `xcrun stapler validate` OK, `spctl --assess --type execute` accepted (`Notarized Developer ID`), `RELAYBAR_BUILT_APP=/Applications/RelayBar.app` `ProductNameTests` 3/3 passed, owner `com.lx2026.RelayBar` defaults SHA-256 unchanged and preference files untouched.
+  - Installed `--check-remote-files` against a live host: all 8 steps passed (home 0.90 s, list 0.07 s answered through helper, upload 0.52 s, find 0.06 s, fetch 0.24 s bytes match, download 0.09 s bytes match, delete 0.06 s, gone 0.06 s; exit 0). Against `nonexistent.invalid /tmp`: failed cleanly with exit 1.
+- **Unproven / remaining before archiving Task 120:**
+  - **Work 3 remaining:** Comments session controllers (`DocumentComments` vs `ReaderComments`) and comment row views, WebKit configuration/link routing (`ReaderLink` remains mobile-only), and PDF controllers (`PDFReaderModel` vs `ReaderPDF`) are still separate per app beyond the shared helpers extracted in this slice.
+  - **Work 6 remaining:** `ReaderComposition.swift` still keeps its 23 core `FeatureNode` wrappers; flattening non-switchable core services into direct setup remains open.
+  - `/Applications/RelayBar.app/Contents/MacOS/RelayBar --check-interface --pictures .build/interface-check/54` was not started while the owner was active at the Mac (HID idle 0 s) and remains unproven on build 54 until run under its 5-minute idle rule.
+  - Physical iPhone/iPad UI checks on the revised tree (notebook/table text fallback, per-host Comments toggle, and direct Comments wiring) have not been run on a device.

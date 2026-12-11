@@ -19,8 +19,6 @@ public enum LibraryPlace: Hashable, Sendable {
 /// `childFolders`).
 @MainActor protocol FolderIndex: AnyObject {
   var place: LibraryPlace { get }
-  /// What the library can do, each as a service the window hands out to its parts; one it lacks is absent.
-  var services: LibraryServices { get }
   /// The folder the tree starts from.
   var rootFolder: String { get }
   /// Counts every change to what the tree holds.

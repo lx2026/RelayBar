@@ -131,7 +131,7 @@ final class InterfaceCheckTests: XCTestCase {
         let file = library.appendingPathComponent(plain.name)
         store.selectFile(plain)
         store.inspect(plain)
-        await store.mutations.deleteSelection()
+        await store.deleteSelection()
         XCTAssertNil(InterfaceCheckDriver.trashUndone(store, file: file, undoCount: 0))
         try await closeAndReturn()
         let undo = NSMenuItem()
@@ -169,10 +169,10 @@ final class InterfaceCheckTests: XCTestCase {
         let bare = NSTableCellView()
         bare.setAccessibilityLabel(document.name)
         XCTAssertNil(InterfaceCheckDriver.treeGivesDetail(bare, detail: LibraryStore.treeDetail(document)))
-        XCTAssertNil(InterfaceCheckDriver.rowOffers(bare, delete: store.mutations.deleteTitle))
+        XCTAssertNil(InterfaceCheckDriver.rowOffers(bare, delete: store.deleteTitle))
         XCTAssertNotNil(InterfaceCheckDriver.treeGivesDetail(cell, detail: LibraryStore.treeDetail(document)),
                         "the row reads \(cell.accessibilityLabel() ?? "nothing")")
-        XCTAssertEqual(InterfaceCheckDriver.rowOffers(cell, delete: store.mutations.deleteTitle),
+        XCTAssertEqual(InterfaceCheckDriver.rowOffers(cell, delete: store.deleteTitle),
                        "Open, Export Exact Copy…, Move to Trash")
 
         let folder = "Folder"
@@ -203,7 +203,7 @@ final class InterfaceCheckTests: XCTestCase {
 
         let destination = library.deletingLastPathComponent().appendingPathComponent("exported-\(document.name)")
         XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: destination))
-        await store.transfers.export(document, to: ExportDestination(chosen: destination))
+        await store.export(document, to: ExportDestination(chosen: destination))
         XCTAssertNotNil(InterfaceCheckDriver.revealOffered(store, file: destination), "the notice offers Reveal in Finder")
         XCTAssertNil(InterfaceCheckDriver.revealOffered(store, file: library), "only for the copy made")
 
@@ -230,7 +230,7 @@ final class InterfaceCheckTests: XCTestCase {
 
     /// Removing the copy's preferences removes only a domain that ends in the check's suffix, and leaves no file.
     /// The domains are written and read by the `defaults` tool, another process, as the copy is.
-    func testOnlyTheCopysPreferencesAreRemoved() throws {
+    func testOnlyTheCopysPreferencesAreRemoved() async throws {
         let copy = "com.lx2026.RelayBar.tests-\(UUID().uuidString)\(InterfaceCheck.identifierSuffix)"
         let other = "com.lx2026.RelayBar.tests-\(UUID().uuidString)"
         let preferences = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences")
@@ -243,7 +243,7 @@ final class InterfaceCheckTests: XCTestCase {
         InterfaceCheck.Copy.removeDefaults(other)
         XCTAssertNil(try Self.defaults("read", copy, "kept"))
         XCTAssertEqual(try Self.defaults("read", other, "kept"), "value")
-        Thread.sleep(forTimeInterval: 2)
+        try await Task.sleep(for: .seconds(2))
         XCTAssertFalse(FileManager.default.fileExists(atPath: preferences.appendingPathComponent("\(copy).plist").path),
                        "no emptied file comes back")
     }

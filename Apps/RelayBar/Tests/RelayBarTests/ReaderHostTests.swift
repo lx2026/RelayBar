@@ -182,7 +182,7 @@ final class ReaderHostTests: XCTestCase {
             ("RelayBar", "About RelayBar", "", []), ("RelayBar", "Settings…", ",", command), ("RelayBar", "Plugins…", "", []),
             ("RelayBar", "Quit RelayBar", "q", command),
             ("File", "Open Quickly…", "o", command), ("File", "Open Folder…", "o", [.command, .shift]), ("File", "Close", "w", command),
-            ("Edit", session.store.mutations.undoTitle, "z", command), ("Edit", "Cut", "x", command), ("Edit", "Copy", "c", command),
+            ("Edit", session.store.undoTitle, "z", command), ("Edit", "Cut", "x", command), ("Edit", "Copy", "c", command),
             ("Edit", "Paste", "v", command), ("Edit", "Select All", "a", command),
             ("Edit", "Add Comment", "m", [.command, .option]), ("Edit", "Find…", "f", command), ("Edit", "Find Next", "g", command),
             ("Edit", "Find Previous", "g", [.command, .shift]), ("Edit", "Search Library…", "f", [.command, .shift]),
@@ -418,14 +418,13 @@ final class ReaderHostTests: XCTestCase {
         XCTAssertTrue(fixture.app.reader === session, "the same reader")
 
         await store.openRoot(folder)
-        if let comments = store.previews.pageTools.first(DocumentComments.self) {
-            let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
-            comments.draft = draft
-            await fixture.app.showStartPage()
-            XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
-            XCTAssertEqual(comments.draft, draft)
-            comments.draft = nil
-        }
+        let comments = store.previews.comments
+        let draft = DocumentComments.Draft(quote: .init(exact: "Notes"), place: .init(), position: nil, geometry: .init(rect: .zero), text: "")
+        comments.draft = draft
+        await fixture.app.showStartPage()
+        XCTAssertNotNil(store.activeRootID, "a comment being written keeps its folder")
+        XCTAssertEqual(comments.draft, draft)
+        comments.draft = nil
     }
 
     /// Each way of asking for the file window logs one line that names it, and no path or host.

@@ -22,7 +22,6 @@ extension Plugin {
       .declare(MobileDeclarations.PinsPlaces.self, true),
       .declare(PluginEffect.self, "Pins from a file's menu and the reader's bar", needs: "saved-files"),
     ],
-    settings: [PinnedPlacesSettings.self],
     parts: [PluginActions([MobileActions.pinPlace, MobileActions.movePlaceUp, MobileActions.movePlaceDown])],
     nodes: [
       .at(MobileSites.HostLocations.self) { place in

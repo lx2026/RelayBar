@@ -445,15 +445,7 @@ struct ServicePage: View {
           Button("Forward") { browser.web?.goForward() }.disabled(browser.web?.canGoForward != true)
           Button("Find on Page") { finding = true }
           Button("Copy Address") {
-            let url = browser.web?.url?.absoluteString
-            #if os(iOS)
-              UIPasteboard.general.string = url
-            #else
-              if let url {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(url, forType: .string)
-              }
-            #endif
+            if let url = browser.web?.url?.absoluteString { HouseClipboard.copy(url) }
           }
           if address.destination == nil, routes.contains(.localhost), address.scheme == "http" {
             if browser.route == .localhost {

@@ -1,18 +1,24 @@
+import Composition
 import DocumentReview
 import Foundation
 import PreviewSupport
 
-/// Comments, a tool on a page, as both apps have it: its script, the files a host keeps comments for, its button and
-/// how a table or notebook with comments opens. The comments file, its rules and the page script are in
-/// `DocumentReview`. Each app's Comments plugin makes the tool and draws its views; the reader screens never name it.
+/// Comments as both apps share it: its switchable plugin descriptor, the files a host keeps comments for, its button
+/// and how a table or notebook with comments opens. The comments file, its rules and the page script are in
+/// `DocumentReview`.
 public enum CommentsTool {
     public static let id = "comments"
-    public static let script = PageScript(source: CommentsScript.source, message: CommentsScript.message)
 
-    /// The reader part that declares the tool, made by `make` for each reader screen.
-    public static func part(make: @escaping @MainActor @Sendable (PageToolContext) -> any PageTool) -> ReaderExtension {
-        ReaderExtension(id: id, pageTools: [PageToolDefinition(id: id, script: script, make: make)])
-    }
+    /// The shared switchable plugin descriptor used by both RelayBar and RelayBarMobile.
+    public static let descriptor = PluginDescriptor(
+        id: id,
+        title: "Comments",
+        summary: "Attach comments to passages of a document. They are saved beside it, for a coding agent or a person with a terminal to read.",
+        symbol: "text.bubble",
+        isOnByDefault: true,
+        group: .pages,
+        position: 60
+    )
 
     /// Whether a host keeps comments for a file at `path`: a document of a kind comments are kept for.
     public static func takesComments(path: String) -> Bool {
@@ -57,4 +63,13 @@ public enum CommentsTool {
             Task { @MainActor in try? await Task.sleep(for: limit); once.finish(nil) }
         }
     }
+}
+
+public extension SharedPlugins {
+    /// Comments as shared across RelayBar and RelayBarMobile: one descriptor and one declaration needing the
+    /// place's `comments` node.
+    static let comments = Plugin(
+        describedBy: CommentsTool.descriptor,
+        declares: [.declare(ReaderDeclarations.Comments.self, true, needs: "comments")]
+    )
 }

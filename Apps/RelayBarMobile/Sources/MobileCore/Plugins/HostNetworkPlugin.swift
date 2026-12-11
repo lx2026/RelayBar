@@ -20,7 +20,6 @@ extension Plugin {
   package static let hostNetwork = Plugin(
     describedBy: networkPlugin,
     declares: [.declare(MobileDeclarations.ReachesOtherMachines.self, true, needs: "routes.network")],
-    settings: [HostNetworkSettings.self],
     nodes: [
       .at(MobileSites.HostFormats.self) { place in
         guard let host = place.host else { return [] }

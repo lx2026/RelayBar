@@ -307,8 +307,16 @@ struct ReadRequest {
     let key = CacheIdentity(
       profile: profile.id, account: profile.account, fingerprint: identity.fingerprint, path: path)
     guard let descriptor = registry.descriptor(for: path) else {
-      // A kind no format reads, which a plugin declares with a viewer, is read whole within that viewer's limit.
       let kind = kind(of: path)
+      // While Notebook Preview or Table Preview is on but its preview node is down, read the file as plain text,
+      // matching RelayBar.
+      if kind.id == Format.notebook.kind || kind.id == Format.table.kind {
+        let limit = Int(Format.text.descriptor(placeKinds).maximumBytes)
+        let entry = try await cache.load(key, files: files, limit: limit, keepsAtMost: nil, held: holding)
+        let doc = try await Format.text.render(path: path, file: entry, kinds: kinds, form: place.form)
+        return try record(doc, entry: entry, format: Format.text.rawValue)
+      }
+      // A kind no format reads, which a plugin declares with a viewer, is read whole within that viewer's limit.
       guard kind.id != .file, Format(rawValue: kind.id.rawValue) == nil, let viewer = placeKinds.catalog.viewer(kind.viewer)
       else {
         throw CompositionError("No preview for this format.")

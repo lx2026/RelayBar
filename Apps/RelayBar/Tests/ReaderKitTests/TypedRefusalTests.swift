@@ -3,9 +3,9 @@ import Foundation
 import XCTest
 @testable import ReaderKit
 
-/// The reader retries a refused call by the reason RelayBar gives, not by the words of its message (Task 115). Each
-/// test words the refusal differently from RelayBar's sentence and expects the same retry; a refusal in RelayBar's
-/// own words but without the reason is not retried.
+/// The reader decides retries by the typed reason RelayBar gives, not by the words of its message (Task 115).
+/// With session-lifetime broker listings (Task 120), transfers (upload/download into an unlisted folder) relist once
+/// on `.staleUpload`/`.staleDownload`, while fetch, preview, archive, and delete fail closed without hidden relisting.
 final class TypedRefusalTests: XCTestCase {
   private let source = HostSource(id: String(repeating: "e", count: 64), name: "Typed")
   private var scratch: URL!
@@ -45,113 +45,44 @@ final class TypedRefusalTests: XCTestCase {
     await busy.shutdown()
   }
 
-  // MARK: Delete after a stale listing
+  // MARK: Delete, fetch, preview, archive fail closed without hidden relisting
 
-  func testADeleteRefusedAsStaleIsResentAfterRelistingWhateverTheWords() async throws {
-    let host = RefusingHost(refusal: HostError("The folder moved on; list it again.", reason: .staleDelete))
-    let client = client(host)
-    let photos = try await client.list(source: source, path: "/photos").photos
-    let failures = await client.delete(photos, root: "/photos")
-    XCTAssertTrue(failures.isEmpty, "\(failures.map(\.reason))")
-    let (lists, deletes) = await (host.lists, host.deletes)
-    XCTAssertEqual(lists, 2, "The folder is listed again once")
-    XCTAssertEqual(deletes.count, 2, "The delete is sent again after the listing")
-    guard deletes.count == 2 else { return }
-    XCTAssertEqual(Set(deletes[1].map(\.path)), ["/photos/a.jpg", "/photos/b.jpg"])
-    XCTAssertNotEqual(deletes[0].first?.listingID, deletes[1].first?.listingID, "The resent delete names the new listing")
-    await client.shutdown()
-  }
-
-  func testADeleteRefusalInRelayBarsWordsButWithoutTheReasonIsNotResent() async throws {
-    let host = RefusingHost(refusal: HostError("Refresh this remote folder before deleting."))
-    let client = client(host)
-    let photos = try await client.list(source: source, path: "/photos").photos
-    let failures = await client.delete(photos, root: "/photos")
+  func testDeleteFetchPreviewAndArchiveRefusalsFailClosedWithoutRelisting() async throws {
+    let deleteHost = RefusingHost(refusal: HostError("Refresh this remote folder before deleting.", reason: .staleDelete))
+    let deleteClient = client(deleteHost)
+    let photos = try await deleteClient.list(source: source, path: "/photos").photos
+    let failures = await deleteClient.delete(photos, root: "/photos")
     XCTAssertEqual(Set(failures.map(\.reason)), ["Refresh this remote folder before deleting."])
-    let (lists, deletes) = await (host.lists, host.deletes)
-    XCTAssertEqual(lists, 1)
-    XCTAssertEqual(deletes.count, 1, "Without the reason the delete fails closed")
-    await client.shutdown()
-  }
+    let (deleteLists, deletes) = await (deleteHost.lists, deleteHost.deletes)
+    XCTAssertEqual(deleteLists, 1)
+    XCTAssertEqual(deletes.count, 1)
+    await deleteClient.shutdown()
 
-  /// The resend goes only when every entry and every companion is as the person saw it.
-  func testADeleteAfterAStaleListingIsResentOnlyWhenEveryEntryAndCompanionIsUnchanged() async throws {
-    for change in [RefusingHost.Change.entry, .companion, .companionAdded, .gone] {
-      let host = RefusingHost(refusal: HostError("Stale.", reason: .staleDelete), change: change)
-      let client = client(host)
-      let photos = try await client.list(source: source, path: "/photos").photos
-      let failures = await client.delete(photos, root: "/photos")
-      XCTAssertEqual(failures.count, 2, "\(change)")
-      XCTAssertTrue(failures.allSatisfy { $0.reason == "The remote asset changed. Refresh before deleting." }, "\(change)")
-      let deletes = await host.deletes
-      XCTAssertEqual(deletes.count, 1, "Nothing is resent when \(change) changed")
-      await client.shutdown()
-    }
-  }
-
-  // MARK: Fetch and preview
-
-  func testAFetchRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
-    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
-    let client = client(host)
-    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
-    let resolved = try await client.resolve(photo)
-    XCTAssertEqual(try Data(contentsOf: resolved.url), Data("image-bytes!".utf8))
-    let (lists, fetches) = await (host.lists, host.fetches)
-    XCTAssertEqual(lists, 2)
-    XCTAssertEqual(fetches, 2)
-    await client.shutdown()
-  }
-
-  func testAPreviewRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
-    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
-    let client = client(host)
-    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
-    let preview = try await client.preview(photo, pixels: 512)
-    XCTAssertEqual(preview.fingerprint, "preview")
-    let (lists, previews) = await (host.lists, host.previews)
-    XCTAssertEqual(lists, 2)
-    XCTAssertEqual(previews, 2)
-    await client.shutdown()
-  }
-
-  func testAFetchRefusalInRelayBarsWordsButWithoutTheReasonIsNotMadeAgain() async throws {
-    let host = RefusingHost(refusal: HostError("Refresh this remote folder before downloading."))
-    let client = client(host)
-    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
-    do { _ = try await client.resolve(photo); XCTFail("A refusal without the reason is not retried") }
-    catch { XCTAssertEqual(error.localizedDescription, "Refresh this remote folder before downloading.") }
-    let (lists, fetches) = await (host.lists, host.fetches)
-    XCTAssertEqual(lists, 1)
-    XCTAssertEqual(fetches, 1)
-    await client.shutdown()
-  }
-
-  // MARK: Archive
-
-  func testAnArchiveRefusedAsStaleIsMadeAgainAfterRelistingWhateverTheWords() async throws {
-    let host = RefusingHost(refusal: HostError("Listing forgotten.", reason: .staleDownload))
-    let client = client(host)
-    let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
-    _ = try await client.mutate(photo, .archive, root: "/photos")
-    let (lists, changes) = await (host.lists, host.changes)
-    XCTAssertEqual(lists, 2)
-    XCTAssertEqual(changes, 2)
-    await client.shutdown()
-  }
-
-  func testAnArchiveRefusalWithoutTheReasonAndARestoreWithItAreNotMadeAgain() async throws {
-    for (refusal, change) in [(HostError("Refresh this remote folder before downloading."), HostChange.archive),
-                              (HostError("Listing forgotten.", reason: .staleDownload), .restore)] {
+    for refusal in [HostError("Refresh this remote folder before downloading."), HostError("Listing gone.", reason: .staleDownload)] {
       let host = RefusingHost(refusal: refusal)
       let client = client(host)
       let photo = try await client.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
-      do { _ = try await client.mutate(photo, change, root: "/photos"); XCTFail("\(change) is not retried") }
+      do { _ = try await client.resolve(photo); XCTFail("Fetch is not retried") }
       catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
-      let (lists, changes) = await (host.lists, host.changes)
-      XCTAssertEqual(lists, 1, "\(change)")
-      XCTAssertEqual(changes, 1, "\(change)")
+      do { _ = try await client.preview(photo, pixels: 512); XCTFail("Preview is not retried") }
+      catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
+      let (lists, fetches, previews) = await (host.lists, host.fetches, host.previews)
+      XCTAssertEqual(lists, 1)
+      XCTAssertEqual(fetches, 1)
+      XCTAssertEqual(previews, 1)
       await client.shutdown()
+
+      for change in [HostChange.archive, .restore] {
+        let changeHost = RefusingHost(refusal: refusal)
+        let changeClient = self.client(changeHost)
+        let target = try await changeClient.list(source: source, path: "/photos").photos.first { $0.name == "a.jpg" }!
+        do { _ = try await changeClient.mutate(target, change, root: "/photos"); XCTFail("\(change) is not retried") }
+        catch { XCTAssertEqual(error.localizedDescription, refusal.message) }
+        let (changeLists, changes) = await (changeHost.lists, changeHost.changes)
+        XCTAssertEqual(changeLists, 1)
+        XCTAssertEqual(changes, 1)
+        await changeClient.shutdown()
+      }
     }
   }
 

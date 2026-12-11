@@ -4,7 +4,7 @@ import XCTest
 @testable import ReaderKit
 
 final class RemoteBatchDeleteTests: XCTestCase {
-  func testRecursiveBatchRenewsWithinRetainedListingLimit() async throws {
+  func testRecursiveBatchAcrossManyFoldersUsesOneRequest() async throws {
     let fixture = RetainedDeleteFixture()
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: fixture.host)
     let source = HostSource(id: String(repeating: "c", count: 64), name: "Fixture")
@@ -13,7 +13,7 @@ final class RemoteBatchDeleteTests: XCTestCase {
     let failures = await client.delete(photos, root: "/photos")
     XCTAssertTrue(failures.isEmpty)
     let invocations = await fixture.invocations
-    XCTAssertEqual(invocations, 5, "Bounded groups of listings must not become per-file delete jobs")
+    XCTAssertEqual(invocations, 1, "All 70 folders fit in one session-retained batch request")
   }
   func testHundredAssetsUseOneRequestAndReturnIndividualFailures() async throws {
     let fixture = BatchDeleteFixture()
@@ -30,13 +30,12 @@ final class RemoteBatchDeleteTests: XCTestCase {
 }
 
 private actor RetainedDeleteFixture {
-  var retained: [UUID] = [], invocations = 0
+  var retained: Set<UUID> = [], invocations = 0
   nonisolated var host: RemoteHost {
     HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), mutations: MutationDouble(delete: { _, targets in try await self.delete(targets) }))
   }
   private func list(_ path: String) -> HostListing {
-    let id = UUID(); retained.append(id)
-    if retained.count > 32 { retained.removeFirst() }
+    let id = UUID(); retained.insert(id)
     return HostListing(id: id, entries: [HostEntry(name: "a.png", path: path + "/a.png", directory: false, size: 12, modified: "same", fingerprint: "same")])
   }
   private func delete(_ targets: [HostDeleteTarget]) throws -> [HostDeleteOutcome] {

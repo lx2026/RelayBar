@@ -352,6 +352,7 @@ struct ReaderFeature: Feature {
   ) throws {
     kinds = plugins.catalog
     mountedPlugins = plugins
+    plugins.registerStaticActions(in: runtime)
     preferences = PreferenceStore(
       url: directory.appendingPathComponent("preferences.json"), initial: Preferences()
     ) { value in
@@ -483,7 +484,6 @@ struct ReaderFeature: Feature {
     let app = MobilePluginPlace(
       host: nil, choices: choices, preferences: preferences, pins: pins, policy: policy, searchDirectory: searchDirectory,
       kinds: kinds)
-      mounted.actionNodes(enabled: choices.plugins.isEnabled)
       mounted.place(.site(PluginSites.AppRoot.self), enabled: choices.plugins.isEnabled)
       FeatureNode("preview-formats") { PreviewFormatsFeature() }
       FeatureNode("built-in-entries") { BuiltInEntries() }
@@ -503,7 +503,7 @@ struct ReaderFeature: Feature {
             AuthenticationPort.self, Sections.self,
             Locations.self, ReaderKeys.FileActions.self, ReaderKeys.SearchTextSources.self, ReaderKeys.SearchReads.self,
             ThumbnailLimit.self,
-            DocumentObservers.self,
+            DocumentObservers.self, CommentAccess.self,
             WebRoutes.self, WebUpstream.self, PinnedServices.self, ServiceLabellers.self,
           ]
         ) {

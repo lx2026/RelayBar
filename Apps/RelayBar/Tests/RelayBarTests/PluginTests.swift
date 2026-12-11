@@ -662,7 +662,8 @@ final class PluginTests: XCTestCase {
         // Four probes are in flight and two wait for a place. The plugin goes off; the held probes
         // answer afterwards. Unloading must finish, and no late answer may be recorded.
         let unloading = Task { try await app.setPlugin(PreviewPlugins.websiteLabels, enabled: false) }
-        try await Task.sleep(for: .milliseconds(100))
+        let withdrew = await waitUntil(seconds: 4) { app.serviceLabels == nil }
+        XCTAssertTrue(withdrew)
         probe.open()
         try await unloading.value
         XCTAssertNil(app.serviceLabels)

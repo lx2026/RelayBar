@@ -34,6 +34,5 @@ final class PluginDependencyTests: XCTestCase {
             await fixture.app.runtime.settled()
         }
         XCTAssertEqual(needs, [])
-        XCTAssertTrue(RelayBarComposition.plugins.descriptors.allSatisfy { $0.requires.isEmpty })
     }
 }

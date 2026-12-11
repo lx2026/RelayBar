@@ -78,14 +78,7 @@ struct SettingsContent: View {
               }
             }
           }
-          Button("Copy") {
-            #if os(iOS)
-              UIPasteboard.general.string = key
-            #else
-              NSPasteboard.general.clearContents()
-              NSPasteboard.general.setString(key, forType: .string)
-            #endif
-          }.disabled(key.isEmpty)
+          Button("Copy") { HouseClipboard.copy(key) }.disabled(key.isEmpty)
         }.padding().card()
         Text("About").secondaryText()
         Text(

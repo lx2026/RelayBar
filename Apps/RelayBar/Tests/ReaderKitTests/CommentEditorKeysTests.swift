@@ -45,11 +45,11 @@ final class CommentEditorKeysTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition(fileFeatures: ReaderFileFeatures(operations: operations)))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<400 where store.visiblePhotos.count < 3 || store.scans.isScanning { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<400 where store.visiblePhotos.count < 3 || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
     store.selectFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "a.md" }))
-    store.mutations.deleteSelected()
-    for _ in 0..<400 where !store.mutations.canUndoTrash { try await Task.sleep(for: .milliseconds(5)) }
-    XCTAssertTrue(store.mutations.canUndoTrash)
+    store.deleteSelected()
+    for _ in 0..<400 where !store.canUndoTrash { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertTrue(store.canUndoTrash)
     let before = listing(root)
 
     let window = QuietWindow(size: NSSize(width: 400, height: 200), styleMask: [.titled])
@@ -100,7 +100,7 @@ final class CommentEditorKeysTests: XCTestCase {
 
     XCTAssertEqual(listing(root), before, "no file in the library changed")
     XCTAssertEqual(restores.withLock { $0 }, 0, "Undo Trash never ran")
-    XCTAssertTrue(store.mutations.canUndoTrash)
+    XCTAssertTrue(store.canUndoTrash)
     await store.shutdown()
   }
 }

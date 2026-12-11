@@ -28,10 +28,8 @@ import WebKit
   @Published public private(set) var displayedDocument: DisplayedDocument?
   /// Counts the pages that finished loading, so a tool on the page finds its marks once a page is complete.
   @Published public private(set) var finishedLoads = 0
-  /// Receives a message from a page tool's script for the page on show, by the script's message name. Never called
-  /// for the page's own world.
-  public var toolMessage: ((String, [String: Any]) -> Void)?
-  private let toolMessages: Set<String>
+  /// Receives a message from the comments script for the page on show. Never called for the page's own world.
+  public var commentsMessage: (([String: Any]) -> Void)?
   /// Items the reader adds to the top of the page's context menu.
   public var contextMenuItems: (() -> [NSMenuItem])? {
     get { (webView as? ReaderDocumentWebView)?.extraMenuItems }
@@ -55,9 +53,7 @@ import WebKit
   /// Told the notice for a link the reader will not open, such as a wiki link or a tag (Task 109).
   public var onRefusedLink: ((String) -> Void)?
   /// Receives a code block's text from its Copy link; replaceable so tests leave the real pasteboard alone.
-  var copyToPasteboard: (String) -> Void = { text in
-    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-  }
+  var copyToPasteboard: (String) -> Void = { HouseClipboard.copy($0) }
   private var source: DocumentResources?
   private var location: DocumentLocation?
   private var path: String?
@@ -122,10 +118,8 @@ import WebKit
   private var paperObservation: AnyCancellable?
   private var motionObservation: AnyCancellable?
 
-  /// `scripts`: the scripts of the tools on a page, run in the reader's own world of every page.
-  public init(client: (any RemoteDocumentReading)? = nil, scripts: [PageScript] = []) {
+  public init(client: (any RemoteDocumentReading)? = nil) {
     self.client = client
-    toolMessages = Set(scripts.map(\.message))
     super.init()
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
@@ -150,12 +144,10 @@ import WebKit
       config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                                               forMainFrameOnly: true, in: .defaultClient))
     }
-    // The tools on a page use the same isolated world: the page never sees a tool, its script or its handler.
-    for script in scripts {
-      config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: script.message)
-      config.userContentController.addUserScript(WKUserScript(source: script.source, injectionTime: .atDocumentEnd,
-                                                              forMainFrameOnly: true, in: .defaultClient))
-    }
+    // Comments use the same isolated world: the page never sees its script or its handler.
+    config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: CommentsScript.message)
+    config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
+                                                            forMainFrameOnly: true, in: .defaultClient))
     pageTyping.install(in: config)
     webView = ReaderDocumentWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self; webView.uiDelegate = self
@@ -531,7 +523,7 @@ import WebKit
       if message.frameInfo.isMainFrame, let path = message.body as? String, path == displayedPage.map({ "/" + $0.path }) { markShown() }
       return
     }
-    if toolMessages.contains(message.name) { receiveToolMessage(message); return }
+    if message.name == CommentsScript.message { receiveCommentsMessage(message); return }
     guard message.name == "resourceBlocked", message.frameInfo.isMainFrame else { return }
     error = "Some page content is unavailable."
   }
@@ -550,12 +542,12 @@ import WebKit
     let next = index.flatMap { headings.indices.contains($0) ? $0 : nil }
     if next != activeHeading { activeHeading = next }
   }
-  /// Accepts a tool's message only from the reader's isolated world, for the document on show.
-  private func receiveToolMessage(_ message: WKScriptMessage) {
+  /// Accepts a comments message only from the reader's isolated world, for the document on show.
+  private func receiveCommentsMessage(_ message: WKScriptMessage) {
     guard message.world == .defaultClient, message.frameInfo.isMainFrame, let document = displayedDocument, let host,
           message.frameInfo.request.url?.host == host, message.frameInfo.request.url?.path == "/" + document.path,
           let body = message.body as? [String: Any] else { return }
-    toolMessage?(message.name, body)
+    commentsMessage?(body)
   }
   /// Runs a call into the reader's own world of the document on show, where the tools' scripts are. A reply for an
   /// earlier page, or one that does not come within two seconds, is nil.

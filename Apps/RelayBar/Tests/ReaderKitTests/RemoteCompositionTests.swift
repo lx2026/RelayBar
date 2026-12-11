@@ -222,9 +222,9 @@ final class RemoteCompositionTests: XCTestCase {
         addTeardownBlock { await fixture.release() }
         let composition = ReaderComposition(offer: offer), store = LibraryStore(previews: composition), link = composition.link
         await store.openRemote(fixture.source, path: "/images")
-        XCTAssertTrue(store.mutations.canDelete)
+        XCTAssertTrue(store.canDelete)
         await fixture.holdMutation()
-        let deletion = Task { await store.mutations.deleteSelection() }
+        let deletion = Task { await store.deleteSelection() }
         for _ in 0..<100 {
             if await fixture.isWaiting() { break }
             try await Task.sleep(for: .milliseconds(5))
@@ -235,17 +235,17 @@ final class RemoteCompositionTests: XCTestCase {
         let retirement = Task { await link.settle(); drained = true }
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertFalse(drained)
-        XCTAssertFalse(store.mutations.canDelete)
+        XCTAssertFalse(store.canDelete)
         await fixture.release()
         await deletion.value
         await retirement.value
-        XCTAssertEqual(store.mutations.fileActionFailures.count, 1)
-        XCTAssertTrue(store.mutations.fileActionFailures.first?.reason.contains("Refresh") == true)
+        XCTAssertEqual(store.fileActionFailures.count, 1)
+        XCTAssertTrue(store.fileActionFailures.first?.reason.contains("Refresh") == true)
         XCTAssertEqual(store.photos.count, 1, "Uncertain deletion must not be presented as a confirmed success")
-        XCTAssertFalse(store.mutations.canUndoTrash)
+        XCTAssertFalse(store.canUndoTrash)
         offer.restore()
         await store.openRemote(fixture.source, path: "/images")
-        XCTAssertTrue(store.mutations.canDelete)
+        XCTAssertTrue(store.canDelete)
         let calls = await fixture.count("deleteBatch")
         XCTAssertEqual(calls, 1)
         await store.shutdown()

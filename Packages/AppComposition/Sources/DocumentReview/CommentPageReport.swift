@@ -78,6 +78,47 @@ public enum CommentPageReport {
            mark: comment.status == .open)
   }
 
+  /// Every comment's anchor payload for the page script, keyed by index in `comments`.
+  public static func anchors(for comments: [ReaderComment], shown: CommentView, mapper: CommentLineMapper) -> [[String: Any]] {
+    comments.enumerated().map { key, comment in
+      anchor(key: key, comment: comment, shown: shown, hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) })
+    }
+  }
+
+  /// Parses the page script's `locate` results against `comments`, returning the matched ids and their resolved lines.
+  public static func locateResults(_ results: [[String: Any]], comments: [ReaderComment],
+                                   mapper: CommentLineMapper) -> (found: Set<String>, located: [String: CommentLineRange]) {
+    var found = Set<String>(), located: [String: CommentLineRange] = [:]
+    for result in results.prefix(CommentsFile.maximumComments) {
+      guard let k = (result["k"] as? NSNumber)?.intValue, comments.indices.contains(k),
+            (result["found"] as? Bool) == true else { continue }
+      let comment = comments[k]
+      found.insert(comment.id)
+      if let lines = mapper.lines(for: place(result), quote: comment.quote.exact) { located[comment.id] = lines }
+    }
+    return (found, located)
+  }
+
+  /// Human-readable line span ("Line 4" or "Lines 4–7").
+  public static func lineLabel(_ lines: CommentLineRange) -> String {
+    lines.start == lines.end ? "Line \(lines.start)" : "Lines \(lines.start)–\(lines.end)"
+  }
+
+  /// Metadata line for one comment ("2m ago · Edited · Lines 4–7").
+  public static func metadata(for comment: ReaderComment, lines: CommentLineRange?,
+                              formatDate: (Date) -> String) -> String {
+    var parts: [String] = []
+    if let created = comment.created { parts.append(formatDate(created)) }
+    if comment.edited != nil { parts.append("Edited") }
+    if let lines = lines ?? comment.lines { parts.append(lineLabel(lines)) }
+    return parts.joined(separator: " · ")
+  }
+
+  /// Header line for one reply ("Author · 2m ago").
+  public static func replyHeader(for reply: CommentReply, formatDate: (Date) -> String) -> String {
+    [reply.author ?? "Reply", reply.created.map(formatDate)].compactMap { $0 }.joined(separator: " · ")
+  }
+
   public static func place(_ body: [String: Any]) -> PagePlace {
     func block(_ value: Any?) -> CommentLineRange? {
       guard let text = value as? String, text.count <= 40 else { return nil }
@@ -99,7 +140,7 @@ public enum CommentPageReport {
       let where_: String
       if changed.contains(comment.id) { where_ = "Passage changed" }
       else if let lines = located[comment.id] ?? comment.lines {
-        where_ = lines.start == lines.end ? "Line \(lines.start)" : "Lines \(lines.start)–\(lines.end)"
+        where_ = lineLabel(lines)
       } else { where_ = "Line unknown" }
       output += "\n### \(where_) · `\(comment.id)`\n\n"
       output += comment.quote.exact.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")

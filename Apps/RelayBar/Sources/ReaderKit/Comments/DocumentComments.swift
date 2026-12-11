@@ -8,7 +8,7 @@ import ReaderCore
 /// The comments on the document on show: read from its comments file, located on the page, and changed one at a
 /// time. The page's script hears only quotes and line hints; bodies stay here. The Comments plugin's tool on a page.
 @MainActor
-public final class DocumentComments: ObservableObject, PageTool, Commenting {
+public final class DocumentComments: ObservableObject, Commenting {
   /// The document comments may be shown for: a file in a local library, not in its Archive.
   public struct Target: Equatable, Sendable {
     public let location: DocumentLocation
@@ -274,14 +274,9 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
   private func locate() async {
     let comments = state.comments
     guard let mapper = document?.mapper, let id = document?.id else { entries = []; return }
-    keys = [:]
+    keys = Dictionary(uniqueKeysWithValues: comments.enumerated().map { ($0.offset, $0.element.id) })
     let shown = renderer.displayedDocument?.view ?? .rendered
-    var anchors: [[String: Any]] = []
-    for (k, comment) in comments.enumerated() {
-      keys[k] = comment.id
-      anchors.append(CommentPageReport.anchor(key: k, comment: comment, shown: shown,
-                                              hint: comment.lines.flatMap { mapper.pageLine(forFileLine: $0.start) }))
-    }
+    let anchors = CommentPageReport.anchors(for: comments, shown: shown, mapper: mapper)
     if entries.map(\.comment) != comments {
       entries = comments.map { comment in Entry(comment: comment, placement: entries.first { $0.id == comment.id }?.placement ?? .pending) }
     }
@@ -294,15 +289,9 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
       entries = comments.map { Entry(comment: $0, placement: .pending) }; return
     }
     canMark = (reply["canMark"] as? Bool) ?? false
-    var found: Set<String> = []
-    located = [:]
-    for result in results.prefix(CommentsFile.maximumComments) {
-      guard let k = (result["k"] as? NSNumber)?.intValue, let id = keys[k], (result["found"] as? Bool) == true,
-            let comment = comments.first(where: { $0.id == id }) else { continue }
-      found.insert(id)
-      if let lines = mapper.lines(for: Self.place(result), quote: comment.quote.exact) { located[id] = lines }
-    }
-    entries = comments.map { Entry(comment: $0, placement: found.contains($0.id) ? .found : .changed) }
+    let parsed = CommentPageReport.locateResults(results, comments: comments, mapper: mapper)
+    located = parsed.located
+    entries = comments.map { Entry(comment: $0, placement: parsed.found.contains($0.id) ? .found : .changed) }
     await showDraft()
   }
 
@@ -472,10 +461,13 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
   /// The lines a comment was last found on, or those it was saved with.
   public func lines(of id: String) -> CommentLineRange? { located[id] ?? entries.first { $0.id == id }?.comment.lines }
 
-  public var contextMenu: [ToolMenuItem] {
+  public func contextMenuItems() -> [NSMenuItem] {
     guard isAvailable, !isUnreadable, let selection else { return [] }
-    return [ToolMenuItem(id: "comment", title: selection.tooLong ? "Selection Too Long to Comment" : "Add Comment",
-                         enabled: !selection.tooLong) { [weak self] in self?.beginAdding() }]
+    let title = selection.tooLong ? "Selection Too Long to Comment" : "Add Comment"
+    let item = NSMenuItem(title: title, action: selection.tooLong ? nil : #selector(CommentMenuTarget.run), keyEquivalent: "")
+    let target = CommentMenuTarget { [weak self] in self?.beginAdding() }
+    item.target = target; item.representedObject = target; item.isEnabled = !selection.tooLong
+    return [item]
   }
 
   /// Gives the keyboard back to the page once an editor closes.
@@ -484,4 +476,10 @@ public final class DocumentComments: ObservableObject, PageTool, Commenting {
     guard let window = renderer.webView.window else { return }
     window.makeFirstResponder(renderer.webView)
   }
+}
+
+@MainActor private final class CommentMenuTarget: NSObject {
+  let action: @MainActor () -> Void
+  init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+  @objc func run() { action() }
 }

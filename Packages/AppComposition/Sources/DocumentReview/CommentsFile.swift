@@ -155,6 +155,15 @@ public struct CommentsFile: Equatable, Sendable {
     return data
   }
 
+  /// Applies `change` to `existing` (or a new file for `document`), updates the document facts and lines, and encodes it.
+  public static func mutated(from existing: CommentsFile?, applying change: CommentChange,
+                             document: CommentDocumentFacts, lines: [String: CommentLineRange]) throws -> (file: CommentsFile, data: Data) {
+    var file = existing ?? CommentsFile(document: document)
+    try file.apply(change)
+    file.update(document: document, lines: lines)
+    return (file, try file.encoded())
+  }
+
   /// Where the comments on `documentPath` (relative to the library, "/"-separated) are kept, relative to the library.
   public static func path(for documentPath: String) -> String {
     let parts = documentPath.pathParts()

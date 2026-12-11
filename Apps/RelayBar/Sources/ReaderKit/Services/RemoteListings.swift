@@ -5,8 +5,8 @@ import Foundation
 /// its folder trees and its documents' resources. Each asks for a listing no older than it needs. RelayBar keeps its
 /// own record of what it listed, and every call is still checked against that.
 ///
-/// Several writers record here: a tree loading a folder, a download renewing a listing RelayBar has forgotten, a
-/// document reading its resources and a transfer listing a folder again. Each says when it asked the host, so
+/// Several writers record here: a tree loading a folder, a document reading its resources, and a transfer listing a
+/// folder first. Each says when it asked the host, so
 ///
 /// - a listing asked for before another already kept never replaces it;
 /// - a listing asked for before a folder was refreshed is kept for a download's check but served to no document, and

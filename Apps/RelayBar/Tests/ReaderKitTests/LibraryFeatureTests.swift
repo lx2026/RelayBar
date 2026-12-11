@@ -162,7 +162,7 @@ final class LibraryFeatureTests: XCTestCase {
         let scanning = try XCTUnwrap(store.previews.library.scanning)
         let records = try model.mainContext.fetch(FetchDescriptor<LibraryRootRecord>())
         let bookmark = try XCTUnwrap(records.first?.bookmarkData)
-        do { _ = try await scanning.scan(root: second, rootID: rootID); XCTFail("Scanner accepted another root's identity") } catch {}
+        do { _ = try scanning.authorizeLibraryScan(root: second, rootID: rootID); XCTFail("Scanner accepted another root's identity") } catch {}
         try await store.previews.exclude("library.catalog", true)
         XCTAssertFalse(store.canOpenLocalFolder)
         XCTAssertFalse(store.previews.library.canScan)

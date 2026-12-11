@@ -14,7 +14,7 @@ public enum LibraryActions {
     "open-quickly", [.appMenu(.file, group: 0, order: 0), .listMenu(order: 0, separatorBefore: false)],
     shortcut: KeyShortcut("o", modifiers: .command), requires: [],
     title: { _, context in context.placement.isAppMenu ? "Open Quickly…" : "Open…" },
-    isEnabled: { library, _ in !library.store.fileWork.isFileOperation },
+    isEnabled: { library, _ in !library.store.isFileOperation },
     perform: { library, context in
       if context.placement.isAppMenu {
         if let window = library.store.window() { ScreenEffects.bringForward(window) }
@@ -45,26 +45,26 @@ public enum LibraryActions {
   public static let undo = action(
     "undo", [.appMenu(.edit, group: 0, order: 0)], shortcut: KeyShortcut("z", modifiers: .command),
     title: { library, _ in
-      // While a tool on the page has text typed, such as a comment, Command-Z undoes the typing and never the last Trash.
+      // While a comment is being typed, Command-Z undoes the typing and never the last Trash.
       let store = library.store
-      if store.previews.pageTools.isTyping { return "Undo Typing" }
-      if store.mutations.canUndoPendingDeletion { return store.mutations.undoPendingDeletionTitle }
-      return store.mutations.undoTitle
+      if store.previews.comments.isTyping { return "Undo Typing" }
+      if store.canUndoPendingDeletion { return store.undoPendingDeletionTitle }
+      return store.undoTitle
     },
     isEnabled: { library, _ in
       let store = library.store
-      return store.previews.pageTools.isTyping || store.mutations.canUndoPendingDeletion || store.mutations.canUndoTrash
+      return store.previews.comments.isTyping || store.canUndoPendingDeletion || store.canUndoTrash
     },
     perform: { library, _ in
       let store = library.store
-      if store.previews.pageTools.isTyping { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
-      else if store.mutations.canUndoPendingDeletion { store.mutations.undoPendingDeletion() }
-      else { store.mutations.undoTrash() }
+      if store.previews.comments.isTyping { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+      else if store.canUndoPendingDeletion { store.undoPendingDeletion() }
+      else { store.undoTrash() }
     })
   public static let redo = action(
     "redo", [.appMenu(.edit, group: 0, order: 1)], shortcut: KeyShortcut("z", modifiers: [.command, .shift]),
     requires: [], title: { _, _ in "Redo Typing" },
-    isVisible: { library, _ in library.store.previews.pageTools.isTyping }, isEnabled: { library, _ in library.store.previews.pageTools.isTyping },
+    isVisible: { library, _ in library.store.previews.comments.isTyping }, isEnabled: { library, _ in library.store.previews.comments.isTyping },
     perform: { _, _ in NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) })
   public static let cut = standard("cut", .edit, group: 1, order: 0, "Cut", .cut, KeyShortcut("x", modifiers: .command))
   public static let copy = standard("copy", .edit, group: 1, order: 1, "Copy", .copy, KeyShortcut("c", modifiers: .command))
@@ -76,7 +76,7 @@ public enum LibraryActions {
                                          KeyShortcut("a", modifiers: .command))
   public static let searchLibrary = action(
     "search-library", [.appMenu(.edit, group: 3, order: 3)], shortcut: KeyShortcut("f", modifiers: [.command, .shift]),
-    title: { _, _ in "Search Library…" }, isEnabled: { library, _ in library.store.searchState.isSearchAvailable },
+    title: { _, _ in "Search Library…" }, isEnabled: { library, _ in library.store.isSearchAvailable },
     perform: { library, _ in library.store.revealSearch() })
 
   // MARK: View
@@ -88,7 +88,7 @@ public enum LibraryActions {
     "parent-folder", [.appMenu(.view, group: 0, order: 1), .listMenu(order: 1, separatorBefore: false)],
     shortcut: KeyShortcut(.up, modifiers: .command), requires: [.filesInViewOrHidden], title: { _, _ in "Parent Folder" },
     isVisible: { library, _ in library.store.isRemote },
-    isEnabled: { library, _ in library.store.isRemote && library.store.remotePath != "/" && !library.store.fileWork.isFileOperation },
+    isEnabled: { library, _ in library.store.isRemote && library.store.remotePath != "/" && !library.store.isFileOperation },
     perform: { library, _ in library.store.remoteParent() })
   public static let refresh = action(
     "refresh", [.appMenu(.view, group: 0, order: 2), .listMenu(order: 2, separatorBefore: false)],
@@ -105,7 +105,7 @@ public enum LibraryActions {
     title: { _, _ in "Contact Sheet (G in viewer)" },
     isEnabled: { library, _ in
       let store = library.store
-      return !(store.visiblePhotos.isEmpty || store.scans.isScanning || store.fileWork.isFileOperation
+      return !(store.visiblePhotos.isEmpty || store.isScanning || store.isFileOperation
                || (store.viewMode == .contactSheet && store.batchSelection.ids.isEmpty))
     },
     perform: { library, _ in library.store.toggleContactSheet() })
@@ -153,7 +153,7 @@ public enum LibraryActions {
     isVisible: { library, _ in library.store.viewMode == .contactSheet || library.store.isSelecting },
     isEnabled: { library, _ in
       let store = library.store
-      return !store.fileWork.isFileOperation && (store.viewMode != .contactSheet || !store.visiblePhotos.isEmpty)
+      return !store.isFileOperation && (store.viewMode != .contactSheet || !store.visiblePhotos.isEmpty)
     },
     isChecked: { library, _ in library.store.isSelecting },
     perform: { library, _ in library.store.toggleSelectMode() })

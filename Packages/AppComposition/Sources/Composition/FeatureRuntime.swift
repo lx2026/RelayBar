@@ -127,6 +127,7 @@ public final class FeatureRuntime: ObservableObject {
     private var table: [SlotID: Binding] = [:]
     private var ports: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
     private var collections: [SlotID: (owner: AnyObject, refresh: () -> Void)] = [:]
+    private var staticEntries: [SlotID: [Entry]] = [:]
     /// Each place the tree declares a plugin, with what it declares there, as of the tree last set: changed the moment
     /// the tree is planned, before any feature loads.
     @Published public private(set) var placements: [PluginPlacement] = []
@@ -365,6 +366,20 @@ public final class FeatureRuntime: ObservableObject {
         return collection
     }
 
+    /// Registers static built-in entries for a contribution key without spawning a feature fiber.
+    /// Live feature contributions of the same id in the same or a nearer realm override static entries.
+    public func registerStatic<K: ContributionKey>(
+        _ key: K.Type, _ entries: [(id: String, value: K.Entry, order: Int)], realm: String? = nil, owner: String = "built-in"
+    ) {
+        let slot = SlotID(realm: realm, key: ObjectIdentifier(K.self))
+        staticEntries[slot] = entries.map { item in
+            let entry = Entry(slot: slot, id: item.id, order: item.order, owner: owner, value: item.value)
+            entry.live = true
+            return entry
+        }
+        refreshCollections()
+    }
+
     /// The live entries a collector at `slot` sees: its realm's, then each enclosing realm's while the key inherits,
     /// each realm's by the order its entries declare and then by id, so neither where a contributor sits in the tree nor
     /// when it loaded changes a list; a nearer realm's entry replaces a farther one's of the same id in that realm.
@@ -372,7 +387,9 @@ public final class FeatureRuntime: ObservableObject {
         let chain = inherits ? Self.chain(slot, plans: plans) : [slot]
         var seen = Set<String>(), result: [Entry] = []
         for level in chain {
-            let here = fibers.values.flatMap { $0.contributed.filter { $0.live && $0.slot == level } }.sorted {
+            let dynamic = fibers.values.flatMap { $0.contributed.filter { $0.live && $0.slot == level } }
+            let dynamicIDs = Set(dynamic.map(\.id))
+            let here = (dynamic + (staticEntries[level] ?? []).filter { !dynamicIDs.contains($0.id) }).sorted {
                 ($0.order, $0.id) < ($1.order, $1.id)
             }
             for entry in here where seen.insert(entry.id).inserted { result.append(entry) }
@@ -506,17 +523,6 @@ public final class FeatureRuntime: ObservableObject {
         revoke(old)
         withdrawDependents()
         schedule()
-    }
-
-    /// Returns once nothing still holds a value this slot offered earlier and has since withdrawn.
-    func drained(owner: String?, key: ObjectIdentifier) async {
-        guard let owner else { return }
-        while fibers.values.contains(where: { other in
-            other.id != owner && (other.phase == .active || other.phase.inTransition)
-                && other.deps.contains { $0.owner == owner && $0.slot.key == key && !$0.live }
-        }) {
-            await withCheckedContinuation { passWaiters.append($0) }
-        }
     }
 
     /// Withdrawal is synchronous: by the time a slot's `clear` returns, every feature that depended

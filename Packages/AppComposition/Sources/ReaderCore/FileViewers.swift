@@ -20,7 +20,7 @@ public struct ViewerCapabilities: OptionSet, Sendable, Hashable {
     public init(rawValue: Int) { self.rawValue = rawValue }
     /// The find bar and Command-F.
     public static let find = Self(rawValue: 1 << 0)
-    /// Tools on a page, such as Comments, attach (`PageTools`).
+    /// Page tools, such as Comments, attach.
     public static let pageTools = Self(rawValue: 1 << 1)
     /// "On this page".
     public static let outline = Self(rawValue: 1 << 2)

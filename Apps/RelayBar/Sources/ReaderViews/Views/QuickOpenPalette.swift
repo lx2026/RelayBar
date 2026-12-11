@@ -1,15 +1,12 @@
 import HouseStyle
 import RemoteHostContracts
+import ReaderCore
 import ReaderKit
 import PreviewSupport
 import SwiftUI
 
 struct QuickOpenPalette: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   @State private var query = ""
   @State private var appliedQuery: String?
   @State private var matchID: UUID?
@@ -41,7 +38,7 @@ struct QuickOpenPalette: View {
   }
   private var revision: Revision {
     Revision(query: query, root: store.activeRootID, tree: store.remoteFolders?.revision ?? store.localFolders?.revision ?? 0,
-      scan: scans.libraryScan.revision, host: searchState.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
+      scan: store.libraryScan.revision, host: store.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
@@ -82,7 +79,7 @@ struct QuickOpenPalette: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-              if let status = searchState.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
+              if let status = store.quickOpenStatus { Text(status).font(.caption).foregroundStyle(.secondary).padding(6) }
               if store.showsRemoteFolders && store.isLoadingRemoteLocations {
                 Text("Loading remote locations…").font(.caption).padding(6)
               } else if store.showsRemoteFolders, let error = store.remoteCatalogError {
@@ -116,8 +113,8 @@ struct QuickOpenPalette: View {
       .offset(y: arrived || Motion.reducesMotion ? 0 : Motion.rise)
     }
     .onAppear { Motion.withFade(Motion.content, .arrive) { arrived = true } }
-    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: searchState.namesRefresh)) {
-      await searchState.maintainQuickIndex()
+    .task(id: IndexRequest(grant: store.remoteFolders?.reviewLibrary?.id, refresh: store.namesRefresh)) {
+      await store.maintainQuickIndex()
     }
     .task { if store.showsRemoteFolders { await store.refreshRemoteLocations() } }
     .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)
@@ -133,7 +130,7 @@ struct QuickOpenPalette: View {
     defer { if matchID == token { matchID = nil } }
     repeat {
       let start = revision
-      guard let result = try? await searchState.quickOpenRows(query), !Task.isCancelled else { return }
+      guard let result = try? await store.quickOpenRows(query), !Task.isCancelled else { return }
       guard start.query == query, start.root == store.activeRootID else { return }
       if appliedQuery != query || !result.contains(where: { $0.id == selection && enabled($0) }) {
         selection = result.first(where: enabled)?.id
@@ -200,12 +197,6 @@ struct QuickOpenRowView: View {
         row.prepared?.emphasis(query, inName: false) ?? SearchMatching.emphasis(query, in: path)
       marks.formUnion(pathMarks.map { $0 - offset })
     }
-    var result = AttributedString()
-    for (index, character) in text.enumerated() {
-      var part = AttributedString(String(character))
-      if marks.contains(index) { part.inlinePresentationIntent = .stronglyEmphasized }
-      result += part
-    }
-    return result
+    return SearchMatching.emphasized(text, marks: marks)
   }
 }

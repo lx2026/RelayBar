@@ -1209,8 +1209,10 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertTrue(enteredRetry)
 
         store.stop(tunnel)
-        try await Task.sleep(for: .milliseconds(300))
-
+        let stopped = await waitUntil(seconds: 5) {
+            store.phase(for: tunnel) == .stopped && store.runningCount == 0
+        }
+        XCTAssertTrue(stopped)
         XCTAssertEqual(store.phase(for: tunnel), .stopped)
         XCTAssertEqual(store.runningCount, 0)
     }
@@ -1265,6 +1267,37 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertEqual((1...10).map(TunnelStore.retryDelay(for:)), [5, 10, 20, 40, 80, 160, 300, 300, 300, 300])
         XCTAssertEqual(TunnelStore.retryDelay(for: Int.min), 5)
         XCTAssertEqual(TunnelStore.retryDelay(for: Int.max), 300)
+    }
+
+    func testSavedTunnelJSONWithTCPAndUnixEndpointsDecodesIntact() throws {
+        let json = """
+        {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "name": "Saved",
+          "sshHost": "user@example.com",
+          "additionalArguments": ["-p", "2222"],
+          "rules": [
+            {
+              "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+              "kind": "local",
+              "listen": { "kind": "tcp", "tcp": { "bindAddress": "127.0.0.1", "port": 8080 } },
+              "destination": { "kind": "tcp", "tcp": { "host": "localhost", "port": 3000 } }
+            },
+            {
+              "id": "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee",
+              "kind": "local",
+              "listen": { "kind": "unix", "path": "/tmp/relaybar-saved.sock" },
+              "destination": { "kind": "unix", "path": "/var/run/app.sock" }
+            }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(Tunnel.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.rules.count, 2)
+        XCTAssertEqual(decoded.rules[0].listen, .tcp(bindAddress: "127.0.0.1", port: 8080))
+        XCTAssertEqual(decoded.rules[0].destination, .tcp(host: "localhost", port: 3000))
+        XCTAssertEqual(decoded.rules[1].listen, .unix(path: "/tmp/relaybar-saved.sock"))
+        XCTAssertEqual(decoded.rules[1].destination, .unix(path: "/var/run/app.sock"))
     }
 
     func testBrowserOpenWaitsUntilAllRulesAreInstalled() async throws {

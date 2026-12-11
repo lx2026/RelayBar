@@ -425,66 +425,30 @@ enum SFTPListingParser {
             guard rawLine.utf8.count <= maximumListingLineUTF8ByteCount else {
                 throw RemoteFileError.malformedListing
             }
-            let fields = listingFields(String(rawLine))
-            guard fields.count == 9 else { continue }
-
-            let permissions = String(fields[0])
-            guard permissions.count >= 10 else { continue }
-            guard let size = Int64(fields[4]), size >= 0 else { continue }
+            guard let parsed = parseLine(String(rawLine)) else { continue }
             sawStructuredListingLine = true
-
-            var listedName = String(fields[8])
-            let kind: RemoteFileEntry.Kind
-            switch permissions.first {
-            case "d":
-                kind = .directory
-            case "l":
-                kind = .symbolicLink
-                if let separator = listedName.range(of: " -> ") {
-                    listedName = String(listedName[..<separator.lowerBound])
-                }
-            case "-":
-                kind = .file
-            default:
-                continue
-            }
+            guard let kind = parsed.kind else { continue }
+            let listedName = parsed.listedName
 
             let name: String
             // By byte: a "/" followed by a combining mark is one Character, and the name after it is still a name.
             if listedName.hasPathPrefix("/") {
                 let normalizedParent = RemotePath.normalized(parentPath)
-                let expectedPrefix = normalizedParent == "/"
-                    ? "/"
-                    : "\(normalizedParent)/"
-                guard listedName.hasPathPrefix(expectedPrefix) else {
-                    throw RemoteFileError.malformedListing
-                }
+                let expectedPrefix = normalizedParent == "/" ? "/" : "\(normalizedParent)/"
+                guard listedName.hasPathPrefix(expectedPrefix) else { throw RemoteFileError.malformedListing }
                 name = String(decoding: listedName.utf8.dropFirst(expectedPrefix.utf8.count), as: UTF8.self)
             } else {
                 name = listedName
             }
 
-            guard name.utf8.count <= maximumEntryNameUTF8ByteCount else {
-                throw RemoteFileError.malformedListing
-            }
+            guard name.utf8.count <= maximumEntryNameUTF8ByteCount else { throw RemoteFileError.malformedListing }
             guard name != ".", name != "..", isSafeEntryName(name) else { continue }
             let entryPath = RemotePath.joining(parentPath, name)
-            guard RemotePath.isValid(entryPath) else {
-                throw RemoteFileError.malformedListing
-            }
-            entries.append(
-                RemoteFileEntry(
-                    name: name,
-                    path: entryPath,
-                    kind: kind,
-                    size: kind == .directory ? nil : size,
-                    modificationText: "\(fields[5]) \(fields[6]) \(fields[7])"
-                )
-            )
-
-            guard entries.count <= maximumEntryCount else {
-                throw RemoteFileError.tooManyEntries
-            }
+            guard RemotePath.isValid(entryPath) else { throw RemoteFileError.malformedListing }
+            entries.append(RemoteFileEntry(name: name, path: entryPath, kind: kind,
+                                           size: kind == .directory ? nil : parsed.size,
+                                           modificationText: parsed.modificationText))
+            guard entries.count <= maximumEntryCount else { throw RemoteFileError.tooManyEntries }
         }
 
         if entries.isEmpty, !sawStructuredListingLine {
@@ -561,50 +525,31 @@ enum SFTPListingParser {
             .map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private static func directFileEntry(
-        from line: String,
-        requestedPath: String
-    ) -> RemoteFileEntry? {
+    private static func parseLine(_ line: String) -> (kind: RemoteFileEntry.Kind?, size: Int64, listedName: String, modificationText: String)? {
         let fields = listingFields(line)
-        guard
-            fields.count == 9,
-            fields[0].count >= 10,
-            let size = Int64(fields[4]),
-            size >= 0
-        else {
-            return nil
-        }
-
-        let kind: RemoteFileEntry.Kind
+        guard fields.count == 9, fields[0].count >= 10, let size = Int64(fields[4]), size >= 0 else { return nil }
+        var listedName = fields[8]
+        let kind: RemoteFileEntry.Kind?
         switch fields[0].first {
-        case "-":
-            kind = .file
+        case "d": kind = .directory
+        case "-": kind = .file
         case "l":
             kind = .symbolicLink
-        default:
-            return nil
+            if let separator = listedName.range(of: " -> ") { listedName = String(listedName[..<separator.lowerBound]) }
+        default: kind = nil
         }
+        return (kind, size, listedName, "\(fields[5]) \(fields[6]) \(fields[7])")
+    }
 
-        var listedName = String(fields[8])
-        if kind == .symbolicLink, let separator = listedName.range(of: " -> ") {
-            listedName = String(listedName[..<separator.lowerBound])
-        }
+    private static func directFileEntry(from line: String, requestedPath: String) -> RemoteFileEntry? {
+        guard let parsed = parseLine(line), let kind = parsed.kind, kind != .directory,
+              parsed.listedName.hasPathPrefix("/") else { return nil }
+        let candidatePath = RemotePath.normalized(parsed.listedName)
         let requestedName = (requestedPath as NSString).lastPathComponent
-        guard listedName.hasPathPrefix("/") else { return nil }
-        let candidatePath = RemotePath.normalized(listedName)
-        guard candidatePath.isSamePath(requestedPath) else { return nil }
-        guard
-            requestedName.utf8.count <= maximumEntryNameUTF8ByteCount,
-            isSafeEntryName(requestedName)
-        else {
-            return nil
-        }
-        return RemoteFileEntry(
-            name: requestedName,
-            path: candidatePath,
-            kind: kind,
-            size: size,
-            modificationText: "\(fields[5]) \(fields[6]) \(fields[7])"
-        )
+        guard candidatePath.isSamePath(requestedPath),
+              requestedName.utf8.count <= maximumEntryNameUTF8ByteCount,
+              isSafeEntryName(requestedName) else { return nil }
+        return RemoteFileEntry(name: requestedName, path: candidatePath, kind: kind,
+                               size: parsed.size, modificationText: parsed.modificationText)
     }
 }

@@ -14,8 +14,8 @@ package struct ReaderViewerHost {
   package let filesGeneration: Int
   package let host: String
   package let find: ReaderFind
-  /// The tools on the page, told each page as it is drawn.
-  package let tools: PageTools
+  /// Comments on the page on show, told each page as it is drawn.
+  package let comments: ReaderComments
   package let typing: PageTyping
   /// The search highlights to draw, while they are not cleared.
   package let marks: ReaderMarks?
@@ -44,7 +44,7 @@ package struct ReaderViewerHost {
     filesGeneration: Int,
     host: String,
     find: ReaderFind,
-    tools: PageTools,
+    comments: ReaderComments,
     typing: PageTyping,
     marks: ReaderMarks?,
     form: HouseForm,
@@ -69,7 +69,7 @@ package struct ReaderViewerHost {
     self.filesGeneration = filesGeneration
     self.host = host
     self.find = find
-    self.tools = tools
+    self.comments = comments
     self.typing = typing
     self.marks = marks
     self.form = form

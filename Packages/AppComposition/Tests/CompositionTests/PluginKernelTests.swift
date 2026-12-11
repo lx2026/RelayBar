@@ -5,8 +5,6 @@ import XCTest
 
 private let alpha = PluginDescriptor(id: "alpha", title: "Alpha", summary: "A.", symbol: "a.circle", isOnByDefault: true,
                                      group: PluginHeading(title: "One", position: 100), position: 10)
-private let beta = PluginDescriptor(id: "beta", title: "Beta", summary: "B.", symbol: "b.circle", isOnByDefault: true,
-                                    group: PluginHeading(title: "One", position: 100), position: 10, requires: ["alpha"])
 
 enum Saver: ServiceKey { typealias Value = Int }
 
@@ -45,26 +43,6 @@ final class PluginKernelTests: XCTestCase {
         XCTAssertEqual(plain.fallbackOf, "alpha")
         XCTAssertNil(runtime.status("host/alpha"))
         XCTAssertEqual(runtime.graph.placements, [PluginPlacement(plugin: alpha, realm: "host", isEnabled: false, isActive: false)])
-    }
-
-    func testAPluginThatRequiresAnotherMountsOnlyWhereThatOneIsOn() async throws {
-        let log = Log(), runtime = FeatureRuntime()
-        func tree(alphaOn: Bool) -> [FeatureNode] {
-            [
-                FeatureNode.plugin(alpha, enabled: alphaOn) { FeatureNode("alpha") { Probe(name: "alpha", log: log) } },
-                FeatureNode.realm("host") {
-                    FeatureNode.plugin(beta, enabled: true) { FeatureNode("beta") { Probe(name: "beta", log: log) } }
-                }
-            ]
-        }
-        try runtime.set(tree(alphaOn: true))
-        await runtime.settled()
-        XCTAssertEqual(runtime.status("host/beta")?.isActive, true)
-        try runtime.set(tree(alphaOn: false))
-        await runtime.settled()
-        XCTAssertNil(runtime.status("host/beta"))
-        XCTAssertEqual(runtime.graph.placements.last, PluginPlacement(plugin: beta, realm: "host", isEnabled: true, isActive: false))
-        XCTAssertEqual(tree(alphaOn: false).pluginPlacements, runtime.graph.placements)
     }
 
     // MARK: Mounted subtrees
@@ -145,7 +123,7 @@ final class PluginKernelTests: XCTestCase {
         static let owner = "preview.video"
         static let defaultValue: Int64 = .max
     }
-    private struct Document: Codable, Equatable, PluginSettingsDocument { var pluginSettings = PluginSettings() }
+    private struct Document: Codable, Equatable { var pluginSettings = PluginSettings() }
 
     func testPluginSettingsStoreOnlyWhatDiffersAndForgetAHostAtOnce() throws {
         var settings = PluginSettings()
@@ -179,16 +157,16 @@ final class PluginKernelTests: XCTestCase {
         XCTAssertEqual(settings.value(owner: "network", scope: "host", default: false), false)
     }
 
-    func testAPreferenceStoreUpdatesOnePluginsSettings() throws {
+    func testAPreferenceStorePersistsPluginSettings() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
         let store = PreferenceStore(url: url, initial: Document())
         try store.load()
-        try store.update(Prompts.self, scope: "host") { $0["x.png"] = "words" }
-        XCTAssertEqual(store.settings(Prompts.self, scope: "host"), ["x.png": "words"])
+        try store.update { $0.pluginSettings[Prompts.self, scope: "host"] = ["x.png": "words"] }
+        XCTAssertEqual(store.value.pluginSettings[Prompts.self, scope: "host"], ["x.png": "words"])
         let again = PreferenceStore(url: url, initial: Document())
         try again.load()
-        XCTAssertEqual(again.settings(Prompts.self, scope: "host"), ["x.png": "words"])
+        XCTAssertEqual(again.value.pluginSettings[Prompts.self, scope: "host"], ["x.png": "words"])
     }
 
     func testAChoiceSavedUnderAFormerIDIsReadAsThePlugins() throws {

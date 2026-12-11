@@ -14,15 +14,15 @@ extension Plugin {
     },
     isEnabled: { library, context in
       if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        return library.store.transfers.canDownloadFolder(at: path)
+        return library.store.canDownloadFolder(at: path)
       }
-      return library.store.transfers.canDownloadFolder
+      return library.store.canDownloadFolder
     },
     perform: { library, context in
       if case .rowMenu = context.placement, case .folder(let path)? = context.target {
-        library.store.transfers.downloadFolder(path)
+        library.store.downloadFolder(path)
       } else {
-        library.store.transfers.downloadFolder()
+        library.store.downloadFolder()
       }
     }))
 }

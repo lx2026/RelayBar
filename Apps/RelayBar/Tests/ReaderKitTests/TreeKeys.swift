@@ -9,7 +9,7 @@ enum TreeKeys {
   static func settle(_ store: LibraryStore) async throws {
     for _ in 0..<200 {
       await Task.yield()
-      if !store.fileWork.isFileOperation, !store.scans.isScanning, !store.isReadingFolder { break }
+      if !store.isFileOperation, !store.isScanning, !store.isReadingFolder { break }
       try await Task.sleep(for: .milliseconds(5))
     }
     try await Task.sleep(for: .milliseconds(20))

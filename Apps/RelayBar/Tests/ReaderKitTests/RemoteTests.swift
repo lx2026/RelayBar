@@ -1,5 +1,6 @@
 import RemoteHostContracts
 import Foundation
+import os
 import XCTest
 @testable import ReaderKit
 
@@ -150,7 +151,8 @@ final class RemoteTests: XCTestCase {
     let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: pending.host)
     let source = source
     let task = Task { try await client.list(source: source, path: "/photos") }
-    try await Task.sleep(for: .milliseconds(40)); task.cancel()
+    try await waitUntil(failing: "the list call did not reach the host") { await pending.entered }
+    task.cancel()
     do { _ = try await task.value; XCTFail("Expected cancellation") } catch {}
     let cancelled = await pending.cancelled
     XCTAssertTrue(cancelled, "The call had ended, cancelled, before the caller returned")
@@ -191,78 +193,28 @@ final class RemoteTests: XCTestCase {
     player.clear()
     await client.clear()
   }
-  func testEvictedListingRenewsAndFetchesOldThumbnail() async throws {
-    try await checkRenewal(changed: false)
-  }
-  func testRenewalRefusesChangedSameSizedFile() async throws {
-    try await checkRenewal(changed: true)
-  }
-  func testBatchMutationRenewsExpiredListingButRefusesChangedAsset() async throws {
-    for changed in [false, true] {
-      let transport = ExpiringListingHost(changed: changed)
-      let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transport.host)
-      let photo = try await client.list(source: source, path: "/photos").photos[0]
-      for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
-      do {
-        let id = try await client.mutate(photo, .archive, root: "/photos")
-        XCTAssertFalse(changed); XCTAssertNotNil(id)
-      } catch {
-        XCTAssertTrue(changed)
-        XCTAssertEqual(error.localizedDescription, "The remote asset changed. Refresh before changing it.")
-      }
-      let counts = await transport.counts
-      XCTAssertEqual(counts.0, 2)
-      XCTAssertEqual(counts.1, changed ? 0 : 1)
-    }
-  }
-  private func checkRenewal(changed: Bool) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderRenewal-\(UUID())")
-    let transport = ExpiringListingHost(changed: changed)
+  func testResolveAndMutateRefuseFileChangedInLatestListing() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ReaderLatest-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
-    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: transport.host, cacheRoot: root.appendingPathComponent("private"))
-    let photo = try await client.list(source: source, path: "/photos").photos[0]
-    for n in 0..<40 { _ = try await client.list(source: source, path: "/other\(n)") }
-    do {
-      let result = try await client.resolve(photo)
-      XCTAssertFalse(changed)
-      XCTAssertEqual(try Data(contentsOf: result.url), Data("image-bytes!".utf8))
-    } catch {
-      XCTAssertTrue(changed)
-      XCTAssertEqual(error.localizedDescription, "The remote file changed. Refresh the folder before downloading.")
-    }
-    let counts = await transport.counts
-    XCTAssertEqual(counts.0, 2)
-    XCTAssertEqual(counts.1, changed ? 0 : 1)
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let host = HostDoubleSet(
+      browsing: BrowsingDouble(list: { _, _, _, _ in
+        let n = calls.withLock { $0 += 1; return $0 }
+        return HostListing(id: UUID(), entries: [HostEntry(name: "a.jpg", path: "/photos/a.jpg", directory: false, size: 12, modified: n == 1 ? "unchanged" : "changed")])
+      }),
+      mutations: MutationDouble(change: { _, _, _, _ in XCTFail("Mutated changed asset"); return nil }),
+      transfers: TransferDouble(fetch: { _, _, _, _, _ in XCTFail("Fetched changed asset"); throw HostError("unexpected") })
+    )
+    let client = RelayRemoteClient(kinds: BuiltInKinds.catalog, host: host, cacheRoot: root)
+    let initial = try await client.list(source: source, path: "/photos")
+    let photo = try XCTUnwrap(initial.photos.first)
+    let newer = try await client.list(source: source, path: "/photos")
+    client.listings.record(newer, source: source.id, path: "/photos", askedAt: .now)
+    do { _ = try await client.resolve(photo); XCTFail("Resolved changed asset") }
+    catch { XCTAssertEqual(error.localizedDescription, "The remote file changed. Refresh the folder before downloading.") }
+    do { _ = try await client.mutate(photo, .archive, root: "/photos"); XCTFail("Mutated changed asset") }
+    catch { XCTAssertEqual(error.localizedDescription, "The remote asset changed. Refresh before changing it.") }
     await client.clear()
-  }
-}
-
-/// RelayBar's listing cache, shortened: it forgets all but the 32 newest listings.
-private actor ExpiringListingHost {
-  let changed: Bool
-  var listings: [UUID] = []
-  var targetLists = 0, downloads = 0
-  var counts: (Int, Int) { (targetLists, downloads) }
-  init(changed: Bool) { self.changed = changed }
-  nonisolated var host: RemoteHost {
-    HostDoubleSet(browsing: BrowsingDouble(list: { _, path, _, _ in await self.list(path) }), mutations: MutationDouble(change: { _, id, _, _ in try await self.use(id); return UUID() }), transfers: TransferDouble(fetch: { id, name, _, directory, _ in
-      try await self.use(id)
-      let file = directory.appendingPathComponent(name)
-      try Data("image-bytes!".utf8).write(to: file)
-      return file
-    }))
-  }
-  private func list(_ path: String) -> HostListing {
-    let id = UUID(); listings.append(id)
-    if listings.count > 32 { listings.removeFirst() }
-    guard path == "/photos" else { return HostListing(id: id, entries: []) }
-    targetLists += 1
-    return HostListing(id: id, entries: [HostEntry(name: "a.jpg", path: "/photos/a.jpg", directory: false, size: 12,
-      modified: changed && targetLists > 1 ? "changed" : "unchanged")])
-  }
-  private func use(_ id: UUID) throws {
-    guard listings.contains(id) else { throw HostError("Refresh this remote folder before downloading.", reason: .staleDownload) }
-    downloads += 1
   }
 }
 
@@ -288,6 +240,7 @@ private actor FixtureHost {
 
 /// Holds every listing and upload until cancelled.
 private actor PendingHost {
+  var entered = false
   var cancelled = false
   var uploads = 0
   nonisolated var host: RemoteHost {
@@ -295,6 +248,7 @@ private actor PendingHost {
   }
   private func upload() { uploads += 1 }
   private func hold() async throws -> HostListing {
+    entered = true
     do { try await Task.sleep(for: .seconds(60)) } catch { cancelled = true; throw error }
     throw HostError("Not reached.")
   }

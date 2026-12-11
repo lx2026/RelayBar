@@ -205,9 +205,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
   }
   private func isSelected(_ address: ServiceAddress) -> Bool {
     guard let page = selection.treeSelection, page.kind == "service" else { return false }
-    return
-      (ServiceAddress.parse(page.path, profile: workspace.profile, kind: "address")
-      ?? ServiceAddress.external(page.path, profile: workspace.profile))?.saved == address.saved
+    return HostWorkspace.serviceAddress(for: page.path, profile: workspace.profile)?.saved == address.saved
   }
   private var roots: [String] {
     let paths =

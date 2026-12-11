@@ -47,10 +47,10 @@ final class PartPictureTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let file = folder.appendingPathComponent("report.pdf")
     try Data(repeating: 1, count: 64).write(to: file)
-    store.transfers.panels = ReaderPanels(chooseUploadFile: { file }, confirmUploadReplacement: { _ in true },
+    store.panels = ReaderPanels(chooseUploadFile: { file }, confirmUploadReplacement: { _ in true },
                                           chooseFolderDownload: { _ in nil }, chooseExportFile: { _ in nil },
                                           chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false })
-    store.mutations.deletionClock = { _ in try await Task.sleep(for: .seconds(3_600)) }
+    store.deletionClock = { _ in try await Task.sleep(for: .seconds(3_600)) }
     addTeardownBlock {
       await subfolder.open(); await upload.open()
       await store.shutdown(); await client.shutdown()
@@ -66,30 +66,30 @@ final class PartPictureTests: XCTestCase {
     view.frame = NSRect(x: 0, y: 0, width: 1180, height: 640)
 
     // Scans: the subfolders' scan is under way while their listing is held.
-    try await pair("scan", view, action: { Task { await store.scans.setIncludesSubfolders(true) } },
-                   changed: { store.scans.isScanningSubfolders })
+    try await pair("scan", view, action: { Task { await store.setIncludesSubfolders(true) } },
+                   changed: { store.isScanningSubfolders })
     await subfolder.open()
-    try await waitUntil(seconds: 30, failing: "the subfolders' scan did not end") { !store.scans.isScanningSubfolders }
+    try await waitUntil(seconds: 30, failing: "the subfolders' scan did not end") { !store.isScanningSubfolders }
     // Search: the results of a query.
-    try await pair("search", view, action: { store.searchState.setSearchQuery("notes") },
-                   changed: { !store.searchState.searchQuery.isEmpty && !store.searchState.searchResults.isEmpty })
+    try await pair("search", view, action: { store.setSearchQuery("notes") },
+                   changed: { !store.searchQuery.isEmpty && !store.searchResults.isEmpty })
     // The picture shows the results list itself, not only its count: the table has the result's row and draws it.
     let results = try XCTUnwrap(Self.table(in: view, named: "Search results"))
-    XCTAssertEqual(results.numberOfRows, store.searchState.searchResultCount)
+    XCTAssertEqual(results.numberOfRows, store.searchResultCount)
     XCTAssertGreaterThan(try ink(of: results, row: 0, in: view), 0, "the first result's row is drawn")
-    store.searchState.clearSearch()
-    try await waitUntil(seconds: 30, failing: "the search did not clear") { store.searchState.searchResults.isEmpty }
+    store.clearSearch()
+    try await waitUntil(seconds: 30, failing: "the search did not clear") { store.searchResults.isEmpty }
     // File changes: a Delete waiting, with its notice and Undo.
     let target = try XCTUnwrap(store.visiblePhotos.first { $0.name == "b.md" })
     store.updateGridSelection([target.id], currentID: target.id)
-    try await pair("delete", view, action: { store.mutations.deleteSelected() },
-                   changed: { store.mutations.canUndoPendingDeletion })
-    store.mutations.undoPendingDeletion()
-    try await waitUntil(seconds: 30, failing: "the Delete was not undone") { !store.mutations.canUndoPendingDeletion }
+    try await pair("delete", view, action: { store.deleteSelected() },
+                   changed: { store.canUndoPendingDeletion })
+    store.undoPendingDeletion()
+    try await waitUntil(seconds: 30, failing: "the Delete was not undone") { !store.canUndoPendingDeletion }
     store.dismissNotice()
     // Transfers: an upload part way.
-    try await pair("transfer", view, action: { store.transfers.uploadFile() },
-                   changed: { store.transfers.transfer?.progress.completed == 1_400_000 })
+    try await pair("transfer", view, action: { store.uploadFile() },
+                   changed: { store.transfer?.progress.completed == 1_400_000 })
     // The system's text input may make its own window, which it never shows; the reader makes none and shows none.
     XCTAssertEqual(NSApp.windows.filter { $0.isVisible && !windowsBefore.contains(ObjectIdentifier($0)) }
                      .map { "\(type(of: $0))" }, [], "this test put no window on show")

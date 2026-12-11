@@ -45,11 +45,15 @@ enum ScreenTestPlugins {
         }]),
     ]
 
+    enum Offers: ContributionKey {
+        typealias Entry = String
+    }
+
     struct Field: Feature {
         let id: String
-        @Contribute(ReaderKeys.TypingFields.self) var fields
+        @Contribute(Offers.self) var offers
         @MainActor func run(_ context: FeatureContext) async throws {
-            try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
+            try offers.add(id, id: id)
         }
     }
 

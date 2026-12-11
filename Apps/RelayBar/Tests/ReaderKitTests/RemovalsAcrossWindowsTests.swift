@@ -71,7 +71,7 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     let composition = ReaderComposition(preferencesURL: nil,
                                         remoteSession: SessionDoubles(library: library, actions: actions, review: review))
     let store = LibraryStore(defaults: UserDefaults(suiteName: "RemovalsAcrossWindows.\(UUID())")!, previews: composition)
-    store.mutations.deletionClock = { _ in }
+    store.deletionClock = { _ in }
     addTeardownBlock { await store.shutdown() }
     await store.start(modelContext: catalog.mainContext)
     await store.openRemote(Self.source, path: path)
@@ -89,10 +89,10 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
   private func delete(_ name: String, in store: LibraryStore) async throws {
     let target = try XCTUnwrap(store.visiblePhotos.first { $0.name == name })
     store.updateGridSelection([target.id], currentID: target.id)
-    XCTAssertTrue(store.mutations.canDelete)
-    store.mutations.deleteSelected()
+    XCTAssertTrue(store.canDelete)
+    store.deleteSelected()
     try await waitUntil(seconds: 60, failing: "the delete did not finish") {
-      !store.fileWork.isFileOperation && store.mutations.deletionHidden.isEmpty && store.notice?.message == "1 deleted"
+      !store.isFileOperation && store.deletionHidden.isEmpty && store.notice?.message == "1 deleted"
     }
   }
 
@@ -108,9 +108,9 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
       return host.list(path)
     }
     let a = await window(library, catalog: catalog, path: "/r"), b = await window(library, catalog: catalog, path: "/r")
-    await b.scans.setIncludesSubfolders(true)
+    await b.setIncludesSubfolders(true)
     await gate.arrived()
-    XCTAssertTrue(b.scans.isScanningSubfolders)
+    XCTAssertTrue(b.isScanningSubfolders)
     XCTAssertTrue(b.visiblePhotos.contains { $0.name == "x.md" }, "B's scan has listed `/r`")
 
     try await delete("x.md", in: a)
@@ -118,20 +118,20 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     XCTAssertFalse(b.visiblePhotos.contains { $0.name == "x.md" }, "B is told at once")
 
     await gate.open()
-    try await waitUntil(seconds: 60, failing: "B's scan did not end") { !b.scans.isScanningSubfolders }
+    try await waitUntil(seconds: 60, failing: "B's scan did not end") { !b.isScanningSubfolders }
     XCTAssertEqual(b.visiblePhotos.map(\.name).sorted(), ["w.md", "y.md", "z.md"], "B's grid and contact sheet leave it out")
     XCTAssertFalse(b.photos.contains { $0.name == "x.md" }, "and so does every file B holds")
     XCTAssertEqual(b.folderFileCount, 3, "its count")
     XCTAssertEqual(b.kindCounts.values.reduce(0, +) > 0, true)
-    XCTAssertFalse(b.searchState.searchFiles().lists.joined().contains { $0.name == "x.md" }, "what search reads")
-    let rows = try await b.searchState.quickOpenRows("x.md")
+    XCTAssertFalse(b.searchFiles().lists.joined().contains { $0.name == "x.md" }, "what search reads")
+    let rows = try await b.quickOpenRows("x.md")
     XCTAssertFalse(rows.contains { $0.title == "x.md" }, "Quick Open")
     var seen: Set<String> = []
     for _ in 0..<6 { b.navigate(by: 1); seen.insert(b.selectedPhoto?.name ?? "") }
     b.navigate(by: -1); seen.insert(b.selectedPhoto?.name ?? "")
     XCTAssertFalse(seen.contains("x.md"), "Previous and Next")
     try await searchAndSettle(b, "x.md")
-    XCTAssertEqual(b.searchState.searchResults.map(\.photo.name), [], "and search")
+    XCTAssertEqual(b.searchResults.map(\.photo.name), [], "and search")
     withExtendedLifetime(catalog) {}
   }
 
@@ -147,17 +147,17 @@ final class RemovalsAcrossWindowsTests: XCTestCase {
     let b = await window(library, catalog: catalog, path: "/r", review: review)
     b.selectFolder("/r/b")
     try await waitUntil(seconds: 60, failing: "B did not show /r/b") { b.visiblePhotos.map(\.name) == ["y.md"] }
-    await b.searchState.prepareQuickOpen()
-    let before = try await b.searchState.quickOpenRows("x.md")
+    await b.prepareQuickOpen()
+    let before = try await b.quickOpenRows("x.md")
     XCTAssertTrue(before.contains { $0.title == "x.md" }, "B's Quick Open offers the host's file")
 
     let a = await window(library, catalog: catalog, path: "/r/a")
     try await delete("x.md", in: a)
     host.set("/r/a", files: [])
-    await b.searchState.prepareQuickOpen()
-    let after = try await b.searchState.quickOpenRows("x.md")
+    await b.prepareQuickOpen()
+    let after = try await b.quickOpenRows("x.md")
     XCTAssertFalse(after.contains { $0.title == "x.md" }, "nor after A deleted it, though the names are still kept")
-    let other = try await b.searchState.quickOpenRows("y.md")
+    let other = try await b.quickOpenRows("y.md")
     XCTAssertTrue(other.contains { $0.title == "y.md" }, "The other names stay")
     withExtendedLifetime(catalog) {}
   }

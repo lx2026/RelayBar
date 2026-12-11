@@ -158,13 +158,7 @@ struct RemoteSessionFeature: Feature {
     /// The catalog of the reader's plugins, which decides what each listed file is.
     @Constant var kinds: KindCatalog
     @Need(RemoteHostServices.Host.self) var host
-    @Offer(ReaderServices.SessionLibrary.self) var library
-    @Offer(ReaderServices.SessionFiles.self) var files
-    @Offer(ReaderServices.SessionPreviews.self) var previewing
-    @Offer(ReaderServices.SessionActions.self) var actions
-    @Offer(ReaderServices.SessionTransfers.self) var copying
-    @Offer(ReaderServices.SessionHosts.self) var hosts
-    @Offer(ReaderServices.SessionReview.self) var reviewing
+    @Offer(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteAccess.self) var access
 
     func run(_ context: FeatureContext) async throws {
@@ -174,8 +168,7 @@ struct RemoteSessionFeature: Feature {
                                        progress: link.progress,
                                        ended: { @MainActor [weak link] error in link?.sessionRefused(error, session: token.value) })
         try context.effect("relay session", cancel: { link.sessionEnded() }) { await client.shutdown() }
-        library.set(client); files.set(client); previewing.set(client); actions.set(client)
-        copying.set(client); hosts.set(client); reviewing.set(client)
+        session.set(ReaderRelaySession(client))
         access.set(ReaderRemoteAccess(context, library: client, files: client))
         token.value = link.sessionStarted(by: context.id)
     }

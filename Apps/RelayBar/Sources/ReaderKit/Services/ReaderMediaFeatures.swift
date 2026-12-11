@@ -9,10 +9,10 @@ import ReaderCore
 @MainActor
 final class MediaRemoteAccess: RemoteFileReading, RemotePreviewServing {
     private weak var context: FeatureContext?
-    private let session: ReaderRemoteMedia
-    init(_ context: FeatureContext, session: ReaderRemoteMedia) { self.context = context; self.session = session }
+    private let session: ReaderRelaySession
+    init(_ context: FeatureContext, session: ReaderRelaySession) { self.context = context; self.session = session }
     // Inline, not an owned run: every caller already runs inside its feature's owned work.
-    private func use<Value>(_ body: (ReaderRemoteMedia) async throws -> Value) async throws -> Value {
+    private func use<Value>(_ body: (ReaderRelaySession) async throws -> Value) async throws -> Value {
         guard let context else { throw CancellationError() }
         try context.checkActive()
         let value = try await body(session)
@@ -222,11 +222,11 @@ struct HelperMetadataFeature: Feature {
 }
 
 struct OriginalsFeature: Feature {
-    @Need(ReaderServices.SessionFiles.self) var session
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.Originals.self) var originals
 
     func run(_ context: FeatureContext) async throws {
-        originals.set(ReaderOriginalsFeature(context, session: session))
+        originals.set(ReaderOriginalsFeature(context, session: session.files))
     }
 }
 

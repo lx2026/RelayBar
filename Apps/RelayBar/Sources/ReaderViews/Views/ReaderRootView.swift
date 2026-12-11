@@ -7,15 +7,11 @@ import UniformTypeIdentifiers
 
 /// Two full-height columns: the library on the panel colour, the file or folder on the paper colour.
 public struct ReaderRootView: View {
-  @ObservedObject var store: LibraryStore
-  /// The root observes the parts it reads and hands every part on to the views below (`observingParts`).
-  @ObservedObject private var searchState: LibrarySearchState
-  @ObservedObject private var mutations: FileMutations
+  var store: LibraryStore
   let modelContainer: ModelContainer
 
   public init(store: LibraryStore, modelContainer: ModelContainer) {
     self.store = store
-    searchState = store.searchState; mutations = store.mutations
     self.modelContainer = modelContainer
   }
   @State private var dropTarget = false
@@ -27,7 +23,6 @@ public struct ReaderRootView: View {
   @State private var pageSwap: Task<Void, Never>?
 
   public var body: some View {
-    let _ = ViewEvaluations.note("ReaderRootView")
     if !store.isClosing { workspace }
   }
 
@@ -48,7 +43,6 @@ public struct ReaderRootView: View {
     // Leaving full screen by any means, the green button included, ends the full-screen viewer.
     .onChange(of: isFullScreen) { _, value in store.fullScreenDidChange(value) }
     .environmentObject(store.previews)
-    .observingParts(of: store)
     .foregroundStyle(ReaderPalette.ink)
     .background(ReaderPalette.paper)
     .background(MediaKeyboardShortcuts(store: store))
@@ -80,23 +74,22 @@ public struct ReaderRootView: View {
     } message: { Text(store.errorMessage ?? "") }
     .overlay(alignment: .top) {
       if store.showsOpenChooser && !store.showsStartPage {
-        QuickOpenPalette(store: store).observingParts(of: store)
+        QuickOpenPalette(store: store)
           .transition(.asymmetric(insertion: .identity, removal: AnyTransition.opacity.animation(Motion.fade(Motion.state, .leave))))
       }
     }
     // Add Path… over the start page or a folder on show; the folder stays until a path opens (Task 109).
-    .sheet(item: $store.addPathRequest) { request in
+    .sheet(item: Binding(get: { store.addPathRequest }, set: { store.addPathRequest = $0 })) { request in
       AddPathSheet(store: store, hosts: store.remoteHosts, host: request.host?.id ?? store.remoteHosts.first?.id)
-        .observingParts(of: store)
     }
-    .sheet(isPresented: Binding(get: { !mutations.fileActionFailures.isEmpty }, set: {
-      if !$0 { mutations.fileActionFailures = [] }
+    .sheet(isPresented: Binding(get: { !store.fileActionFailures.isEmpty }, set: {
+      if !$0 { store.fileActionFailures = [] }
     })) {
       VStack(alignment: .leading, spacing: 16) {
-        Text(mutations.fileActionSummary).font(.headline)
+        Text(store.fileActionSummary).font(.headline)
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            ForEach(mutations.fileActionFailures) { failure in
+            ForEach(store.fileActionFailures) { failure in
               VStack(alignment: .leading, spacing: 4) {
                 Text(failure.photo.relativePath).fontWeight(.medium)
                 Text(failure.reason).foregroundStyle(ReaderPalette.muted)
@@ -104,7 +97,7 @@ public struct ReaderRootView: View {
             }
           }.frame(maxWidth: .infinity, alignment: .leading).overlayScroller()
         }
-        HStack { Spacer(); Button("Done") { mutations.fileActionFailures = [] }.keyboardShortcut(.defaultAction) }
+        HStack { Spacer(); Button("Done") { store.fileActionFailures = [] }.keyboardShortcut(.defaultAction) }
       }.font(.callout).padding(24).frame(width: 520, height: 360)
         .foregroundStyle(ReaderPalette.ink).background(ReaderPalette.paper)
     }
@@ -240,14 +233,6 @@ struct KindChip: View {
   }
 }
 
-/// A one-point rule in the line colour.
-struct Hairline: View {
-  var vertical = false
-  var body: some View {
-    ReaderPalette.line.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
-  }
-}
-
 /// The one treatment for section labels (Recent, Local).
 struct SectionLabel: View {
   let title: String
@@ -257,11 +242,49 @@ struct SectionLabel: View {
   }
 }
 
+/// Shared pill container and active-card button for the reader's two-choice switches (`ModeSwitch`, `SourceSwitch`).
+struct SegmentedCapsule<Value: Equatable, Content: View>: View {
+  let label: String
+  let value: Value
+  @ViewBuilder let content: () -> Content
+  var body: some View {
+    HStack(spacing: 2, content: content)
+      .fixedSize()
+      .padding(2)
+      .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
+      .animation(Motion.fade(Motion.state), value: value)
+      .accessibilityElement(children: .contain).accessibilityLabel(label)
+  }
+}
+
+struct SegmentButton<Label: View>: View {
+  let isOn: Bool
+  let horizontalPadding: CGFloat
+  let height: CGFloat
+  let action: () -> Void
+  @ViewBuilder let label: () -> Label
+  var body: some View {
+    Button(action: action) {
+      label()
+        .foregroundStyle(isOn ? ReaderPalette.ink : ReaderPalette.muted)
+        .padding(.horizontal, horizontalPadding).frame(height: height)
+        .background {
+          if isOn {
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ReaderPalette.card)
+              .shadow(color: .black.opacity(0.1), radius: 0.75, y: 1)
+              .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(ReaderPalette.line, lineWidth: 0.5))
+          }
+        }
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+}
+
 /// Files shows one file; Icons shows the folder as thumbnails.
 struct ModeSwitch: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var searchState: LibrarySearchState
+  var store: LibraryStore
   var body: some View {
     // The labels go before the switch is squeezed, so it never truncates.
     ViewThatFits(in: .horizontal) {
@@ -270,45 +293,28 @@ struct ModeSwitch: View {
     }
   }
   private func segments(titled: Bool) -> some View {
-    HStack(spacing: 2) {
+    SegmentedCapsule(label: "View", value: store.viewMode) {
       segment("Files", systemImage: "list.bullet", mode: .inspect, titled: titled)
       segment("Icons", systemImage: "square.grid.2x2", mode: .contactSheet, titled: titled)
     }
-    .fixedSize()
-    .padding(2)
-    .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-    .animation(Motion.fade(Motion.state), value: store.viewMode)
-    .disabled(store.activeRootID == nil || fileWork.isFileOperation)
-    .accessibilityElement(children: .contain).accessibilityLabel("View")
+    .disabled(store.activeRootID == nil || store.isFileOperation)
   }
   private func segment(_ title: String, systemImage: String, mode: ReaderViewMode, titled: Bool) -> some View {
     let isOn = store.viewMode == mode && store.activeRootID != nil
-    return Button { store.setViewMode(mode) } label: {
+    return SegmentButton(isOn: isOn, horizontalPadding: titled ? 8 : 9, height: 24) { store.setViewMode(mode) } label: {
       HStack(spacing: 4) {
         Image(systemName: systemImage).font(.system(size: 11, weight: .medium))
         if titled { Text(title).font(.system(size: 12, weight: isOn ? .medium : .regular)) }
       }
-      .foregroundStyle(isOn ? ReaderPalette.ink : ReaderPalette.muted)
-      .padding(.horizontal, titled ? 8 : 9).frame(height: 24)
-      .background {
-        if isOn {
-          RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ReaderPalette.card)
-            .shadow(color: .black.opacity(0.1), radius: 0.75, y: 1)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(ReaderPalette.line, lineWidth: 0.5))
-        }
-      }
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
     .accessibilityLabel(title)
-    .accessibilityAddTraits(isOn ? .isSelected : [])
     .help(mode == .inspect ? "Show one file" : "Show the folder as icons (G in viewer)")
   }
 }
 
 /// Shows or hides the library column.
 struct SidebarButton: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   var body: some View {
     let shows = store.showsFolderOutline ?? true
     Button { store.showsFolderOutline = !shows } label: { Image(systemName: "sidebar.left") }
@@ -321,11 +327,7 @@ struct SidebarButton: View {
 /// Back, beside the folders button: the folder opened before this one, or the start page; while a folder is being read
 /// it cancels that, as the Remote Files window's Back did (Task 109).
 struct BackButton: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   var body: some View {
     Button(action: store.goBack) { Image(systemName: "chevron.left") }
       .buttonStyle(IconButtonStyle())
@@ -336,19 +338,15 @@ struct BackButton: View {
 }
 
 struct LibrarySearchField: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   var body: some View {
     ReaderSearchField(placeholder: "Search", identifier: TypingGuard.searchFieldIdentifier,
-      value: searchState.searchQuery, focusRequest: searchState.searchFocusRequests, change: searchState.setSearchQuery) { selector in
+      value: store.searchQuery, focusRequest: store.searchFocusRequests, change: store.setSearchQuery) { selector in
         switch selector {
-        case #selector(NSResponder.cancelOperation(_:)): searchState.clearSearch()
+        case #selector(NSResponder.cancelOperation(_:)): store.clearSearch()
         case #selector(NSResponder.moveDown(_:)):
-          guard !searchState.searchResults.isEmpty else { return false }
-          searchState.focusSearchResults()
+          guard !store.searchResults.isEmpty else { return false }
+          store.focusSearchResults()
         default: return false
         }
         return true
@@ -358,7 +356,7 @@ struct LibrarySearchField: View {
 
 struct NoticeView: View {
   let notice: ReaderNotice
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
 
   var body: some View {
     HStack(spacing: 12) {
@@ -392,7 +390,7 @@ private struct WorkspaceColumns: View, Equatable {
 
   var body: some View {
     ColumnSplitView(showsFirst: showsLibrary,
-      first: LibraryColumn(store: store).environmentObject(store.previews).observingParts(of: store),
-      second: ReaderColumn(store: store, leading: leading).environmentObject(store.previews).observingParts(of: store))
+      first: LibraryColumn(store: store).environmentObject(store.previews),
+      second: ReaderColumn(store: store, leading: leading).environmentObject(store.previews))
   }
 }

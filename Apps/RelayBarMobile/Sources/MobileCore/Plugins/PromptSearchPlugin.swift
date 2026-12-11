@@ -15,7 +15,7 @@ extension Plugin {
   /// image's prompt text, which `prompt:` in Go to finds.
   package static let promptSearch = SharedPlugins.promptSearch.adding(
     declares: [.declare(PluginEffect.self, "Finds opened images with prompt: in Go to", needs: "prompt-search.places")],
-    settings: [PromptSearchSettings.self], nodes: [
+    nodes: [
       .at(MobileSites.HostLocations.self) { place in
         guard let host = place.host else { return [] }
         return [FeatureNode("prompt-search.places") { PromptSearchFeature(host: host.id, preferences: place.preferences) }]

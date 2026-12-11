@@ -591,8 +591,6 @@ final class ReaderRemoteHelperTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(result.image).count, original.count / 10)
         print("PERFORMANCE remote-helper original=\(original.count) preview=\(result.image?.count ?? 0) cold-seconds=\(Date().timeIntervalSince(start))")
         XCTAssertTrue(result.sidecar?.contains("fixture") == true)
-        XCTAssertEqual(result.companions?.count, 3)
-        XCTAssertEqual(result.companions?.first { $0.name == "a.qqq.txt" }?.text, "Useful text companion.")
         input.fingerprint = result.fingerprint
         let unchanged = try call(input)
         XCTAssertEqual(unchanged.unchanged, true)

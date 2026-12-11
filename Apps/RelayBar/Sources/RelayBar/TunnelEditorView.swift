@@ -46,22 +46,9 @@ struct TunnelEditorView: View {
         )
         _additionalArguments = State(initialValue: tunnel?.additionalArguments ?? [])
 
-        switch tunnel?.reverseSOCKSPolicy {
-        case .some(.any):
-            _reversePolicyChoice = State(initialValue: .any)
-            _reverseAllowedDestinations = State(initialValue: "")
-        case .some(.none):
-            _reversePolicyChoice = State(initialValue: .none)
-            _reverseAllowedDestinations = State(initialValue: "")
-        case .some(.allow(let destinations)):
-            _reversePolicyChoice = State(initialValue: .restricted)
-            _reverseAllowedDestinations = State(
-                initialValue: destinations.joined(separator: "\n")
-            )
-        case nil:
-            _reversePolicyChoice = State(initialValue: .unspecified)
-            _reverseAllowedDestinations = State(initialValue: "")
-        }
+        let (choice, allowed) = Self.reversePolicyFields(for: tunnel?.reverseSOCKSPolicy)
+        _reversePolicyChoice = State(initialValue: choice)
+        _reverseAllowedDestinations = State(initialValue: allowed)
 
         _streamBindMask = State(
             initialValue: tunnel?.streamLocalSettings.bindMaskArgument ?? "0177"
@@ -356,84 +343,64 @@ struct TunnelEditorView: View {
         .frame(minHeight: 56)
     }
 
-    private var validationMessage: String? {
-        if hasPendingGroupName { return "Finish or cancel the new group name." }
-        let host = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        if host.isEmpty { return "Enter an SSH host in Connection." }
-        if !SSHArgumentPolicy.isValidHostTarget(host) { return "Enter a valid SSH host, such as user@server." }
-        if rules.isEmpty { return "Add at least one forwarding rule." }
-        for (index, rule) in rules.enumerated() {
-            if let message = rule.validationMessage { return "Rule \(index + 1): \(message)" }
+    private static func reversePolicyFields(for policy: ReverseSOCKSPolicy?) -> (ReversePolicyChoice, String) {
+        switch policy {
+        case .some(.any): (.any, "")
+        case .some(.none): (.none, "")
+        case .some(.allow(let destinations)): (.restricted, destinations.joined(separator: "\n"))
+        case nil: (.unspecified, "")
         }
-        guard let mask = UInt16(streamBindMask, radix: 8), mask <= 0o777 else {
-            return "Use an octal socket bind mask from 0000 to 0777."
-        }
-        if hasReverseSOCKS {
-            if reversePolicyChoice == .unspecified { return "Choose a Remote SOCKS destination policy." }
-            if reversePolicyChoice == .restricted {
-                let destinations = reverseAllowedDestinations
-                    .split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
-                if destinations.isEmpty || !destinations.allSatisfy(SSHArgumentPolicy.isValidPermitRemoteOpenDestination) {
-                    return "Enter valid host:port destinations in the Remote SOCKS allowlist."
-                }
-            }
-        }
-        return builtTunnel == nil ? "Check for conflicting listeners or unsupported SSH options." : nil
     }
 
-    private var builtTunnel: Tunnel? {
-        let builtRules = rules.compactMap(\.forwardingRule)
-        guard builtRules.count == rules.count, !builtRules.isEmpty else { return nil }
-        guard let mask = UInt16(streamBindMask, radix: 8), mask <= 0o777 else {
-            return nil
+    private var validation: (tunnel: Tunnel?, message: String?) {
+        if hasPendingGroupName { return (nil, "Finish or cancel the new group name.") }
+        let host = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if host.isEmpty { return (nil, "Enter an SSH host in Connection.") }
+        if !SSHArgumentPolicy.isValidHostTarget(host) { return (nil, "Enter a valid SSH host, such as user@server.") }
+        if rules.isEmpty { return (nil, "Add at least one forwarding rule.") }
+        var builtRules: [ForwardingRule] = []
+        for (index, rule) in rules.enumerated() {
+            if let message = rule.validationMessage { return (nil, "Rule \(index + 1): \(message)") }
+            guard let built = rule.forwardingRule else { return (nil, "Check for conflicting listeners or unsupported SSH options.") }
+            builtRules.append(built)
         }
-
+        guard let mask = UInt16(streamBindMask, radix: 8), mask <= 0o777 else {
+            return (nil, "Use an octal socket bind mask from 0000 to 0777.")
+        }
         let reversePolicy: ReverseSOCKSPolicy?
         if builtRules.contains(where: { $0.kind == .remoteDynamic }) {
             switch reversePolicyChoice {
-            case .unspecified:
-                return nil
-            case .any:
-                reversePolicy = .any
-            case .none:
-                reversePolicy = ReverseSOCKSPolicy.none
+            case .unspecified: return (nil, "Choose a Remote SOCKS destination policy.")
+            case .any: reversePolicy = .any
+            case .none: reversePolicy = ReverseSOCKSPolicy.none
             case .restricted:
                 let destinations = reverseAllowedDestinations
-                    .split(whereSeparator: { $0.isWhitespace || $0 == "," })
-                    .map(String.init)
-                guard
-                    !destinations.isEmpty,
-                    destinations.allSatisfy(
-                        SSHArgumentPolicy.isValidPermitRemoteOpenDestination
-                    )
-                else {
-                    return nil
+                    .split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+                guard !destinations.isEmpty,
+                      destinations.allSatisfy(SSHArgumentPolicy.isValidPermitRemoteOpenDestination) else {
+                    return (nil, "Enter valid host:port destinations in the Remote SOCKS allowlist.")
                 }
                 reversePolicy = .allow(destinations)
             }
         } else {
             reversePolicy = nil
         }
-
         let profile = Tunnel(
             id: tunnel?.id ?? UUID(),
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            sshHost: sshHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            sshHost: host,
             additionalArguments: additionalArguments,
             rules: builtRules,
             reverseSOCKSPolicy: reversePolicy,
-            streamLocalSettings: StreamLocalSettings(
-                bindMask: mask,
-                unlinkStaleSocket: unlinkStaleSocket
-            ),
+            streamLocalSettings: StreamLocalSettings(bindMask: mask, unlinkStaleSocket: unlinkStaleSocket),
             groupTag: groupTag
         )
-        return profile.isSafeToRun ? profile : nil
+        return profile.isSafeToRun ? (profile, nil) : (nil, "Check for conflicting listeners or unsupported SSH options.")
     }
 
-    private var isValid: Bool {
-        !hasPendingGroupName && builtTunnel != nil
-    }
+    private var validationMessage: String? { validation.message }
+    private var builtTunnel: Tunnel? { validation.tunnel }
+    private var isValid: Bool { validation.tunnel != nil }
 
     private var hasReverseSOCKS: Bool {
         rules.contains { $0.kind == .remoteDynamic }
@@ -456,20 +423,7 @@ struct TunnelEditorView: View {
             streamBindMask = imported.streamLocalSettings.bindMaskArgument
             unlinkStaleSocket = imported.streamLocalSettings.unlinkStaleSocket
 
-            switch imported.reverseSOCKSPolicy {
-            case .some(.any):
-                reversePolicyChoice = .any
-                reverseAllowedDestinations = ""
-            case .some(.none):
-                reversePolicyChoice = .none
-                reverseAllowedDestinations = ""
-            case .some(.allow(let destinations)):
-                reversePolicyChoice = .restricted
-                reverseAllowedDestinations = destinations.joined(separator: "\n")
-            case nil:
-                reversePolicyChoice = .unspecified
-                reverseAllowedDestinations = ""
-            }
+            (reversePolicyChoice, reverseAllowedDestinations) = Self.reversePolicyFields(for: imported.reverseSOCKSPolicy)
 
             if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 name = imported.rules.count == 1

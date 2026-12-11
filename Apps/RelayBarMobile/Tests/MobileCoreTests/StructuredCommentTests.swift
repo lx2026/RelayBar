@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import DocumentReview
 import Foundation
 import ReaderCore
@@ -22,7 +23,7 @@ import WebKit
   private func page(_ doc: ReadDocument, files: DemoHost) async throws -> (HTMLPreview, ReaderComments) {
     let model = ReaderComments()
     let preview = try await HTMLPreview(path: doc.path, html: try #require(doc.html), files: nil, scripts: false, internet: false,
-                                        tools: PageTools(comments: model))
+                                        comments: model)
     var ready = false
     preview.onReady = { web in await model.attach(web, document: doc, literal: false, files: files); ready = true }
     try await preview.load()
@@ -143,6 +144,54 @@ import WebKit
       stamp: FileStamp(size: 10, modified: 1, directory: false), data: Data("Some **bold** words.\n".utf8), date: Date()))
     try await add(ReaderComment(body: "Marks.", quote: CommentQuote(exact: "**bold**"), view: .source), to: notes.path)
     #expect(!(await opensAsText(notes, files: demo)))
+  }
+
+  @Test func connectRecoversAfterToggleAndSkipsDuplicatePublishes() async throws {
+    let demo = try DemoHost()
+    let doc = try await Format.markdown.render(
+      path: "/made-up/toggle.md",
+      file: CachedFile(stamp: FileStamp(size: 18, modified: 1, directory: false),
+                       data: Data("Alpha beta gamma.\n".utf8), date: Date()))
+    _ = try await demo.apply(.add(ReaderComment(body: "Keep me.", quote: CommentQuote(exact: "beta"), view: .rendered)),
+                             for: doc.path, facts: CommentDocumentFacts(name: "toggle.md"), lines: [:])
+    let comments = ReaderComments()
+    let web = WKWebView()
+    await comments.pageReady(web, document: doc, literal: false)
+    #expect(comments.entries.isEmpty)
+
+    var publishes = 0
+    let sub = comments.objectWillChange.sink { publishes += 1 }
+    defer { sub.cancel() }
+
+    comments.connect(nil)
+    comments.connect(nil)
+    #expect(publishes == 0)
+
+    let access1 = ReviewAccess(demo)
+    comments.connect(access1)
+    let until1 = ContinuousClock.now + .seconds(5)
+    while comments.entries.isEmpty, ContinuousClock.now < until1 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(comments.entries.map(\.body) == ["Keep me."])
+    let saved = await comments.save(.add(ReaderComment(body: "Added.", quote: CommentQuote(exact: "gamma"), view: .rendered)))
+    #expect(saved)
+    #expect(comments.entries.count == 2)
+
+    let afterSave = publishes
+    comments.connect(access1)
+    comments.connect(access1)
+    #expect(publishes == afterSave)
+
+    comments.connect(nil)
+    #expect(comments.entries.isEmpty)
+    let afterOff = publishes
+    comments.connect(nil)
+    #expect(publishes == afterOff)
+
+    let access2 = ReviewAccess(demo)
+    comments.connect(access2)
+    let until2 = ContinuousClock.now + .seconds(5)
+    while comments.entries.count < 2, ContinuousClock.now < until2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(comments.entries.map(\.body) == ["Keep me.", "Added."])
   }
 }
 #endif

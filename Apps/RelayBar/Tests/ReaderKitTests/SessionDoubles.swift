@@ -98,28 +98,22 @@ final class SessionDoubles {
 
 private struct SessionDoublesFeature: Feature {
     @Constant var doubles: SessionDoubles
-    @Offer(ReaderServices.SessionLibrary.self) var library
-    @Offer(ReaderServices.SessionFiles.self) var files
-    @Offer(ReaderServices.SessionPreviews.self) var previews
-    @Offer(ReaderServices.SessionActions.self) var actions
-    @Offer(ReaderServices.SessionTransfers.self) var transfers
-    @Offer(ReaderServices.SessionHosts.self) var hosts
-    @Offer(ReaderServices.SessionReview.self) var review
+    @Offer(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteAccess.self) var access
 
     func run(_ context: FeatureContext) async throws {
         let doubles = doubles
-        let slots = (library, files, previews, actions, transfers, hosts, review, access)
+        let value = ReaderRelaySession(library: doubles.library, files: doubles.files, previews: doubles.previews,
+                                       actions: doubles.actions, transfers: doubles.transfers, hosts: doubles.hosts,
+                                       review: doubles.review)
+        let slots = (session, access)
         doubles.restoral = {
-            slots.0.set(doubles.library); slots.1.set(doubles.files); slots.2.set(doubles.previews)
-            slots.3.set(doubles.actions); slots.4.set(doubles.transfers); slots.5.set(doubles.hosts)
-            slots.6.set(doubles.review)
+            slots.0.set(value)
             // As the session feature does: the shell's access, each call owned by this feature.
-            slots.7.set(ReaderRemoteAccess(context, library: doubles.library, files: doubles.files))
+            slots.1.set(ReaderRemoteAccess(context, library: doubles.library, files: doubles.files))
         }
         doubles.withdrawal = {
-            slots.0.clear(); slots.1.clear(); slots.2.clear(); slots.3.clear(); slots.4.clear(); slots.5.clear(); slots.6.clear()
-            slots.7.clear()
+            slots.0.clear(); slots.1.clear()
         }
         doubles.restoral?()
     }

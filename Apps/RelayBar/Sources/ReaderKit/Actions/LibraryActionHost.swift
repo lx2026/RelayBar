@@ -26,12 +26,7 @@ public final class LibraryActionHost: FileActionHost {
 
   public var targets: [ViewerFile] { store.actionPhotos.map(file) }
   public var shownFile: ViewerFile? { store.selectedPhoto.map(file) }
-  /// The session of the viewer showing the file on show; none while the contact sheet is.
-  public var session: (any ViewerSession)? {
-    guard store.viewMode != .contactSheet, let photo = store.selectedPhoto else { return nil }
-    return store.previews.session(for: photo)
-  }
-  public var isBusy: Bool { store.fileWork.isFileOperation }
+  public var isBusy: Bool { store.isFileOperation }
   /// The Mac has a menu bar. A library's files are out of view where the start page covers them: from the menu bar and
   /// for a key nothing with the focus took, which reach past the start page. The window's own surfaces, its rows, top
   /// row and viewer, are behind the start page then, and ask nothing of it.
@@ -42,7 +37,7 @@ public final class LibraryActionHost: FileActionHost {
     }
   }
   /// Asks as the reader's other confirmations ask, through its panels: an alert with the action's button first.
-  public func confirm(_ question: ActionConfirmation) async -> Bool { store.transfers.panels.confirmAction(question) }
+  public func confirm(_ question: ActionConfirmation) async -> Bool { store.panels.confirmAction(question) }
   public func report(_ error: Error) { store.errorMessage = error.localizedDescription }
   public func service<Service>(_ type: Service.Type) -> Service? { self as? Service }
 
@@ -85,7 +80,7 @@ public final class LibraryActionHost: FileActionHost {
 
 extension LibraryActionHost: FileOpening {
   public func openTitle(_ context: FileActionContext) -> String { "Open" }
-  public func canOpen(_ context: FileActionContext) -> Bool { !store.fileWork.isFileOperation }
+  public func canOpen(_ context: FileActionContext) -> Bool { !store.isFileOperation }
   public func open(_ context: FileActionContext) {
     switch (surface, context.placement) {
     case (.list, .primary):
@@ -108,12 +103,10 @@ extension LibraryActionHost: FileOpening {
   }
 }
 
-// The Delete action's contract, ReaderCore's; ReaderKit's own `FileRemoval` (`LibraryServices.swift`) is what a
-// library removes files through.
 extension LibraryActionHost: ReaderCore.FileRemoval {
-  public func verb(_ context: FileActionContext) -> String { store.mutations.deleteTitle }
+  public func verb(_ context: FileActionContext) -> String { store.deleteTitle }
   public func removalTitle(_ context: FileActionContext) -> String {
-    context.placement.isAppMenu ? "\(store.mutations.deleteTitle) \(targets.count) Assets" : store.mutations.deleteTitle
+    context.placement.isAppMenu ? "\(store.deleteTitle) \(targets.count) Assets" : store.deleteTitle
   }
   public func offersRemoval(_ context: FileActionContext) -> Bool {
     switch context.placement {
@@ -123,32 +116,30 @@ extension LibraryActionHost: ReaderCore.FileRemoval {
   }
   public func canRemove(_ context: FileActionContext) -> Bool {
     switch context.placement {
-    case .rowMenu: rowFile(context).map(store.mutations.canDelete) ?? false
-    default: store.mutations.canDelete
+    case .rowMenu: rowFile(context).map(store.canDelete) ?? false
+    default: store.canDelete
     }
   }
   public func isChoosing(_ context: FileActionContext) -> Bool { store.isSelecting }
-  public func removalHelp(_ context: FileActionContext) -> String? { store.mutations.deleteHelp }
+  public func removalHelp(_ context: FileActionContext) -> String? { store.deleteHelp }
   /// Move to Trash and Delete ask nothing: each has Undo.
   public func confirmation(_ context: FileActionContext) -> ActionConfirmation? { nil }
   public func remove(_ context: FileActionContext) throws {
     switch context.placement {
     case .rowMenu:
-      if let file = rowFile(context) { store.mutations.deleteFile(file) }
+      if let file = rowFile(context) { store.deleteFile(file) }
     case .key(.fileList):
       // ⌫ in the tree deletes the selected row only while it is the file on show.
       guard let file = rowFile(context), store.selectionID == file.id else { return }
-      store.mutations.deleteSelected()
-    default: store.mutations.deleteSelected()
+      store.deleteSelected()
+    default: store.deleteSelected()
     }
   }
 }
 
-// The export action's contract, ReaderCore's; ReaderKit's own `FileExporting` (`LibraryServices.swift`) is what a
-// library exports through.
 extension LibraryActionHost: ReaderCore.FileExporting {
   public func exportTitle(_ context: FileActionContext) -> String {
-    context.placement.role == .viewerMenu && store.fileWork.isExporting ? "Exporting…" : "Export Exact Copy…"
+    context.placement.role == .viewerMenu && store.isExporting ? "Exporting…" : "Export Exact Copy…"
   }
   public func offersExport(_ context: FileActionContext) -> Bool {
     switch context.placement {
@@ -162,8 +153,8 @@ extension LibraryActionHost: ReaderCore.FileExporting {
   }
   public func canExport(_ context: FileActionContext) -> Bool {
     switch context.placement {
-    case .rowMenu: rowFile(context).map(store.transfers.canExport) ?? false
-    default: store.transfers.canExport
+    case .rowMenu: rowFile(context).map(store.canExport) ?? false
+    default: store.canExport
     }
   }
   public func exportHelp(_ context: FileActionContext) -> String? {
@@ -171,8 +162,8 @@ extension LibraryActionHost: ReaderCore.FileExporting {
   }
   public func export(_ context: FileActionContext) {
     switch context.placement {
-    case .rowMenu: if let file = rowFile(context) { store.transfers.exportFile(file) }
-    default: store.transfers.exportSelected()
+    case .rowMenu: if let file = rowFile(context) { store.exportFile(file) }
+    default: store.exportSelected()
     }
   }
 }
@@ -181,7 +172,7 @@ extension LibraryActionHost: TextFinding {
   public func offersFind(_ context: FileActionContext) -> Bool { true }
   public func canFind(_ context: FileActionContext) -> Bool {
     if context.placement.role == .key { return store.showsSearchableDocument }
-    return store.searchState.isSearchAvailable
+    return store.isSearchAvailable
   }
   public func find(_ context: FileActionContext) { store.revealFind() }
   public func canStepMatch(_ context: FileActionContext) -> Bool {
@@ -200,10 +191,8 @@ extension LibraryActionHost: FileStepping {
 
 extension LibraryActionHost: Commenting {
   public func offersComment(_ context: FileActionContext) -> Bool { store.previews.offersComments }
-  public func canComment(_ context: FileActionContext) -> Bool {
-    store.previews.pageTools.first(Commenting.self)?.canComment(context) ?? false
-  }
-  public func comment(_ context: FileActionContext) { store.previews.pageTools.first(Commenting.self)?.comment(context) }
+  public func canComment(_ context: FileActionContext) -> Bool { store.previews.comments.canComment(context) }
+  public func comment(_ context: FileActionContext) { store.previews.comments.comment(context) }
 }
 
 public extension FileActionContext {

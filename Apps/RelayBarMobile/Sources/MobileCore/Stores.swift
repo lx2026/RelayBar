@@ -168,7 +168,6 @@ package struct Preferences: Codable, Equatable {
 /// Each plugin's settings key is in its own file, under `Plugins`.
 
 /// Each plugin's values are kept as its own settings, read and changed through the preference store.
-extension Preferences: PluginSettingsDocument {}
 
 extension Preferences {
   private enum CodingKeys: String, CodingKey {

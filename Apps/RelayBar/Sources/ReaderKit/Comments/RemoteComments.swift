@@ -43,10 +43,9 @@ import Foundation
       for _ in 0..<2 {
         let before = try await readFile(target)
         guard before.state != .unreadable else { throw CommentsError.unreadable }
-        var file = before.state.file ?? CommentsFile(document: document)
-        try file.apply(change)
-        file.update(document: document, lines: lines)
-        let text = String(decoding: try file.encoded(), as: UTF8.self)
+        let (file, encoded) = try CommentsFile.mutated(from: before.state.file, applying: change,
+                                                       document: document, lines: lines)
+        let text = String(decoding: encoded, as: UTF8.self)
         try Task.checkCancellation()
         let saved = try await session.comments(library, path: target.path, text: text, expected: before.stamp ?? "none")
         if saved.conflict == true { continue }
@@ -59,9 +58,9 @@ import Foundation
 }
 
 struct RemoteCommentsFeature: Feature {
-  @Need(ReaderServices.SessionReview.self) var review
+  @Need(ReaderServices.RelaySession.self) var session
   @Contribute(ReaderServices.CommentStores.self) var comments
   func run(_ context: FeatureContext) async throws {
-    try comments.add(ReaderRemoteComments(context: context, session: review), id: "comments")
+    try comments.add(ReaderRemoteComments(context: context, session: session.review), id: "comments")
   }
 }

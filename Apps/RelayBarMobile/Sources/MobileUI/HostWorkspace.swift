@@ -222,6 +222,15 @@ struct HostWorkspace: View, WorkspaceViews {
       }
     }
   }
+  private func heldPage(_ route: Route) -> some View {
+    // A file replacing a file keeps the one before on show until the next is drawn (Task 119).
+    HeldSwap(id: route, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0, kinds: core.kinds) }) {
+      page($0)
+    }
+  }
+  nonisolated static func serviceAddress(for path: String, profile: Profile) -> ServiceAddress? {
+    ServiceAddress.parse(path, profile: profile, kind: "address") ?? ServiceAddress.external(path, profile: profile)
+  }
   var body: some View {
     Group {
       if usesPadLayout {
@@ -238,18 +247,13 @@ struct HostWorkspace: View, WorkspaceViews {
           }
         ) {
           if let primary = pad.primary {
-            // A file replacing a file keeps the one before on show until the next is drawn (Task 119).
-            HeldSwap(id: primary, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0, kinds: core.kinds) }) {
-              page($0)
-            }
+            heldPage(primary)
           } else {
             PadStart(workspace: self)
           }
         } secondary: {
           if let route = pad.beside {
-            HeldSwap(id: route, waits: { Self.reportsReady($0) }, drawsWhileHeld: { Self.drawsWhileHeld($0, kinds: core.kinds) }) {
-              page($0)
-            }
+            heldPage(route)
           }
         }
         .overlay {
@@ -531,34 +535,23 @@ struct HostWorkspace: View, WorkspaceViews {
         close: { host, address in
           do {
             try profiles.update { $0.serviceTabs?[host.id]?.removeAll { $0 == address } }
-            if host.id == profile.id { servicePages.close(address) }
             if host.id == profile.id {
+              servicePages.close(address)
               func matches(_ route: Route?) -> Bool {
                 guard let route, route.kind == "service" else { return false }
-                return
-                  (ServiceAddress.parse(route.path, profile: host, kind: "address")
-                  ?? ServiceAddress.external(route.path, profile: host))?.saved
-                  == address
+                return Self.serviceAddress(for: route.path, profile: host)?.saved == address
               }
               if matches(pad.beside) { pad.beside = nil }
               if matches(pad.primary) { pad.primary = nil }
               pad.previous.removeAll { matches($0) }
               pad.forward.removeAll { matches($0) }
-              stack.removeAll {
-                $0.kind == "service"
-                  && (ServiceAddress.parse($0.path, profile: host, kind: "address")
-                    ?? ServiceAddress.external($0.path, profile: host))?.saved == address
-              }
+              stack.removeAll { matches($0) }
             }
           } catch { message = error.localizedDescription }
         }))
   }
   func browser(_ url: String) -> AnyView {
-    guard
-      let address = ServiceAddress.parse(url, profile: profile, kind: "address")
-        ?? ServiceAddress.external(url, profile: profile),
-      !webRoutes.entries.isEmpty
-    else {
+    guard let address = Self.serviceAddress(for: url, profile: profile), !webRoutes.entries.isEmpty else {
       return AnyView(Text("Waiting for website routes…"))
     }
     if let missing = core.missingPlugin(for: address, host: profile) {
@@ -571,13 +564,7 @@ struct HostWorkspace: View, WorkspaceViews {
           browser: servicePages.page(address), prefs: profiles,
           upstream: core.runtime.port(WebUpstream.self, realm: profile.realm),
           redirect: openService,
-          back: {
-            if usesPadLayout {
-              if pad.previous.isEmpty { pad.primary = nil } else { pad.back() }
-            } else if !stack.isEmpty {
-              stack.removeLast()
-            }
-          }, tabs: { push(.init(kind: "tabs", path: "")) }, go: { go = true })
+          back: back, tabs: { push(.init(kind: "tabs", path: "")) }, go: { go = true })
       })
   }
   func openService(_ address: ServiceAddress) {
@@ -740,7 +727,6 @@ struct GoPage: View {
   @State var searchStatus: String?
   var body: some View {
     let profile = workspace.profile
-    let visits = workspace.visits
     let matches = workspace.matches
     let titles = workspace.profiles.value.serviceTitles?[profile.id] ?? [:]
     return Group {
@@ -840,22 +826,19 @@ struct GoPage: View {
             }
             LazyVStack(spacing: 0) {
               ForEach(completions) { match in
-                HStack {
-                  FileLine(
-                    icon: match.place.directory == true ? "folder" : "doc",
-                    title: (match.place.path as NSString).lastPathComponent, subtitle: ""
-                  ) {
-                    if match.place.directory == true {
-                      query = match.input
-                    } else {
-                      workspace.go = false
-                      workspace.open(
-                        .file(
-                          folder: (match.place.path as NSString).deletingLastPathComponent,
-                          path: match.place.path))
-                    }
+                placeRow(
+                  icon: match.place.directory == true ? "folder" : "doc",
+                  title: (match.place.path as NSString).lastPathComponent, subtitle: "", place: match.place
+                ) {
+                  if match.place.directory == true {
+                    query = match.input
+                  } else {
+                    workspace.go = false
+                    workspace.open(
+                      .file(
+                        folder: (match.place.path as NSString).deletingLastPathComponent,
+                        path: match.place.path))
                   }
-                  workspace.placeButtons(match.place, at: .rowBar(order: 0))
                 }
               }
             }
@@ -879,49 +862,35 @@ struct GoPage: View {
             }
             if !hits.isEmpty { Text(query.isEmpty ? "Recent files" : "Files").secondaryText().padding(.top, 12) }
             ForEach(hits) { hit in
-              HStack {
-                FileLine(
-                  icon: hit.place.directory == true ? "folder" : "doc",
-                  title: (hit.place.path as NSString).lastPathComponent, subtitle: hit.subtitle, searchQuery: query
-                ) {
-                  workspace.go = false
-                  workspace.push(
-                    workspace.fresh(.result(hit)))
-                }
-                workspace.placeButtons(hit.place, at: .rowBar(order: 0))
+              placeRow(
+                icon: hit.place.directory == true ? "folder" : "doc",
+                title: (hit.place.path as NSString).lastPathComponent, subtitle: hit.subtitle,
+                searchQuery: query, place: hit.place
+              ) {
+                workspace.go = false
+                workspace.push(workspace.fresh(.result(hit)))
               }
             }
             if let searchStatus { Text(searchStatus).secondaryText() }
             if !fromHome && query.isEmpty {
               workspace.places()
             }
-            let matchingServices = workspace.serviceList.filter {
-              query.isEmpty || String($0.port).contains(query)
-                || titles[$0.port]?.localizedCaseInsensitiveContains(query) == true
-            }
-            if !fromHome && !matchingServices.isEmpty {
+            if !fromHome && !filteredServices.isEmpty {
               Text("Websites").secondaryText().padding(.top, 12)
-              ForEach(matchingServices, id: \.self) { pin in
+              ForEach(filteredServices, id: \.self) { pin in
                 FileLine(
                   icon: "network", title: ":\(pin.port)", subtitle: titles[pin.port] ?? "Website"
                 ) { workspace.openService(pin) }
               }
             }
-            let matchingVisits = visits.filter {
-              query.isEmpty || $0.path.localizedCaseInsensitiveContains(query)
-            }
-            if !fromHome && !matchingVisits.isEmpty && (hits.isEmpty || !query.isEmpty) {
+            if !fromHome && !filteredVisits.isEmpty && (hits.isEmpty || !query.isEmpty) {
               Text("Recent").secondaryText().padding(.top, 12)
-              ForEach(matchingVisits, id: \.path) { visit in
+              ForEach(filteredVisits, id: \.path) { visit in
                 workspace.historyLine(visit)
               }
             }
-            let matchingHosts = hosts.filter {
-              query.isEmpty || $0.host.localizedCaseInsensitiveContains(query)
-            }
-            if !matchingHosts.isEmpty { Text("Hosts").secondaryText().padding(.top, 12) }
-            ForEach(matchingHosts) {
-              host in
+            if !filteredHosts.isEmpty { Text("Hosts").secondaryText().padding(.top, 12) }
+            ForEach(filteredHosts) { host in
               HostRow(
                 profile: host, state: states[host.id] ?? .idle,
                 lastVisit: workspace.profiles.value.history.first { $0.profile == host.id }
@@ -964,6 +933,31 @@ struct GoPage: View {
     }
   }
 
+  private func placeRow(
+    icon: String, title: String, subtitle: String, searchQuery: String? = nil, place: Place,
+    action: @escaping () -> Void
+  ) -> some View {
+    HStack {
+      FileLine(icon: icon, title: title, subtitle: subtitle, searchQuery: searchQuery, action: action)
+      workspace.placeButtons(place, at: .rowBar(order: 0))
+    }
+  }
+
+  private var filteredServices: [ServiceAddress] {
+    workspace.serviceList.filter {
+      query.isEmpty || ":\($0.port)".contains(query)
+        || workspace.websiteTitle($0).localizedStandardContains(query)
+    }
+  }
+  private var filteredVisits: [Visit] {
+    workspace.visits.filter {
+      query.isEmpty || $0.title.localizedStandardContains(query) || $0.path.localizedStandardContains(query)
+    }
+  }
+  private var filteredHosts: [Profile] {
+    hosts.filter { query.isEmpty || $0.host.localizedStandardContains(query) }
+  }
+
   private struct Choice: Identifiable {
     let group, title, detail, icon: String
     let target: Location
@@ -997,25 +991,17 @@ struct GoPage: View {
         folder: hit.place.directory == true, hit: hit)
     }
     if query.isEmpty { return items }
-    for visit in workspace.visits
-    where visit.title.localizedStandardContains(query)
-      || visit.path.localizedStandardContains(query)
-    {
-      add(visit.path, title: visit.title, folder: false)
-    }
+    for visit in filteredVisits { add(visit.path, title: visit.title, folder: false) }
     for pin in workspace.pinned where pin.path.localizedStandardContains(query) {
       add(pin.path, title: (pin.path as NSString).lastPathComponent, folder: pin.directory == true)
     }
-    for site in workspace.serviceList
-    where workspace.websiteTitle(site).localizedStandardContains(query)
-      || ":\(site.port)".contains(query)
-    {
+    for site in filteredServices {
       items.append(
         Choice(
           group: "Websites", title: workspace.websiteTitle(site), detail: ":\(site.port)",
           icon: "globe", target: .service(site)))
     }
-    for host in hosts where host.host.localizedStandardContains(query) {
+    for host in filteredHosts {
       items.append(
         Choice(
           group: "Hosts", title: host.host, detail: host.account, icon: "desktopcomputer",

@@ -80,28 +80,13 @@ extension LibraryStore {
     } catch { errorMessage = error.localizedDescription }
   }
 
-}
-
-/// What Quick Open offers besides the files of the library on show: the window's recent files of that library and
-/// the libraries on the start page.
-struct QuickOpenPlaces {
-  /// The library on this Mac, whose recent files are offered only while they are still there.
-  var localRoot: URL?
-  /// The library's recent files, newest first.
-  var recentFiles: [String]
-  /// The start page's folder rows, in its order.
-  var libraries: [QuickOpenRow]
-}
-
-extension LibrarySearchState {
   public var quickOpenStatus: String? {
-    guard context != nil else { return nil }
-    if reading?.readsAcrossConnection == true {
-      guard let grant = reading?.names else { return nil }
+    if let remote = remoteFolders {
+      guard let library = remote.reviewLibrary, previews.remoteLibrary.feature != nil else { return nil }
       if fetchingNames { return "Indexing host…" }
-      return namesIssue ?? (hostNames?.grant == grant.id ? hostNames?.index.notice : nil)
+      return namesIssue ?? (hostNames?.grant == library.id ? hostNames?.index.notice : nil)
     }
-    if let scan = scanState?.libraryScan, scan.isScanning { return "Indexing… \(scan.files.formatted()) files" }
+    if libraryScan.isScanning { return "Indexing… \(libraryScan.files.formatted()) files" }
     let notice = searchSummary.notices.joined(separator: " ")
     return notice.isEmpty ? nil : notice
   }
@@ -111,12 +96,10 @@ extension LibrarySearchState {
   }
 
   func quickOpenRows(_ typed: String, files: FileListSearch.Files) async throws -> [QuickOpenRow] {
-    guard let host = context else { return [] }
     let query = SearchMatching.Query(typed)
-    let places = host.quickOpenPlaces()
-    let localRoot = places.localRoot
-    let index = host.folderIndex
-    let namesID = reading?.names?.id
+    let localRoot = rootURL
+    let index = folderIndex
+    let namesID = previews.remoteLibrary.feature != nil ? remoteFolders?.reviewLibrary?.id : nil
     let cache = hostNames.flatMap { $0.grant == namesID ? $0 : nil }
     // The host's names, as every list of its files, are read through the folder index's rule: a file a person removed
     // after the names were asked for is not offered.
@@ -126,13 +109,13 @@ extension LibrarySearchState {
         ?? Array(zip(cache.files, cache.index.modified))
     } ?? []
     let relisted = cache.flatMap { index?.foldersListed(since: $0.time) } ?? []
-    let recent = places.recentFiles
+    let recent = recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? []
     let history = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-    let recentLibraries = places.libraries
+    let recentLibraries = startLibraries(files: false).map(\.row)
     // The folders the whole-library scan found, then those the tree listed or named.
-    let knownFolders = Array((scanState?.scanIndex.quickFolders ?? [:]).values) + (index?.listedFolderNames ?? [])
+    let knownFolders = Array(scanIndex.quickFolders.values) + (index?.listedFolderNames ?? [])
     let available = isSearchAvailable
-    let kinds = host.kinds
+    let kinds = previews.kinds
     return try await FileListSearch.offMain {
       typealias Row = QuickOpenRow
       var fileRows: [Row] = [], folderRows: [Row] = [], libraries: [Row] = []
@@ -239,16 +222,6 @@ extension LibrarySearchState {
       return SearchMatching.quickMatches(rows, rank: \.tier)
     }
   }
-}
-
-extension LibraryStore {
-  /// What Quick Open offers besides the library's files.
-  func quickOpenPlaces() -> QuickOpenPlaces {
-    QuickOpenPlaces(localRoot: rootURL,
-                    recentFiles: recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? [],
-                    libraries: startLibraries(files: false).map(\.row))
-  }
-
   @discardableResult public func openQuickRow(_ row: QuickOpenRow) -> Task<Void, Never>? {
     showsOpenChooser = false
     // The folder kept behind the start page comes back as it was left; its remembered files open in it.
@@ -263,9 +236,9 @@ extension LibraryStore {
     switch row.destination {
     case .file(let path):
       guard let root = activeRootID else { return nil }
-      searchState.clearSearch()
+      clearSearch()
       openSearchFile(id: FavoriteRecord.makeKey(rootID: root, relativePath: path), folder: (path as NSString).deletingLastPathComponent)
-    case .folder(let path): searchState.clearSearch(); selectFolder(path)
+    case .folder(let path): clearSearch(); selectFolder(path)
     case .recent(let id): return try? presentation.task { [self] in await openRecent(id) }
     case .remote(let location): return try? presentation.task { [self] in await openQuickLibrary(location) }
     case .choose: presentOpenPanel()

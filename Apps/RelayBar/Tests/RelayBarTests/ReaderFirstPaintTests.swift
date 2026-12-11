@@ -2,6 +2,7 @@ import PreviewSupport
 import AppKit
 import Combine
 import Composition
+import Observation
 import ReaderCore
 @testable import ReaderKit
 import XCTest
@@ -47,18 +48,32 @@ final class ReaderFirstPaintTests: XCTestCase {
         await fixture.app.startReaderClosed()
         let session = try XCTUnwrap(fixture.app.reader)
         let store = session.store
-        var kinds: [FileKindID] = []
-        let rows = store.$publishedPhotos.sink { photos in
-            if let gif = photos.first(where: { $0.name == "picture.gif" }) { kinds.append(gif.kind) }
+        @MainActor final class Recorder {
+            var kinds: [FileKindID] = []
+            var stopped = false
+            func observe(_ store: LibraryStore) {
+                guard !stopped else { return }
+                withObservationTracking { _ = store.publishedPhotos } onChange: { [weak self] in
+                    Task { @MainActor in
+                        guard let self, !self.stopped else { return }
+                        if let gif = store.publishedPhotos.first(where: { $0.name == "picture.gif" }) {
+                            self.kinds.append(gif.kind)
+                        }
+                        self.observe(store)
+                    }
+                }
+            }
         }
-        defer { rows.cancel() }
+        let recorder = Recorder()
+        recorder.observe(store)
+        defer { recorder.stopped = true }
         XCTAssertTrue(fixture.app.runtime.placements.contains {
             $0.plugin.id == PreviewPlugins.moreImages.id && $0.isActive
         }, "the reader's More Image Formats is placed before any folder is listed")
         await store.openRoot(folder)
-        let listed = await waitUntil(seconds: 10, every: .milliseconds(10)) { store.photos.count >= 2 }
+        let listed = await waitUntil(seconds: 10, every: .milliseconds(10)) { store.photos.count >= 2 && !recorder.kinds.isEmpty }
         XCTAssertTrue(listed)
-        XCTAssertFalse(kinds.isEmpty)
-        XCTAssertEqual(Set(kinds), ["image"], "every row showing the GIF shows it as an image")
+        XCTAssertFalse(recorder.kinds.isEmpty)
+        XCTAssertEqual(Set(recorder.kinds), ["image"], "every row showing the GIF shows it as an image")
     }
 }

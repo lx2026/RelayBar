@@ -1,7 +1,15 @@
 import CoreGraphics
 import Foundation
 import DocumentReview
+import MarkdownRendering
 import PDFKit
+#if canImport(AppKit)
+  import AppKit
+  public typealias PDFPlatformColor = NSColor
+#else
+  import UIKit
+  public typealias PDFPlatformColor = UIColor
+#endif
 
 /// One row of a PDF's outline: its title, its depth from 1, and the place it goes to.
 public struct PDFOutlineEntry: Equatable, Sendable {
@@ -459,5 +467,43 @@ public struct PDFPlace: Equatable, Sendable {
     if let scale { view.autoScales = false; view.scaleFactor = scale }
     guard let page = document.page(at: min(self.page, document.pageCount - 1)) else { return }
     if let point, self.page < document.pageCount { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
+  }
+}
+
+public extension Array where Element == PDFOutlineEntry {
+  /// The outline row of `page`: the last that starts on it or before it.
+  func activeIndex(for page: Int) -> Int? { lastIndex { $0.page <= page } }
+}
+
+public extension PDFReading {
+  /// Whether a link clicked inside a PDF opens directly in the system app (HTTP, HTTPS, or mailto).
+  static func isExternalLink(_ url: URL) -> Bool {
+    ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "")
+  }
+}
+
+@MainActor public extension PDFView {
+  /// Continuous vertical single-page column with page breaks, shared by both apps.
+  func configureReaderDefaults() {
+    displayMode = .singlePageContinuous
+    displayDirection = .vertical
+    displaysPageBreaks = true
+  }
+
+  /// Navigates to an outline entry's page and optional destination point.
+  func go(to entry: PDFOutlineEntry) {
+    guard let page = document?.page(at: entry.page) else { return }
+    if let point = entry.point { go(to: PDFDestination(page: page, at: point)) } else { go(to: page) }
+  }
+
+  /// Highlights find matches and optionally scrolls to the current match while preserving scroll position otherwise.
+  func applyFindMarks(current: PDFSelection?, matches: [PDFSelection], reveal: Bool, fit: PDFFit?,
+                      highlightColor: PDFPlatformColor) {
+    for match in matches { match.color = highlightColor }
+    let place = reveal ? nil : PDFPlace(self, fit: fit)
+    highlightedSelections = matches.isEmpty ? nil : matches
+    setCurrentSelection(current, animate: false)
+    if let current, reveal { go(to: current) }
+    place?.restore(in: self)
   }
 }

@@ -146,8 +146,8 @@ actor ListingGate {
   func open() { isOpen = true; waiting?.resume(); waiting = nil }
 }
 
-/// The other writers: a download's renewal and a transfer's relist, each through the client, beside a tree over the
-/// client's listings. Each asks the host before the person deletes a file and records after.
+/// Another writer: a transfer's relist through the client, beside a tree over the client's listings. It asks the host
+/// before the person deletes a file and records after.
 extension RemoteListingsTests {
   private nonisolated static let folder = "/lib"
   private nonisolated static func entries(_ names: [String]) -> [HostEntry] {
@@ -170,28 +170,6 @@ extension RemoteListingsTests {
     _ = try await tree.load(Self.folder)
     XCTAssertEqual(tree.files(at: Self.folder).map(\.name), ["x.md", "y.md"])
     return (client, tree)
-  }
-
-  func testARenewalAskedForBeforeADeleteDoesNotBringTheFileBack() async throws {
-    let gate = ListingGate(), fetches = Counter()
-    let cache = FileManager.default.temporaryDirectory.appendingPathComponent("listings-\(UUID())")
-    defer { try? FileManager.default.removeItem(at: cache) }
-    let transfers = TransferDouble(fetch: { _, _, _, _, _ in
-      // RelayBar has forgotten the listing the first time, so the client lists the folder again.
-      if await fetches.next() == 1 { throw HostError("Listing gone.", reason: .staleDownload) }
-      throw HostError("Fetch ends here.")
-    })
-    let (client, tree) = try await clientAndTree(gate: gate, transfers: transfers, cacheRoot: cache)
-    let x = try XCTUnwrap(tree.files(at: Self.folder).first { $0.name == "x.md" })
-    let renewal = Task { try await client.resolve(x) }
-    await gate.arrived()
-    tree.remove([x])
-    await gate.open()
-    _ = try? await renewal.value
-    let renewed = try XCTUnwrap(client.listings.latest(source: Self.source.id, path: Self.folder))
-    XCTAssertEqual(renewed.files.map(\.name), ["x.md", "y.md"], "The renewal was recorded")
-    XCTAssertEqual(tree.files(at: Self.folder).map(\.name), ["y.md"], "The deleted file stays out of the grid")
-    XCTAssertEqual(tree.cachedListings.flatMap { $0.map(\.name) }, ["y.md"], "and out of search")
   }
 
   func testATransferRelistAskedForBeforeADeleteDoesNotBringTheFileBack() async throws {

@@ -125,7 +125,7 @@
           files: workspace.files, galleryHeadings: headings, galleryInternet: internet,
           galleryNotice: notice, galleryFetched: fetched,
           galleryImage: MobileGallery.showsPicture(doc) ? image : page, document: doc,
-          pageTools: PageTools(comments: review), find: find)
+          comments: review, find: find)
       }
       func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
         -> AnyView
@@ -769,7 +769,7 @@
         path: doc.path, html: "<!doctype html><meta charset=utf-8>" + html, files: files)
       let config = WKWebViewConfiguration()
       ReaderFind.install(in: config)
-      if let comments { PageTools(comments: comments).install(in: config) }
+      comments?.install(in: config)
       config.websiteDataStore = .nonPersistent()
       config.defaultWebpagePreferences.allowsContentJavaScript = false
       config.setURLSchemeHandler(handler, forURLScheme: "relay-document")

@@ -7,7 +7,7 @@ import SwiftUI
 /// button for an action with a symbol, a text button otherwise, and in a menu an item each. A plugin's action at the
 /// place appears here without a change to the views that hold it.
 struct PlacedActions: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   /// Redraws when a plugin adds or removes an action.
   @ObservedObject var actions: Contributions<FileActionContribution>
   /// Redraws when a page's Back and Forward or the find bar's matches change.
@@ -15,10 +15,6 @@ struct PlacedActions: View {
   @ObservedObject var find: DocumentFind
   /// The actions' titles, visibility and enabled state read the store's parts, which do not pass their change notices
   /// on through the store: each is observed here.
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
   let place: FileActionPlacement
   /// Which of the place's items to draw, by placement; all by default.
   var including: (FileActionPlacement) -> Bool = { _ in true }
@@ -30,28 +26,6 @@ struct PlacedActions: View {
     find = store.documentRenderer.find
     self.place = place
     self.including = including
-  }
-
-  /// An action's shortcut as SwiftUI draws it beside a menu item.
-  static func shortcut(_ shortcut: KeyShortcut) -> KeyboardShortcut {
-    let equivalent: KeyEquivalent = switch shortcut.key {
-    case .character(let character): KeyEquivalent(character)
-    case .space: .space
-    case .return: .return
-    case .escape: .escape
-    case .delete: .delete
-    case .forwardDelete: .deleteForward
-    case .up: .upArrow
-    case .down: .downArrow
-    case .left: .leftArrow
-    case .right: .rightArrow
-    }
-    var modifiers: EventModifiers = []
-    if shortcut.modifiers.contains(.command) { modifiers.insert(.command) }
-    if shortcut.modifiers.contains(.shift) { modifiers.insert(.shift) }
-    if shortcut.modifiers.contains(.option) { modifiers.insert(.option) }
-    if shortcut.modifiers.contains(.control) { modifiers.insert(.control) }
-    return KeyboardShortcut(equivalent, modifiers: modifiers)
   }
 
   /// The actions that show at the place now, each with its context.
@@ -66,7 +40,7 @@ struct PlacedActions: View {
       if place.role == .viewerMenu {
         if item.placement.separatorBefore, index > 0 { Divider() }
         Button(item.action.title(item.context)) { item.action.start(item.context) }
-          .keyboardShortcut(AppSurfaces.relayBar.drawnShortcut(item.action, at: item.placement).map(Self.shortcut))
+          .keyboardShortcut(AppSurfaces.relayBar.drawnShortcut(item.action, at: item.placement)?.keyboardShortcut)
           .disabled(!item.action.isEnabled(item.context))
           .help(item.action.help?(item.context) ?? "")
       } else {
@@ -117,14 +91,10 @@ private struct ActionButton: View {
 /// buttons in a message, the last one prominent when there is no Retry.
 struct UnavailableActions: View {
   enum Style { case plain, filled(retries: Bool) }
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   @ObservedObject var actions: Contributions<FileActionContribution>
   /// The actions' titles, visibility and enabled state read the store's parts, which do not pass their change notices
   /// on through the store: each is observed here.
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
   let style: Style
 
   init(store: LibraryStore, style: Style) {

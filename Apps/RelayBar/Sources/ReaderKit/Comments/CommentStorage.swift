@@ -73,15 +73,9 @@ public struct LocalCommentStorage: CommentStorage {
     // A file another program replaces between the reader's read and its write is read again, so its edit is kept.
     for _ in 0..<3 {
       let current = try read(in: folder.fd, name: folder.name)
-      var file: CommentsFile
-      switch current.state {
-      case .unreadable: throw CommentsError.unreadable
-      case .none: file = CommentsFile(document: document)
-      case .readable(let existing): file = existing
-      }
-      try file.apply(change)
-      file.update(document: document, lines: lines)
-      let data = try file.encoded()
+      guard current.state != .unreadable else { throw CommentsError.unreadable }
+      let (file, data) = try CommentsFile.mutated(from: current.state.file, applying: change,
+                                                  document: document, lines: lines)
       guard try Self.replace(in: folder.fd, name: folder.name, with: data, expected: current.stamp) else { continue }
       return CommentsSnapshot(state: .readable(file), stamp: try Self.stamp(at: folder.fd, name: folder.name))
     }

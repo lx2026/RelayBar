@@ -14,8 +14,6 @@ import ReaderCore
   @Published public private(set) var loading: Set<String> = []
   @Published public private(set) var errors: [String: String] = [:]
   public private(set) var revision = 0
-  /// What the library can do, set by the window that opened it from the features it has (`FolderIndex`).
-  var services = LibraryServices()
   private var stopped = false
   public var isStopped: Bool { stopped }
   private let authorize: @MainActor () throws -> Void

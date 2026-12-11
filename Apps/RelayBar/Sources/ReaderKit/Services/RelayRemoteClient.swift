@@ -55,8 +55,6 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   /// The lanes and deadline every call passes.
   nonisolated let gate: RemoteCallGate
   public nonisolated let listings = RemoteListings()
-  private struct Renewal { let id: UUID; let task: Task<ScanResult, Error>; var consumers: Set<UUID> }
-  private var renewals: [String: Renewal] = [:]
   private var cache: [String: (AssetFile, Date)] = [:]
   private let cacheRoot: URL
   private let cacheLimit: Int64 = 512 * 1_024 * 1_024
@@ -317,31 +315,21 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return file
     } catch { try? FileManager.default.removeItem(at: directory); throw error }
   }
-  /// The broker retains 32 listings for one hour. Renew a stale listing on demand,
-  /// and refuse changed media/JSON instead of downloading a different snapshot silently.
+  /// Uses the latest session listing if available, refusing changed files rather than downloading a different snapshot.
   private func listed<Value: Sendable>(_ photo: PhotoItem, entry: HostEntry,
                                        _ body: @escaping @MainActor @Sendable (RemoteHost, UUID) async throws -> Value) async throws -> Value {
     guard let remote = photo.remote else { throw HostError("Remote asset unavailable.") }
     let path = (entry.path as NSString).deletingLastPathComponent
-    let key = remote.source.id + "|" + path
-    func listingID(in result: ScanResult) throws -> UUID {
-      guard let current = result.files.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
+    var resolved = remote.listingID
+    if let latest = listings.latest(source: remote.source.id, path: path) {
+      guard let current = latest.files.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
             (entry == current.entry || current.companions.contains(entry)) else {
         throw HostError("The remote file changed. Refresh the folder before downloading.")
       }
-      return current.listingID
+      resolved = current.listingID
     }
-    let id = try listings.latest(source: remote.source.id, path: path).map { try listingID(in: $0) } ?? remote.listingID
-    switch try await attempt({ try await body($0, id) }) {
-    case .success(let value): return value
-    case .failure(let refusal) where refusal.reason != .staleDownload: throw refusal
-    case .failure:
-      try Task.checkCancellation()
-      let result = try await renew(source: remote.source, path: path, key: key)
-      try Task.checkCancellation()
-      let renewed = try listingID(in: result)
-      return try await call { try await body($0, renewed) }
-    }
+    let id = resolved
+    return try await call { try await body($0, id) }
   }
   public func preview(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> HostPreview {
     guard let remote = photo.remote else { throw HostError("Not a remote asset.") }
@@ -401,79 +389,34 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   public func mutate(_ photo: PhotoItem, _ change: HostChange, root: String) async throws -> UUID? {
     guard let remote = photo.remote else { throw HostError("Not a remote asset.") }
     let parent = (remote.entry.path as NSString).deletingLastPathComponent
-    let listingKey = remote.source.id + "|" + parent
-    func currentListing(_ result: ScanResult) throws -> UUID {
-      guard let current = result.photos.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
+    var resolved = remote.listingID
+    if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) {
+      guard let current = latest.photos.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
             current.entry == remote.entry, current.companions == remote.companions else {
         throw HostError("The remote asset changed. Refresh before changing it.")
       }
-      return current.listingID
+      resolved = current.listingID
     }
-    func send(_ listingID: UUID) async throws -> Result<UUID?, HostError> {
-      let root = remote.archiveRoot ?? root
-      return try await attempt(change: true) {
-        try await $0.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
-                            path: remote.entry.path, recordID: remote.recordID)
-      }
-    }
-    var listingID = remote.listingID
-    if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) { listingID = try currentListing(latest) }
-    let record: UUID?
-    switch try await send(listingID) {
-    case .success(let value): record = value
-    case .failure(let refusal) where refusal.reason == .staleDownload && change != .restore:
-      record = try await send(try currentListing(try await renew(source: remote.source, path: parent, key: listingKey))).get()
-    case .failure(let refusal): throw refusal
+    let listingID = resolved
+    let root = remote.archiveRoot ?? root
+    let record = try await call(change: true) {
+      try await $0.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
+                          path: remote.entry.path, recordID: remote.recordID)
     }
     validatedPreviews.removeAll()
     return record
   }
   public func delete(_ photos: [PhotoItem], root: String) async -> [FileActionFailure] {
     var failures: [FileActionFailure] = []
-    var batches: [[PhotoItem]] = [], pending: [PhotoItem] = [], listings = Set<UUID>()
-    for photo in photos {
-      let listing = photo.remote?.listingID
-      // Leave room in the broker's 32-listing cache for concurrent preview renewals.
-      if pending.count == RemoteFileRules.maximumBatchAssets
-        || (listings.count == 16 && listing.map { !listings.contains($0) } == true) {
-        batches.append(pending); pending = []; listings = []
-      }
-      pending.append(photo)
-      if let listing { listings.insert(listing) }
-    }
-    if !pending.isEmpty { batches.append(pending) }
-    for chunk in batches {
+    let batchSize = RemoteFileRules.maximumBatchAssets
+    for start in stride(from: 0, to: photos.count, by: batchSize) {
+      let chunk = Array(photos[start..<min(start + batchSize, photos.count)])
       do {
         guard let source = chunk.first?.remote?.source,
               chunk.allSatisfy({ $0.remote?.source == source }) else { throw HostError("Choose assets from one remote host.") }
         let batchRoot = chunk.first?.remote?.archiveRoot ?? root
-        func send(_ photos: [PhotoItem]) async throws -> Result<[HostDeleteOutcome], HostError> {
-          let targets = photos.compactMap { $0.remote.map { HostDeleteTarget(listingID: $0.listingID, path: $0.entry.path, recordID: $0.recordID) } }
-          return try await attempt(change: true) { try await $0.delete(sourceID: source.id, root: batchRoot, targets: targets) }
-        }
-        let outcomes: [HostDeleteOutcome]
-        switch try await send(chunk) {
-        case .success(let value): outcomes = value
-        case .failure(let refusal) where refusal.reason != .staleDelete: throw refusal
-        case .failure:
-          // The broker rejected the entire request before starting; renew each expired directory once.
-          var current: [PhotoItem] = []
-          if chunk.first?.archiveID != nil { current = try await archivedAssets(source: source, root: batchRoot) }
-          else {
-            for path in Set(chunk.map(\.folderRelativePath)).sorted() {
-              current += try await list(source: source, path: path).photos
-            }
-          }
-          let byPath = Dictionary(uniqueKeysWithValues: current.compactMap { photo in photo.remote.map { ($0.entry.path, photo) } })
-          let renewed = try chunk.map { photo -> PhotoItem in
-            guard let remote = photo.remote, let newer = byPath[remote.entry.path],
-                  newer.remote?.entry == remote.entry, newer.remote?.companions == remote.companions else {
-              throw HostError("The remote asset changed. Refresh before deleting.")
-            }
-            return newer
-          }
-          outcomes = try await send(renewed).get()
-        }
+        let targets = chunk.compactMap { $0.remote.map { HostDeleteTarget(listingID: $0.listingID, path: $0.entry.path, recordID: $0.recordID) } }
+        let outcomes = try await call(change: true) { try await $0.delete(sourceID: source.id, root: batchRoot, targets: targets) }
         guard outcomes.count == chunk.count,
               Set(outcomes.map(\.path)) == Set(chunk.compactMap { $0.remote?.entry.path }) else {
           throw HostError("Deletion result unavailable. Refresh to check which files remain.")
@@ -516,33 +459,6 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
       return photo
     }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
-  private func renew(source: HostSource, path: String, key: String) async throws -> ScanResult {
-    let consumer = UUID(), renewal: Renewal
-    if let pending = renewals[key] {
-      renewal = pending; renewals[key]?.consumers.insert(consumer)
-    } else {
-      renewal = Renewal(id: UUID(), task: Task {
-        let asked = Date()
-        let result = try await self.list(source: source, path: path)
-        self.listings.record(result, source: source.id, path: path, askedAt: asked)
-        return result
-      }, consumers: [consumer])
-      renewals[key] = renewal
-    }
-    return try await withTaskCancellationHandler {
-      do {
-        let result = try await renewal.task.value
-        releaseRenewal(key, id: renewal.id, consumer: consumer)
-        try Task.checkCancellation()
-        return result
-      } catch { releaseRenewal(key, id: renewal.id, consumer: consumer); throw error }
-    } onCancel: { Task { await self.releaseRenewal(key, id: renewal.id, consumer: consumer) } }
-  }
-  private func releaseRenewal(_ key: String, id: UUID, consumer: UUID) {
-    guard renewals[key]?.id == id else { return }
-    renewals[key]?.consumers.remove(consumer)
-    if renewals[key]?.consumers.isEmpty == true, let task = renewals.removeValue(forKey: key)?.task { retire(task) }
-  }
   private func trimCache(incoming: Int64) {
     var total = cache.values.reduce(Int64(0)) { $0 + $1.0.size }
     for (key, value) in cache.sorted(by: { $0.value.1 < $1.value.1 }) where total + incoming > cacheLimit {
@@ -566,7 +482,6 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   public func clear() async {
     for flight in previewFlights.values { retire(flight.task) }; previewFlights.removeAll()
     for flight in flights.values { retire(flight.task) }; flights.removeAll()
-    for renewal in renewals.values { retire(renewal.task) }; renewals.removeAll()
     while !draining.isEmpty { for task in Array(draining.values) { await task.value } }
     cache.removeAll(); validatedPreviews.removeAll(); listings.clear(); pinnedPrefix = nil
     try? FileManager.default.removeItem(at: cacheRoot)

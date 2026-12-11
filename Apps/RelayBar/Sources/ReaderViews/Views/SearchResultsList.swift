@@ -6,14 +6,9 @@ import SwiftUI
 /// What the library column shows below the field while a query is typed: a line with the count and any notice,
 /// the results, and a line when more exist than the list shows.
 struct SearchResultsColumn: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   var body: some View {
-    let _ = ViewEvaluations.note("SearchResultsColumn")
-    let summary = searchState.searchSummary
+    let summary = store.searchSummary
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 2) {
         Text(summary.line).foregroundStyle(ReaderPalette.ink)
@@ -37,11 +32,7 @@ struct SearchResultsColumn: View {
 /// match the line it was found on, with the query's words emphasised. Arrow keys move through the rows, Return or a
 /// click opens one, and Escape ends the search with the focus back in the empty field.
 struct SearchResultsList: NSViewRepresentable {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   func makeCoordinator() -> Coordinator { Coordinator(store) }
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = OverlayScrollView(), table = SearchResultsTable()
@@ -71,7 +62,7 @@ struct SearchResultsList: NSViewRepresentable {
     coordinator.update(store)
     return scroll
   }
-  func updateNSView(_ view: NSScrollView, context: Context) { ViewEvaluations.note("SearchResultsList"); context.coordinator.update(store) }
+  func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.update(store) }
 
   @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     var store: LibraryStore
@@ -85,7 +76,7 @@ struct SearchResultsList: NSViewRepresentable {
     private var updating = false
     init(_ store: LibraryStore) {
       self.store = store
-      focusRequests = store.searchState.searchResultsFocusRequests
+      focusRequests = store.searchResultsFocusRequests
     }
 
     func update(_ store: LibraryStore) {
@@ -95,8 +86,8 @@ struct SearchResultsList: NSViewRepresentable {
       guard let table else { return }
       updating = true
       defer { updating = false }
-      let next = store.searchState.searchResults
-      let nextWords = store.searchState.searchQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+      let next = store.searchResults
+      let nextWords = store.searchQuery.split(whereSeparator: \.isWhitespace).map(String.init)
       if next != hits || nextWords != words {
         let previous = hits, emphasisChanged = nextWords != words
         hits = next; words = nextWords
@@ -112,7 +103,7 @@ struct SearchResultsList: NSViewRepresentable {
             guard changed.contains(index), next.indices.contains(index),
                   let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ResultCell else { return }
             let hit = next[index]
-            cell.configure(hit, folder: hit.folder.isEmpty ? store.searchState.searchRootLabel : hit.folder, words: nextWords)
+            cell.configure(hit, folder: hit.folder.isEmpty ? store.searchRootLabel : hit.folder, words: nextWords)
           }
         }
       }
@@ -122,9 +113,9 @@ struct SearchResultsList: NSViewRepresentable {
       if highlighted.map({ id in !hits.contains { $0.id == id } }) ?? true,
          let shownFile, hits.contains(where: { $0.id == shownFile }) { highlighted = shownFile }
       select(highlighted)
-      if focusRequests != store.searchState.searchResultsFocusRequests, let window = table.window {
+      if focusRequests != store.searchResultsFocusRequests, let window = table.window {
         if window.makeFirstResponder(table) {
-          focusRequests = store.searchState.searchResultsFocusRequests
+          focusRequests = store.searchResultsFocusRequests
           if table.selectedRow < 0, !hits.isEmpty { highlighted = hits[0].id; select(highlighted) }
         }
       }
@@ -146,16 +137,16 @@ struct SearchResultsList: NSViewRepresentable {
       let row = sender.clickedRow
       guard hits.indices.contains(row) else { return }
       highlighted = hits[row].id
-      store.searchState.openSearchResult(hits[row])
+      store.openSearchResult(hits[row])
     }
     func openSelected() {
       guard let table, hits.indices.contains(table.selectedRow) else { return }
-      store.searchState.openSearchResult(hits[table.selectedRow])
+      store.openSearchResult(hits[table.selectedRow])
     }
     /// Back to the field: Escape also ends the search, Up Arrow on the first row only moves there.
     func leave(clearing: Bool) {
-      if clearing { store.searchState.clearSearch() }
-      store.searchState.focusSearch()
+      if clearing { store.clearSearch() }
+      store.focusSearch()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { hits.count }
@@ -169,7 +160,7 @@ struct SearchResultsList: NSViewRepresentable {
       guard hits.indices.contains(row) else { return nil }
       let cell = (tableView.makeView(withIdentifier: ResultCell.identifier, owner: self) as? ResultCell) ?? ResultCell()
       let hit = hits[row]
-      cell.configure(hit, folder: hit.folder.isEmpty ? store.searchState.searchRootLabel : hit.folder, words: words)
+      cell.configure(hit, folder: hit.folder.isEmpty ? store.searchRootLabel : hit.folder, words: words)
       return cell
     }
     func tableViewSelectionDidChange(_ notification: Notification) {

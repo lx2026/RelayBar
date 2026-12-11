@@ -60,11 +60,12 @@ final class TestPluginMountTests: XCTestCase {
     try await waitUntil(seconds: 10) { store.photos.contains { $0.name == added } }
     XCTAssertEqual(store.photos.first { $0.name == added }?.kind, "image")
 
-    // Opening it: the window shows it in the plugin's own viewer and gives actions that viewer's session.
+    // Opening it: the window shows it in the plugin's own viewer and can make its session.
     store.showFile(file)
     let shown = try XCTUnwrap(store.selectedPhoto)
-    XCTAssertEqual(store.previews.viewer(for: shown).id, SampleKindPlugin.viewer)
-    XCTAssertEqual(LibraryActionHost(store: store).session?.viewer, SampleKindPlugin.viewer)
+    let viewer = store.previews.viewer(for: shown)
+    XCTAssertEqual(viewer.id, SampleKindPlugin.viewer)
+    XCTAssertEqual(viewer.makeSession(ViewerContext(services: [])).viewer, SampleKindPlugin.viewer)
 
     // Without the plugin in the list, the same file is another file.
     let without = try await openLibrary(plugins: ReaderTestHost.plugins, files: files)
@@ -206,7 +207,7 @@ final class TestPluginMountTests: XCTestCase {
     let plain = try XCTUnwrap(store.photos.first { $0.name == "plain.txt" })
     store.showFile(plain)
     var asked: [ActionConfirmation] = [], answer = false
-    store.transfers.panels = ReaderPanels(
+    store.panels = ReaderPanels(
       chooseUploadFile: { nil }, confirmUploadReplacement: { _ in false }, chooseFolderDownload: { _ in nil },
       chooseExportFile: { _ in nil }, chooseExportFolder: { _ in nil }, confirmExportReplacement: { _ in false },
       confirmAction: { asked.append($0); return answer })
@@ -273,25 +274,6 @@ final class TestPluginMountTests: XCTestCase {
     }
     XCTAssertFalse(seen.isEmpty)
   }
-}
-
-/// A test-only plugin whose action needs the session of the viewer on show.
-enum SessionActionPlugin {
-  static let action = FileActionContribution(
-    id: "test-session-action", placements: [.viewerMenu(order: 12, separatorBefore: true), .viewerBar(order: 10)],
-    keys: [ActionKey("k", at: .viewer)], needs: [.session], title: { _ in "Session Action" }, symbol: { _ in "testtube.2" },
-    act: { _ in })
-  static let descriptor = PluginDescriptor(id: "test-session", title: "Session", summary: "Needs the viewer's session.",
-                                           symbol: "testtube.2", isOnByDefault: true, group: PluginHeading(title: "Tests", position: 100), position: 10)
-  static let plugin = Plugin(describedBy: descriptor, nodes: [
-    .at(ReaderSite.self) { place in if place == .localRoot { FeatureNode("test-session.action") { SessionActionFeature() } } }
-  ])
-}
-
-/// Gives the session plugin's action.
-struct SessionActionFeature: Feature {
-  @Contribute(ReaderKeys.FileActions.self) var actions
-  func run(_ context: FeatureContext) async throws { try actions.add(SessionActionPlugin.action.offered(by: context)) }
 }
 
 /// A test-only plugin whose action asks a destructive question first, on every surface the Mac draws.

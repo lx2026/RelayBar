@@ -30,7 +30,6 @@ struct HostAssetResult: Codable, Sendable {
     var files: HostSearchFiles?
     var reads: [HostSearchReadReply]?
     var comments: HostComments?
-    var companions: [HostCompanionText]?
     var entries: [HostEntry]?
     var fingerprint: String?
     var unchanged: Bool?
@@ -475,7 +474,7 @@ def preview(q):
         pixels=q.get('pixels',0)
         if pixels not in (0,512,2048): raise ValueError('Invalid preview size.')
         meta={'File size':str(s.st_size),'Modified':members[0]['modified']}
-        text={}; image=None; sidecar=None; companions=[]
+        text={}; image=None; sidecar=None
         if ext in IMAGES:
             try:
                 from PIL import Image, ImageOps, ExifTags, PngImagePlugin
@@ -529,23 +528,17 @@ def preview(q):
                     image=result.stdout
             except FileNotFoundError: raise ValueError('Install ffmpeg and ffprobe on this host for video previews.')
         else: raise ValueError('Unsupported media type.')
-        remaining=\#(PreviewLimits.companionCharacters)
         for e,(sidefd,sideinfo) in zip(members[1:],opened[1:]):
-            if remaining<=0: break
-            is_json=os.path.splitext(e['name'])[1].lower()=='.json'
-            if sideinfo.st_size>\#(PreviewLimits.companionBytes): content='Preview exceeds 2 MiB.'
+            if os.path.splitext(e['name'])[1].lower()!='.json': continue
+            if sideinfo.st_size>\#(PreviewLimits.companionBytes): sidecar='Preview exceeds 2 MiB.'
             else:
                 with os.fdopen(os.dup(sidefd),'rb') as f:
                     try:
                         data=f.read(\#(PreviewLimits.companionBytes)+1)
-                        if len(data)>\#(PreviewLimits.companionBytes): content='Preview exceeds 2 MiB.'
-                        elif is_json: content=json.dumps(json.loads(data),ensure_ascii=False,indent=2)
-                        elif b'\x00' in data: content='No text preview.'
-                        else: content=data.decode('utf8')
-                    except (ValueError,UnicodeError): content='Invalid JSON.' if is_json else 'No text preview.'
-            content=content[:remaining]; remaining-=len(content)
-            companions.append(dict(name=e['name'],text=content))
-            if is_json and sidecar is None: sidecar=content
+                        sidecar='Preview exceeds 2 MiB.' if len(data)>\#(PreviewLimits.companionBytes) else json.dumps(json.loads(data),ensure_ascii=False,indent=2)
+                    except (ValueError,UnicodeError): sidecar='Invalid JSON.'
+            sidecar=sidecar[:\#(PreviewLimits.companionCharacters)]
+            break
         if any(fingerprint(os.fstat(fd))!=fingerprint(s) for fd,s in opened):
             raise ValueError('File changed while generating preview. Refresh and retry.')
         if image and len(image)>4*1024*1024: raise ValueError('Preview exceeds 4 MiB. Use Original.')
@@ -553,7 +546,7 @@ def preview(q):
         while sum(len(v) for v in text.values())>256000: text.popitem()
         while sum(len(v) for v in meta.values())>256000: meta.popitem()
         return dict(fingerprint=token,image=base64.b64encode(image).decode() if image else None,
-                    metadata=meta,text=text,sidecar=sidecar,companions=companions)
+                    metadata=meta,text=text,sidecar=sidecar)
     finally:
         for fd,s in opened: os.close(fd)
 

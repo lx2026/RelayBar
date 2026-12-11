@@ -15,21 +15,15 @@ enum LeadingControls {
 
 /// The right column: one top row, then the file or the folder, then a strip while a file operation runs.
 struct ReaderColumn: View {
-  @ObservedObject var store: LibraryStore
-  /// Observed here; the body reads them through `store`, so the file-actions golden can read it without a window.
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   let leading: LeadingControls
 
   var body: some View {
-    let _ = ViewEvaluations.note("ReaderColumn")
-    let strip = store.fileWork.isFileOperation || store.fileWork.showsTransfer
+    let strip = store.isFileOperation || store.showsTransfer
     VStack(spacing: 0) {
       content
       if strip {
-        OperationStrip().transition(.move(edge: .bottom).combined(with: .opacity))
+        OperationStrip(store: store).transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,7 +48,7 @@ struct ReaderColumn: View {
         HStack(spacing: 10) {
           Button("Locate Folder…", action: store.locateRoot).buttonStyle(FilledButtonStyle()).disabled(!store.canOpenLocalFolder)
           Button("Remove from Recents", action: store.removeUnavailableFromRecents)
-            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
+            .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
         }
       }
     } else if store.isReadingFolder {
@@ -83,20 +77,16 @@ struct ReaderColumn: View {
 /// Beside Retry on a remote folder that failed to open: Remove from Recents when it came from the recent folders, and
 /// Dismiss, which goes back to the folder shown before or to the start page (Task 109).
 struct FailedFolderActions: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   var body: some View {
     HStack(spacing: 10) {
       Button(RemoteFolderFailure.retry, action: store.refresh).buttonStyle(FilledButtonStyle())
       if store.failedRecentLocation != nil {
         Button(RemoteFolderFailure.removeFromRecents) { Task { await store.removeFailedFromRecents() } }
-          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.fileWork.isFileOperation)
+          .buttonStyle(FilledButtonStyle(prominent: false)).disabled(store.isFileOperation)
       }
       Button(RemoteFolderFailure.dismiss, action: store.dismissFolderError).buttonStyle(FilledButtonStyle(prominent: false))
-        .disabled(fileWork.isFileOperation)
+        .disabled(store.isFileOperation)
     }
   }
 }
@@ -104,8 +94,7 @@ struct FailedFolderActions: View {
 /// "Reading folder…" while the folder on show is listed. Once that has lasted `cancelWait` it offers Cancel,
 /// which goes back to the library shown before, or to the start page.
 struct ReadingFolderView: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var searchState: LibrarySearchState
+  var store: LibraryStore
   /// Five seconds; tests end it when they choose.
   static var cancelWait: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
   @State private var offersCancel = false
@@ -134,8 +123,7 @@ struct ReadingFolderView: View {
 /// The start of a top row: nothing beside the library column, or the window controls' room and the
 /// column's own controls when it is hidden.
 struct LeadingRowControls: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var searchState: LibrarySearchState
+  var store: LibraryStore
   let leading: LeadingControls
   var body: some View {
     switch leading {
@@ -154,7 +142,7 @@ struct LeadingRowControls: View {
 
 /// A top row carrying only the leading controls, above a message.
 private struct MessageRow: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   let leading: LeadingControls
   var body: some View {
     HStack(spacing: 0) {
@@ -169,11 +157,7 @@ private struct MessageRow: View {
 
 /// Files mode's one top row: the name and kind, Previous and Next with the position, then the file's actions.
 private struct FileRow: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   let photo: PhotoItem
   let leading: LeadingControls
   var body: some View {
@@ -194,9 +178,7 @@ private struct FileRow: View {
       }
       Spacer(minLength: 12)
       if capabilities.contains(.pageTools) {
-        ForEach(Array(store.previews.pageTools.views(PageToolViews.views).enumerated()), id: \.offset) { _, made in
-          made.views.button(made.tool)
-        }
+        CommentsButton(comments: store.previews.comments)
       }
       // Select mode's Done and the file's own check, then Previous and Next either side of the file's position.
       PlacedActions(store: store, place: .choosing(order: 0))
@@ -225,7 +207,7 @@ private struct FileRow: View {
 /// Pin, Archive, Move to Trash and More: what used to sit in the toolbar and the selection bar, drawn from the file
 /// actions at `.toolbar` and `.more`. In Icons mode they act on the selection.
 struct FileActions: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   var body: some View {
     HStack(spacing: 6) {
       PlacedActions(store: store, place: .viewerBar(order: 0))
@@ -236,11 +218,7 @@ struct FileActions: View {
 
 /// The file itself: documents in the reading view, images and video centred with the details rail.
 struct FileView: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   let photo: PhotoItem
   private var showsRail: Bool { store.showsInfo && !store.isFocusMode && !store.selectionMissing }
   /// The file on show. A file of the same kind is shown at once; one of the other kind waits the few milliseconds it
@@ -260,7 +238,6 @@ struct FileView: View {
   private func viewer(_ photo: PhotoItem) -> FileViewerDefinition { store.previews.viewer(for: photo) }
 
   var body: some View {
-    let _ = ViewEvaluations.note("FileView")
     let definition = viewer(shown)
     ZStack {
       if let view = FileViewers.view(definition.id) {
@@ -337,7 +314,7 @@ private struct AnchorView: NSViewRepresentable {
 /// Rendered or Source for a notebook or a table, once Notebook Preview or Table Preview has rendered it; not for one
 /// that reads as text.
 private struct StructuredSourceSwitch: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   @ObservedObject var renderer: DocumentRenderer
   let path: String
   var body: some View {
@@ -349,46 +326,25 @@ private struct StructuredSourceSwitch: View {
 
 /// Rendered or Source, for Markdown, HTML, and a rendered notebook or table.
 private struct SourceSwitch: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   @ObservedObject var renderer: DocumentRenderer
   var body: some View {
-    HStack(spacing: 2) {
+    SegmentedCapsule(label: "Document view", value: renderer.showsSource) {
       segment("Rendered", isOn: !renderer.showsSource) { store.setShowsDocumentSource(false) }
       segment("Source", isOn: renderer.showsSource) { store.setShowsDocumentSource(true) }
     }
-    .padding(2)
-    .background(ReaderPalette.fill, in: RoundedRectangle(cornerRadius: ReaderMetrics.radius, style: .continuous))
-    .fixedSize()
-    .animation(Motion.fade(Motion.state), value: renderer.showsSource)
-    .accessibilityElement(children: .contain).accessibilityLabel("Document view")
   }
   private func segment(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
+    SegmentButton(isOn: isOn, horizontalPadding: 10, height: 22, action: action) {
       Text(title).font(.system(size: 12, weight: isOn ? .medium : .regular))
-        .foregroundStyle(isOn ? ReaderPalette.ink : ReaderPalette.muted)
-        .padding(.horizontal, 10).frame(height: 22)
-        .background {
-          if isOn {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ReaderPalette.card)
-              .shadow(color: .black.opacity(0.1), radius: 0.75, y: 1)
-              .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(ReaderPalette.line, lineWidth: 0.5))
-          }
-        }
-        .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(isOn ? .isSelected : [])
   }
 }
 
 /// A document filling the column; Markdown read rendered gets its "On this page" outline beside the article
 /// when there is room for both.
 struct DocumentReader: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   @ObservedObject var renderer: DocumentRenderer
   let photo: PhotoItem
   let showsRail: Bool
@@ -518,12 +474,10 @@ struct WorkspaceMessage<Actions: View>: View {
 /// While a file operation runs: its progress, how far it has got, and Cancel where it can be cancelled. An upload or a
 /// download counts bytes, and after a failure keeps its reason with Retry and Dismiss.
 struct OperationStrip: View {
-  @EnvironmentObject private var mutations: FileMutations
-  @EnvironmentObject private var transfers: Transfers
+  let store: LibraryStore
   var body: some View {
-    let _ = ViewEvaluations.note("OperationStrip")
     HStack(spacing: 10) {
-      if let transfer = transfers.transfer { transferRow(transfer) } else { operationRow }
+      if let transfer = store.transfer { transferRow(transfer) } else { operationRow }
     }
     .padding(.leading, ReaderMetrics.readerLeading).padding(.trailing, ReaderMetrics.readerTrailing)
     .frame(height: 32)
@@ -532,13 +486,13 @@ struct OperationStrip: View {
   }
 
   @ViewBuilder private var operationRow: some View {
-    ProgressView(value: Double(mutations.operationProgress), total: Double(max(1, mutations.operationTotal)))
+    ProgressView(value: Double(store.operationProgress), total: Double(max(1, store.operationTotal)))
       .frame(width: 100).controlSize(.small)
-    Text("\(mutations.operationTitle) \(mutations.operationProgress) of \(mutations.operationTotal)")
+    Text("\(store.operationTitle) \(store.operationProgress) of \(store.operationTotal)")
       .font(.system(size: 12).monospacedDigit()).foregroundStyle(ReaderPalette.muted).lineLimit(1)
     Spacer(minLength: 8)
-    if mutations.canCancelOperation {
-      Button("Cancel", action: mutations.cancelFileOperation).controlSize(.small)
+    if store.canCancelOperation {
+      Button("Cancel", action: store.cancelFileOperation).controlSize(.small)
     }
   }
 
@@ -548,8 +502,8 @@ struct OperationStrip: View {
       Text("\(transfer.title) · \(failure)")
         .font(.system(size: 12)).foregroundStyle(ReaderPalette.ink).lineLimit(1).truncationMode(.middle).help(failure)
       Spacer(minLength: 8)
-      Button("Retry", action: transfers.retryTransfer).controlSize(.small)
-      Button("Dismiss", action: transfers.dismissTransfer).controlSize(.small)
+      Button("Retry", action: store.retryTransfer).controlSize(.small)
+      Button("Dismiss", action: store.dismissTransfer).controlSize(.small)
     } else {
       if let total = transfer.progress.total, total > 0 {
         ProgressView(value: Double(min(transfer.progress.completed, total)), total: Double(total))
@@ -563,7 +517,7 @@ struct OperationStrip: View {
       if transfer.phase == .cancelling {
         Button("Canceling…") {}.controlSize(.small).disabled(true)
       } else {
-        Button("Cancel", action: transfers.cancelTransfer).controlSize(.small)
+        Button("Cancel", action: store.cancelTransfer).controlSize(.small)
       }
     }
   }
@@ -572,7 +526,7 @@ struct OperationStrip: View {
 /// A file's media on the paper with 16 points above it, beside the details rail: the image or video viewer's content.
 struct MediaStage<Media: View>: View {
   let photo: PhotoItem
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   let showsRail: Bool
   /// While the next file loads, the stage keeps the shape of the one on show, as an image's does.
   var keepsShape = false

@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class SearchSourcePluginTests: XCTestCase {
-  private func names(_ store: LibraryStore) -> [String] { store.searchState.searchResults.map(\.photo.name) }
+  private func names(_ store: LibraryStore) -> [String] { store.searchResults.map(\.photo.name) }
 
   func testATestOnlySearchSourceMountedThroughThePluginsInputIsReadByLibrarySearch() async throws {
     let root = try makeSearchLibrary(self, [
@@ -22,7 +22,7 @@ final class SearchSourcePluginTests: XCTestCase {
     defer { withExtendedLifetime(catalog) {} }
     try await searchAndSettle(store, "quokka")
     XCTAssertEqual(names(store), ["field." + SampleSearchSource.ext])
-    XCTAssertEqual(store.searchState.searchResults.first?.match, .text(snippet: "Notes on a quokka seen at dawn", line: 1))
+    XCTAssertEqual(store.searchResults.first?.match, .text(snippet: "Notes on a quokka seen at dawn", line: 1))
 
     // Without the plugin in the list, the same file is found by its name only.
     let (without, other) = try await openSearchStore(self, root)
@@ -59,10 +59,10 @@ final class SearchSourcePluginTests: XCTestCase {
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.openRemote(RemoteSearchTests.source, path: SearchTreePeer.top)
-    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
+    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
     for (query, paths) in SearchSourceTree.found {
       try await searchAndSettle(store, query)
-      XCTAssertEqual(store.searchState.searchResults.map { String($0.photo.relativePath.dropFirst(SearchTreePeer.top.count + 1)) }, paths, query)
+      XCTAssertEqual(store.searchResults.map { String($0.photo.relativePath.dropFirst(SearchTreePeer.top.count + 1)) }, paths, query)
     }
     let reads = await peer.reads
     XCTAssertFalse(reads.contains { $0.hasSuffix(".png") }, "an image itself is never read")
@@ -82,10 +82,10 @@ final class SearchSourcePluginTests: XCTestCase {
     let (store, catalog) = try await openSearchStore(self, root, composition: composition)
     defer { withExtendedLifetime(catalog) {} }
     await store.openRemote(RemoteSearchTests.source, path: SearchTreePeer.top)
-    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.scans.isScanning }
+    try await waitUntil { store.remoteFolders?.reviewLibrary != nil && !store.isScanning }
     for _ in 0..<2 {
       try await searchAndSettle(store, "egret sluice")
-      XCTAssertEqual(store.searchState.searchResults.map(\.photo.relativePath), [SearchTreePeer.top + "/samples/egret.png"])
+      XCTAssertEqual(store.searchResults.map(\.photo.relativePath), [SearchTreePeer.top + "/samples/egret.png"])
     }
     let reads = await peer.reads
     XCTAssertEqual(reads, [SearchTreePeer.top + "/samples/egret.json"], "read once while its stamp holds")

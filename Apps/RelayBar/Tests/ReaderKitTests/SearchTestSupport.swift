@@ -115,16 +115,16 @@ func openSearchStore(_ test: XCTestCase, _ root: URL, subfolders: Bool = false, 
 /// Types a query and waits until its search, and the library scan it needs, have finished.
 @MainActor
 func searchAndSettle(_ store: LibraryStore, _ query: String) async throws {
-  store.searchState.setSearchQuery(query)
+  store.setSearchQuery(query)
   try await settleSearch(store)
 }
 
 @MainActor
 func settleSearch(_ store: LibraryStore) async throws {
   try await waitUntil(seconds: 10) {
-    store.searchState.search.state.phase == .finished && !store.scans.libraryScan.isScanning && !store.scans.isScanningSubfolders
+    store.search.state.phase == .finished && !store.libraryScan.isScanning && !store.isScanningSubfolders
   }
-  await store.searchState.search.settled()
+  await store.search.settled()
 }
 
 /// Polls `condition` until it holds or `seconds` pass; on time-out it fails the test with `message` and throws.

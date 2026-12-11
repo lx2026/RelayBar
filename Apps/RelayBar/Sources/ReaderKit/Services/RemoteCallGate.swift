@@ -6,8 +6,8 @@ import RemoteHostContracts
 /// the gate's one clock. In place of a slot gate per kind of work, a reply race of the client's own and a timer per call.
 ///
 /// - **Lanes** bound how many of this reader's own reads (two) and listings (one) run at once, each served in order
-///   of priority, lower first. A read's lane covers the whole read, its listing renewal and both of its checks
-///   included, so a read passes once for its lane and once more for each timed call it makes.
+///   of priority, lower first. A read's lane covers the whole read and both of its checks, so a read passes once for
+///   its lane and once more for each timed call it makes.
 /// - **The deadline** bounds one call's wait for RelayBar's answer, never its time queued in a lane: a listing or a
 ///   home folder gives up after 75 seconds, anything else but a transfer after 180, as before.
 ///

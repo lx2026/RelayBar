@@ -1,5 +1,6 @@
 import PreviewSupport
 import AppKit
+import HouseStyle
 import ReaderKit
 import SwiftUI
 
@@ -7,11 +8,7 @@ import SwiftUI
 /// It has no background or border of its own.
 struct DetailsRail: View {
   let photo: PhotoItem
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   @State private var fileExpanded = false
   @State private var embeddedExpanded = false
   private var sidecar: SidecarSummary { SidecarSummary(text: store.metadata.sidecarText) }
@@ -21,7 +18,6 @@ struct DetailsRail: View {
   /// Under another rail's rows, as a PDF's details under its outline: the details alone, without a scroll view of their own.
   var embedded = false
   var body: some View {
-    let _ = ViewEvaluations.note("DetailsRail")
     if embedded {
       rows
     } else {
@@ -143,9 +139,7 @@ private struct GenerationSection: View {
     if let prompt { parts.append("Prompt: \(prompt)") }
     if let negativePrompt { parts.append("Negative prompt: \(negativePrompt)") }
     parts.append(contentsOf: rows.map { "\($0.label): \($0.value)" })
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(parts.joined(separator: "\n"), forType: .string)
+    HouseClipboard.copy(parts.joined(separator: "\n"))
   }
 }
 

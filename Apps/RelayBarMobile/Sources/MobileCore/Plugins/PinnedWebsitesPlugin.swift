@@ -15,7 +15,6 @@ extension Plugin {
   /// Pinned Websites: websites kept on Home and in Open Location by its `services.pins` node, with their pictures.
   package static let pinnedWebsites = Plugin(
     describedBy: pinsPlugin, declares: [.declare(MobileDeclarations.PinsWebsites.self, true, needs: "services.pins")],
-    settings: [PinnedWebsitesSettings.self],
     nodes: [
       .at(MobileSites.HostLocations.self) { place in
         guard let host = place.host else { return [] }

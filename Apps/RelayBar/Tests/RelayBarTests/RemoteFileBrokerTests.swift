@@ -219,6 +219,41 @@ import XCTest
         await assertRefused { try await session.delete(sourceID: source.id, root: "/photos", targets: [targets[1], targets[1]]) }
         XCTAssertEqual(service.batches.count, 1)
     }
+    /// Listings live for the opening session without count/time eviction and end when the session closes.
+    func testListingsRemainAvailableForTheWholeSessionAndEndWithIt() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let owner = broker.openSession()
+        let other = broker.openSession()
+        let source = try XCTUnwrap(owner.catalog().sources.first)
+        _ = try other.catalog()
+        let first = try await list(owner, source: source, path: "/photos")
+        for index in 0..<70 {
+            _ = try await list(owner, source: source, path: "/photos/sub\(index)")
+        }
+        // Listing #1 is still authoritative after 70 newer listings in the same session.
+        let outcomes = try await owner.delete(
+            sourceID: source.id, root: "/photos",
+            targets: [HostDeleteTarget(listingID: first.id, path: "/photos/a.jpg")])
+        XCTAssertEqual(outcomes.map(\.path), ["/photos/a.jpg"])
+        XCTAssertEqual(service.actions, ["deleteBatch"])
+        // Another session cannot use owner's listing.
+        let crossSession = await reason {
+            try await other.delete(
+                sourceID: source.id, root: "/photos",
+                targets: [HostDeleteTarget(listingID: first.id, path: "/photos/a.jpg")])
+        }
+        XCTAssertEqual(crossSession, .staleDelete)
+        // Closing owner releases its listings so neither owner nor another session can use them.
+        owner.close()
+        let afterClose = await reason {
+            try await owner.delete(
+                sourceID: source.id, root: "/photos",
+                targets: [HostDeleteTarget(listingID: first.id, path: "/photos/a.jpg")])
+        }
+        XCTAssertEqual(afterClose, .ended)
+    }
+
     /// A kept listing's companions are worked out on first use and kept, not worked out again for every file.
     func testAListingsCompanionsAreWorkedOutOnce() async throws {
         let (broker, _, _, service) = try fixture()

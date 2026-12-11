@@ -107,30 +107,30 @@ final class ReaderRemoteTransfersFeature {
 // The remote file actions. Each wraps session calls; none needs its local counterpart.
 
 struct RemoteDeleteFeature: Feature {
-    @Need(ReaderServices.SessionActions.self) var session
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteDelete.self) var delete
 
     func run(_ context: FeatureContext) async throws {
-        let feature = ReaderRemoteDeleteFeature(context, session: session)
+        let feature = ReaderRemoteDeleteFeature(context, session: session.actions)
         try context.effect("remote delete", cancel: { feature.cancel() }) {}
         delete.set(feature)
     }
 }
 
 struct RemoteArchiveFeature: Feature {
-    @Need(ReaderServices.SessionActions.self) var session
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteArchive.self) var archive
 
     func run(_ context: FeatureContext) async throws {
-        let feature = ReaderRemoteArchiveFeature(context, session: session)
+        let feature = ReaderRemoteArchiveFeature(context, session: session.actions)
         try context.effect("remote archive", cancel: { feature.cancel() }) {}
         archive.set(feature)
     }
 }
 
 struct RemoteTransfersFeature: Feature {
-    @Need(ReaderServices.SessionTransfers.self) var session
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteTransfers.self) var transfers
 
-    func run(_ context: FeatureContext) async throws { transfers.set(ReaderRemoteTransfersFeature(context, session: session)) }
+    func run(_ context: FeatureContext) async throws { transfers.set(ReaderRemoteTransfersFeature(context, session: session.transfers)) }
 }

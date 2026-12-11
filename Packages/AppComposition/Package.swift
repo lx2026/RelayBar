@@ -38,7 +38,7 @@ let package = Package(
         ]),
         .testTarget(name: "CompositionTests", dependencies: ["Composition", "CompositionUI", "CompositionFixtures", "PreviewSupport", "AssetGrouping", "HouseStyle", "ReaderCore"]),
         // The reader's extension points, shared by both apps. Checked strictly for concurrency, as the mobile app is.
-        .target(name: "ReaderCore", dependencies: ["Composition", "PreviewSupport", "DocumentReview", "HouseStyle"],
+        .target(name: "ReaderCore", dependencies: ["Composition", "PreviewSupport", "DocumentReview", "HouseStyle", "MarkdownRendering"],
                 swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
         .testTarget(name: "ReaderCoreTests", dependencies: ["ReaderCore", "Composition", "PreviewSupport", "CompositionFixtures"],
                     swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),

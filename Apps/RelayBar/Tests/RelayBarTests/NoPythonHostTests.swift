@@ -510,8 +510,8 @@ final class NoPythonReaderTests: XCTestCase {
         XCTAssertEqual(store.filter, .all)
         let image = try XCTUnwrap(store.photos.first { $0.name == "a.png" })
         store.select(image)
-        XCTAssertFalse(store.mutations.canArchive)
-        XCTAssertTrue(store.mutations.canDelete, "Delete works over SFTP")
+        XCTAssertFalse(store.canArchive)
+        XCTAssertTrue(store.canDelete, "Delete works over SFTP")
         XCTAssertTrue(store.canRefresh)
 
         // Once per host in this reader session: not again for another folder, nor after Refresh.
@@ -529,7 +529,7 @@ final class NoPythonReaderTests: XCTestCase {
         // The image on show is fetched from its original meanwhile; the listing asks the helper first.
         XCTAssertEqual(actions.filter { $0.hasPrefix("helper") || $0.hasPrefix("ls") }.prefix(2), ["helper list", "ls /docs"],
                        "Refresh asks the host's helper again")
-        let settled = await waitUntil(seconds: 5) { !store.scans.isScanning }
+        let settled = await waitUntil(seconds: 5) { !store.isScanning }
         XCTAssertTrue(settled)
         XCTAssertTrue(store.isLimitedHost)
         XCTAssertNil(store.notice, "the notice is not shown twice for one host")
@@ -541,20 +541,20 @@ final class NoPythonReaderTests: XCTestCase {
         _ = await host.takeActions()
         let notes = try XCTUnwrap(store.photos.first { $0.name == "notes.md" })
         store.select(notes)
-        store.mutations.remoteDeletionDelay = .seconds(60)
-        store.mutations.deleteSelected()
-        XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["notes.md"])
+        store.remoteDeletionDelay = .seconds(60)
+        store.deleteSelected()
+        XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["notes.md"])
         XCTAssertEqual(store.notice?.message, "Deleting notes.md…")
         XCTAssertEqual(store.notice?.actionTitle, "Undo")
-        store.mutations.undoPendingDeletion()
-        XCTAssertTrue(store.mutations.pendingDeletionItems.isEmpty)
+        store.undoPendingDeletion()
+        XCTAssertTrue(store.pendingDeletionItems.isEmpty)
         XCTAssertTrue(store.photos.contains { $0.name == "notes.md" })
         let none = await host.takeActions()
         XCTAssertFalse(none.contains { $0.hasPrefix("rm") }, "Undo sends nothing")
 
-        store.mutations.deletionClock = { _ in }
+        store.deletionClock = { _ in }
         store.select(notes)
-        store.mutations.deleteSelected()
+        store.deleteSelected()
         var actions: [String] = []
         for _ in 0..<500 where !actions.contains("rm /docs/notes.md") {
             actions += await host.takeActions()
@@ -580,7 +580,7 @@ final class NoPythonReaderTests: XCTestCase {
         try Data("Taken at the harbour.".utf8).write(to: host.folder.appendingPathComponent("docs/b.txt"))
         try Data([0, 0, 0, 24]).write(to: host.folder.appendingPathComponent("docs/take.mov"))
         store.refresh()
-        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.scans.isScanning }
+        let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "take.mov" } && !store.isScanning }
         XCTAssertTrue(listed)
         let window = try XCTUnwrap(fixture.app.readerWindow.window)
         let content = try XCTUnwrap(window.contentView)

@@ -104,7 +104,7 @@ final class FileFeatureTests: XCTestCase {
         let composition = ReaderComposition(fileFeatures: ReaderFileFeatures(operations: operations))
         let store = LibraryStore(previews: composition)
         store.showLibraryForTest(at: root)
-        let export = Task { await store.transfers.export(photo, to: ExportDestination(chosen: destination)) }
+        let export = Task { await store.export(photo, to: ExportDestination(chosen: destination)) }
         try await waitFor { gate.entered }
         var stopped = false
         let shutdown = Task { await store.shutdown(); stopped = true }
@@ -115,11 +115,11 @@ final class FileFeatureTests: XCTestCase {
         await shutdown.value
         await export.value
         XCTAssertTrue(stopped)
-        XCTAssertFalse(store.fileWork.isExporting)
+        XCTAssertFalse(store.isExporting)
         XCTAssertNil(store.notice, "A late receipt must not resurrect closing UI")
         XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: photo.url))
         let later = destination.deletingLastPathComponent().appendingPathComponent("later.jpg")
-        await store.transfers.export(photo, to: ExportDestination(chosen: later))
+        await store.export(photo, to: ExportDestination(chosen: later))
         XCTAssertFalse(FileManager.default.fileExists(atPath: later.path))
         XCTAssertTrue(composition.runtime.statuses.isEmpty)
     }

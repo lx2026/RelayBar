@@ -26,8 +26,43 @@ extension PhotoItem {
 }
 
 extension FileScanner {
-  static func scan(rootURL: URL, rootID: UUID) throws -> ScanResult {
-    try scan(rootURL: rootURL, rootID: rootID, kinds: BuiltInKinds.catalog)
+  /// Test-only recursive local scan built on `FileScanner.directory` and `ArchiveService.load`.
+  static func scan(rootURL: URL, rootID: UUID, kinds: KindCatalog = BuiltInKinds.catalog) throws -> ScanResult {
+    let root = rootURL.resolvingSymlinksInPath().standardizedFileURL
+    var queue = [""], cursor = 0, photos: [PhotoItem] = [], files: [PhotoItem] = []
+    var childrenByPath: [String: [FolderNode]] = [:], ownCounts: [String: Int] = [:], warnings: [String] = []
+    while cursor < queue.count {
+      let path = queue[cursor]; cursor += 1
+      let listing = try directory(rootURL: root, rootID: rootID, path: path, kinds: kinds)
+      photos.append(contentsOf: listing.photos)
+      files.append(contentsOf: listing.files)
+      childrenByPath[path] = listing.rootFolder.children
+      ownCounts[path] = listing.photos.count
+      for child in listing.rootFolder.children {
+        guard !child.name.hasPrefix(".") else { continue }
+        let url = root.appendingPathComponent(child.relativePath, isDirectory: true)
+        if (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true { continue }
+        queue.append(child.relativePath)
+      }
+    }
+    let archiveURL = root.appendingPathComponent("Archive")
+    let archive = ArchiveService.isManaged(archiveURL) ? ArchiveService.load(root: root, rootID: rootID, kinds: kinds) : (photos: [], warnings: [])
+    warnings = archive.warnings
+    let recovery = Set(archive.photos.flatMap(\.exportMembers).map(\.url))
+    if !recovery.isEmpty {
+      photos.removeAll { recovery.contains($0.url) }
+      files.removeAll { recovery.contains($0.url) }
+      ownCounts = Dictionary(grouping: photos, by: \.folderRelativePath).mapValues(\.count)
+    }
+    photos.sort { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+    files.sort(by: newestFirst)
+    func node(at path: String, name: String) -> FolderNode {
+      let children = (childrenByPath[path] ?? []).map { node(at: $0.relativePath, name: $0.name) }
+      let count = (ownCounts[path] ?? 0) + children.reduce(0) { $0 + $1.photoCount }
+      return FolderNode(id: path.isEmpty ? "root" : path, name: name, relativePath: path, photoCount: count, children: children)
+    }
+    return ScanResult(photos: photos + archive.photos, rootFolder: node(at: "", name: root.lastPathComponent),
+                      warnings: warnings, files: files + archive.photos)
   }
   static func directory(rootURL: URL, rootID: UUID, path: String) throws -> ScanResult {
     try directory(rootURL: rootURL, rootID: rootID, path: path, kinds: BuiltInKinds.catalog)

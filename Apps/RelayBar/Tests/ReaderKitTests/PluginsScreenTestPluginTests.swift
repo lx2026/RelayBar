@@ -36,8 +36,8 @@ final class PluginsScreenTestPluginTests: XCTestCase {
     XCTAssertEqual(composer.members(of: plugin).map(\.id), stamped)
     XCTAssertEqual(runtime.status("test-sample.field")?.phase, .active)
     let offers = composer.offers(of: composer.members(of: plugin))
-    XCTAssertEqual(Set(offers.map(\.service)), ["TypingFields"], "its offers: the key it gives entries to")
-    XCTAssertEqual(runtime.contributions(ReaderKeys.TypingFields.self).entries.map(\.id).filter { $0 == SampleKindPlugin.field },
+    XCTAssertEqual(Set(offers.map(\.service)), ["SampleOffers"], "its offers: the key it gives entries to")
+    XCTAssertEqual(runtime.contributions(SampleOffers.self).entries.filter { $0 == SampleKindPlugin.field },
                    [SampleKindPlugin.field])
     XCTAssertEqual(composer.row(plugin, hostRealms: nil, realmTitle: { $0 }).status?.text, "Running")
     composer.reveal(plugin)

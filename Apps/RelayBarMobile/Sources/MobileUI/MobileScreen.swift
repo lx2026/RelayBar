@@ -286,12 +286,7 @@ struct SceneScreen: View {
         Task {
           do {
             if let key = try await core.keyProvider.existingKey()?.authorizedKey {
-              #if os(iOS)
-                UIPasteboard.general.string = key
-              #else
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(key, forType: .string)
-              #endif
+              HouseClipboard.copy(key)
             } else { message = "No device key exists yet. Use Create Key in Settings." }
           } catch { message = error.localizedDescription }
         }

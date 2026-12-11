@@ -19,7 +19,7 @@ final class StorePanelsRefusalTests: XCTestCase {
   func testEveryPanelOfAStoreBuiltAsTestsBuildItIsRefused() throws {
     XCTAssertTrue(TestProcess.isRunning)
     let store = LibraryStore(defaults: UserDefaults(suiteName: "StorePanelsRefusal.\(UUID())")!)
-    let panels = store.transfers.panels
+    let panels = store.panels
     let photo = PhotoItem(id: "a.md", rootID: UUID(), url: URL(fileURLWithPath: "/fixture/a.md"), relativePath: "a.md",
                           folderRelativePath: "", name: "a.md", kind: BuiltInKinds.catalog.facts(forName: "a.md"),
                           fileSize: 1, createdAt: nil, modifiedAt: nil, fileIdentifier: nil)
@@ -31,7 +31,7 @@ final class StorePanelsRefusalTests: XCTestCase {
       answers.append(panels.chooseExportFile(photo) == nil)
       answers.append(panels.chooseExportFolder(photo) == nil)
       answers.append(panels.confirmExportReplacement(["a.md"]) == false)
-      store.transfers.revealInFinder(URL(fileURLWithPath: "/tmp/a.md"))
+      store.revealInFinder(URL(fileURLWithPath: "/tmp/a.md"))
       answers.append(store.runFolderPanel(ScreenEffects.Panel(.open, title: "Choose a folder", prompt: "Choose Folder")) == nil)
     }
     XCTAssertEqual(answers, Array(repeating: true, count: 7), "each answers as a person who cancelled")
@@ -53,10 +53,10 @@ final class StorePanelsRefusalTests: XCTestCase {
     await store.openRoot(folder)
     try await waitUntil(seconds: 60, failing: "the folder was not listed") { store.visiblePhotos.count == 1 }
     store.select(store.visiblePhotos[0])
-    try await waitUntil(seconds: 60, failing: "export was not offered") { store.transfers.canExport }
-    let refused = refusals { store.transfers.exportSelected() }
+    try await waitUntil(seconds: 60, failing: "export was not offered") { store.canExport }
+    let refused = refusals { store.exportSelected() }
     XCTAssertEqual(refused, ["the panel “Export”"])
-    XCTAssertFalse(store.fileWork.isExporting)
+    XCTAssertFalse(store.isExporting)
     await store.shutdown()
     withExtendedLifetime(model) {}
   }

@@ -99,9 +99,10 @@ final class CatalogAndContributionTests: XCTestCase {
 
     private struct Contributing: Feature {
         let id: String
-        @Contribute(ReaderKeys.TypingFields.self) var fields
+        @Contribute(ReaderKeys.SearchTextSources.self) var sources
         func run(_ context: FeatureContext) async throws {
-            try fields.add(TypingFieldEntry(TypingField(identifier: id, leavesOn: [])))
+            try sources.add(SearchTextSourceContribution(id: id, order: 1, reads: { _ in true }, asks: .extensions(["txt"]),
+                                                         read: { _, _ in nil }))
         }
     }
 
@@ -109,17 +110,17 @@ final class CatalogAndContributionTests: XCTestCase {
     /// in one place is not shown, and an entry named by an open identifier is given under that identifier.
     func testAContributionLivesAsLongAsItsFeature() async throws {
         let runtime = FeatureRuntime()
-        let fields = runtime.contributions(ReaderKeys.TypingFields.self)
+        let sources = runtime.contributions(ReaderKeys.SearchTextSources.self)
         try runtime.set([
             FeatureNode("a") { Contributing(id: "sample") },
             FeatureNode("b") { Contributing(id: "sample") }
         ])
         await runtime.settled()
-        XCTAssertEqual(fields.entries.map(\.id), ["sample"])
-        XCTAssertEqual(Set(fields.all.map(\.contributor)).count, 1)
+        XCTAssertEqual(sources.entries.map(\.id), ["sample"])
+        XCTAssertEqual(Set(sources.all.map(\.contributor)).count, 1)
         try runtime.set([])
         await runtime.settled()
-        XCTAssertEqual(fields.entries.map(\.id), [], "the entry leaves with its feature")
+        XCTAssertEqual(sources.entries.map(\.id), [], "the entry leaves with its feature")
         _ = await runtime.shutdown()
     }
 

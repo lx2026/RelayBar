@@ -54,18 +54,10 @@ struct PDFPane: View {
       view.document = model.reading?.document
       context.coordinator.observe(view, model: model)
       model.marks = { [weak view] current, matches, reveal in
-        guard let view else { return }
-        for match in matches { match.color = UIColor.systemYellow.withAlphaComponent(0.45) }
-        let place = reveal ? nil : PDFPlace(view, fit: view.fit)
-        view.highlightedSelections = matches.isEmpty ? nil : matches
-        view.currentSelection = current
-        if let current, reveal { view.go(to: current) }
-        place?.restore(in: view)
+        view?.applyFindMarks(current: current, matches: matches, reveal: reveal, fit: view?.fit,
+                             highlightColor: UIColor.systemYellow.withAlphaComponent(0.45))
       }
-      model.jump = { [weak view] entry in
-        guard let view, let page = view.document?.page(at: entry.page) else { return }
-        if let point = entry.point { view.go(to: PDFDestination(page: page, at: point)) } else { view.go(to: page) }
-      }
+      model.jump = { [weak view] entry in view?.go(to: entry) }
       return view
     }
 
@@ -90,9 +82,7 @@ struct PDFPane: View {
 
       override init(frame: CGRect) {
         super.init(frame: frame)
-        displayMode = .singlePageContinuous
-        displayDirection = .vertical
-        displaysPageBreaks = true
+        configureReaderDefaults()
         // PDFKit makes a page's view as it scrolls into sight; its long press is switched off there too. The centre
         // drops the observation when this view goes.
         NotificationCenter.default.addObserver(

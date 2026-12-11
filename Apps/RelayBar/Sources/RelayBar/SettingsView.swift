@@ -406,7 +406,7 @@ private struct ReaderSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsBox {
-                if let reader { BusyReader(work: reader.fileWork) { remoteFoldersRow(busy: $0) } } else { remoteFoldersRow(busy: false) }
+                if let reader { BusyReader(reader: reader) { remoteFoldersRow(busy: $0) } } else { remoteFoldersRow(busy: false) }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -445,18 +445,20 @@ private struct ReaderSettingsSection: View {
         }
     }
 
+    private func asyncBinding<Value>(_ get: @escaping @MainActor @Sendable () -> Value,
+                                     set: @escaping @MainActor (Value) async throws -> Void) -> Binding<Value> {
+        Binding(get: get, set: { value in Task { do { try await set(value) } catch { failed(error) } } })
+    }
+
     private func remoteFoldersRow(busy: Bool) -> some View {
         HStack(spacing: 12) {
             Text("Show remote folders")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
-            settingsSwitch("Show remote folders", isOn: Binding(get: { settings.showsRemoteFolders }, set: { value in
-                Task {
-                    do { try await settings.setShowsRemoteFolders(value) }
-                    catch { failed(error) }
-                }
-            }))
+            settingsSwitch("Show remote folders", isOn: asyncBinding({ settings.showsRemoteFolders }) {
+                try await settings.setShowsRemoteFolders($0)
+            })
             .disabled(busy)
         }
         .padding(.horizontal, SettingsLayout.rowInset)
@@ -475,14 +477,9 @@ private struct ReaderSettingsSection: View {
 
             // Video has no size limit; its switch stays in the column of the others.
             if descriptor.maximumBytes < Int64.max {
-                Picker("\(descriptor.title) size limit", selection: Binding(get: {
+                Picker("\(descriptor.title) size limit", selection: asyncBinding({
                     settings.maximumBytes(descriptor.id) ?? descriptor.maximumBytes
-                }, set: { bytes in
-                    Task {
-                        do { try await settings.setMaximumBytes(descriptor.id, bytes) }
-                        catch { failed(error) }
-                    }
-                })) {
+                }) { try await settings.setMaximumBytes(descriptor.id, $0) }) {
                     // Every format's own maximum, which is also its default, is among the choices.
                     let sizes = Set([1, 2, 5, 10, 20, 50, 100].map { Int64($0) * mib }
                         .filter { $0 <= descriptor.maximumBytes } + [descriptor.maximumBytes]).sorted()
@@ -498,12 +495,9 @@ private struct ReaderSettingsSection: View {
                     .accessibilityHidden(true)
             }
 
-            settingsSwitch(descriptor.title, isOn: Binding(get: { enabled }, set: { value in
-                Task {
-                    do { try await settings.setEnabled(descriptor.id, value) }
-                    catch { failed(error) }
-                }
-            }))
+            settingsSwitch(descriptor.title, isOn: asyncBinding({ enabled }) {
+                try await settings.setEnabled(descriptor.id, $0)
+            })
         }
         .padding(.horizontal, SettingsLayout.rowInset)
         .frame(height: 36)
@@ -512,9 +506,9 @@ private struct ReaderSettingsSection: View {
 
 /// Redraws its content as the open reader's file operations start and finish.
 private struct BusyReader<Content: View>: View {
-    @ObservedObject var work: FileWork
+    var reader: LibraryStore
     @ViewBuilder let content: (Bool) -> Content
-    var body: some View { content(work.isFileOperation) }
+    var body: some View { content(reader.isFileOperation) }
 }
 
 /// The leading edge of the first preview pop-up.

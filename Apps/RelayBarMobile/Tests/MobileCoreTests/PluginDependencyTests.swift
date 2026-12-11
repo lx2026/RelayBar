@@ -36,6 +36,5 @@ import Testing
     await core.runtime.settled()
   }
   #expect(needs.isEmpty, "\(needs)")
-  #expect(MobileComposition.plugins.descriptors.allSatisfy { $0.requires.isEmpty })
   await core.runtime.shutdown()
 }

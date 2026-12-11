@@ -12,7 +12,7 @@ package enum WebsiteLabelsSettings: PluginSettingsKey {
 
 extension Plugin {
   /// Website Labels on mobile: the shared definition, with the node that names a website by its title.
-  package static let websiteLabels = SharedPlugins.websiteLabels.adding(settings: [WebsiteLabelsSettings.self], nodes: [
+  package static let websiteLabels = SharedPlugins.websiteLabels.adding(nodes: [
     .at(MobileSites.HostLocations.self) { _ in [FeatureNode("service-labels") { TitleFeature() }] }
   ])
 }

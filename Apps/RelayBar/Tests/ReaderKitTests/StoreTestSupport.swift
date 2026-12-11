@@ -2,7 +2,7 @@ import ReaderKit
 import RemoteHostContracts
 
 /// Readings of the store that only tests make. The app reads the same state through `fileListing(in:)`,
-/// `rootFolder`, `actionPhotos`, `selectedGridPhotos` and `remoteHosts`.
+/// `folderListing(in:)`, `actionPhotos`, `selectedGridPhotos` and `remoteHosts`.
 @MainActor
 extension LibraryStore {
   /// The files the tree lists in a folder: companions are folded into their owner unless Show Sidecar Files is on.
@@ -12,10 +12,22 @@ extension LibraryStore {
 
   /// Every folder below the root, depth first, when at least one of them holds fewer files than the root.
   var folderChoices: [FolderNode] {
-    func flatten(_ node: FolderNode) -> [FolderNode] { node.children.flatMap { [$0] + flatten($0) } }
-    guard let rootFolder else { return [] }
-    let choices = flatten(rootFolder)
-    return choices.contains { $0.photoCount < rootFolder.photoCount } ? choices : []
+    let active = photos.filter { $0.archiveID == nil }
+    let total = active.count
+    func subtreeCount(_ path: String) -> Int {
+      let prefix = path + "/"
+      return active.filter { $0.folderRelativePath == path || $0.folderRelativePath.hasPrefix(prefix) }.count
+    }
+    func walk(_ parent: String) -> [FolderNode] {
+      folderListing(in: parent).shown.flatMap { tile -> [FolderNode] in
+        let children = walk(tile.path)
+        let node = FolderNode(id: tile.path, name: tile.name, relativePath: tile.path,
+                              photoCount: subtreeCount(tile.path), children: children)
+        return [node] + children
+      }
+    }
+    let choices = walk("")
+    return choices.contains { $0.photoCount < total } ? choices : []
   }
 
   /// The bytes of every file the selected grid items carry, each file once.

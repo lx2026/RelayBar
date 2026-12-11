@@ -66,8 +66,8 @@ struct ReaderScreen: View {
   var galleryImage: CGImage? = nil
   @State var document: ReadDocument?
   @Environment(\.scenePhase) private var phase
-  /// The tools on the page, one of each the app's plugins declare.
-  @StateObject var pageTools = PageTools(MobileComposition.plugins.pageTools)
+  /// Comments on the page on show, gated by the Comments plugin.
+  @StateObject var comments = ReaderComments()
   @StateObject var find = ReaderFind()
   /// The viewer on show, made from the definition of the file's viewer.
   @StateObject var stage = ViewerStage()
@@ -225,9 +225,7 @@ struct ReaderScreen: View {
                 action: controls.split)
             }
             if Self.takesPageTools(doc) {
-              ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
-                made.views.button(made.tool)
-              }
+              CommentsButton(comments: comments)
             }
             #if os(iOS)
               Menu {
@@ -278,9 +276,7 @@ struct ReaderScreen: View {
             .transition(.move(edge: .top).combined(with: .opacity))
         }
         if pad { Hairline() }
-        ForEach(Array(pageTools.views(ReaderPageTools.views).enumerated()), id: \.offset) { _, made in
-          made.views.notice?(made.tool)
-        }
+        CommentsNotice(comments: comments)
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
         }
@@ -316,8 +312,14 @@ struct ReaderScreen: View {
           .transition(Motion.floating())
       }
     }
-    .onAppear { pageTools.connect(files.value?.reviewFiles) }
-    .onChange(of: files.generation) { pageTools.connect(files.value?.reviewFiles, changed: true) }
+    .onAppear { if !snapshot { comments.connect(core.runtime.service(CommentAccess.self, realm: profile.realm)) } }
+    .onChange(of: files.generation) {
+      if !snapshot { comments.connect(core.runtime.service(CommentAccess.self, realm: profile.realm), changed: true) }
+    }
+    .onReceive(core.runtime.$statuses) { _ in
+      guard !snapshot else { return }
+      comments.connect(core.runtime.service(CommentAccess.self, realm: profile.realm))
+    }
     // What needs no page drawn is ready once it is read: a video, a failure, and the screen gallery's pictures.
     .onChange(of: document?.id) {
       guard let document else { return }
@@ -333,7 +335,7 @@ struct ReaderScreen: View {
     .task(id: phase) {
       guard !snapshot, phase == .active else { return }
       repeat {
-        await pageTools.refresh()
+        await comments.refresh()
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
       } while !Task.isCancelled
     }
@@ -345,7 +347,7 @@ struct ReaderScreen: View {
         if snapshot { return }
         if let live = reader.value {
           // The bytes on show are handed back, so a file too large to keep offline is not fetched whole again.
-          pageTools.show(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
+          comments.show(MobileActionHost.file(path, kinds: core.kinds, host: profile.id))
           let result = try await live.open(path, holding: document?.file)
           try Task.checkCancellation()
           if document?.file.stamp != result.file.stamp
@@ -353,7 +355,7 @@ struct ReaderScreen: View {
           {
             // On opening, a table or notebook with an open comment only its text holds shows as text, as the Mac
             // reader does; the switch stays to show it rendered.
-            if document == nil, result.rendersStructured, let wish = pageTools.opening(),
+            if document == nil, result.rendersStructured, let wish = comments.opening(),
                await wish(result.file.data, (result.path as NSString).pathExtension, result.source) {
               try Task.checkCancellation()
               stage.session(for: result).sourceToggle?.setShowsSource(true)
@@ -481,7 +483,7 @@ struct ReaderScreen: View {
           findFocused = true
         },
         canStepMatch: find.canStep, stepMatch: { find.step($0) },
-        commenting: pageTools.first(Commenting.self),
+        commenting: comments,
         hasMarks: marks.map { clearedMarks != $0 } ?? false,
         clearMarks: {
           clearedMarks = marks
@@ -496,8 +498,7 @@ struct ReaderScreen: View {
     services += Self.placeServices(path: path, paths: orderedPaths.contains(path) ? orderedPaths : siblings,
                                    controls: controls, split: split, focused: focused)
     return MobileActionHost(shown: MobileActionHost.file(path, kinds: core.kinds, host: profile.id),
-                            session: stage.session(for: doc), questions: questions, services: services,
-                            failure: { self.error = $0 })
+                            questions: questions, services: services, failure: { self.error = $0 })
   }
 
   /// What the view of the viewer on show is given.
@@ -505,7 +506,7 @@ struct ReaderScreen: View {
     let allowed = galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
     return ReaderViewerHost(
       path: path, files: files.value, filesGeneration: files.generation, host: profile.host, find: find,
-      tools: pageTools, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
+      comments: comments, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
       internet: allowed,
       toggleInternet: {
         do {
@@ -572,7 +573,7 @@ struct ReaderScreen: View {
   }
 
   private var typing: Bool {
-    Self.typing(findFocused: findFocused, toolTyping: pageTools.isTyping, editingText: textEntry.isEditing)
+    Self.typing(findFocused: findFocused, toolTyping: comments.isTyping, editingText: textEntry.isEditing)
   }
 
   /// The shortcut an item takes and draws: the action's own, where mobile draws shortcuts and it reaches, such as More

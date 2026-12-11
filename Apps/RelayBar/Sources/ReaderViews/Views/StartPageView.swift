@@ -8,11 +8,7 @@ import SwiftUI
 /// Folders and Recent Hosts in a list that scrolls under it, and a bar at the bottom of the window with Add Path…,
 /// Open Folder… and the key hints. Rows use the palette's row; the field is the palette's kind.
 struct StartPageView: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   @State private var query = ""
   @State private var libraries: [StartLibrary]
   @State private var expanded = false
@@ -175,13 +171,13 @@ struct StartPageView: View {
         Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
       }
       if case .host(let source) = row.destination {
-        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(fileWork.isFileOperation)
+        Button("Add Path…") { store.presentAddPath(host: source) }.disabled(store.isFileOperation)
         if !store.remoteLocations.isEmpty {
           Button("Clear Recent Locations…", role: .destructive) { clearingRecents = true }
         }
         if store.removableHosts.contains(source.id) {
           Divider()
-          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(fileWork.isFileOperation)
+          Button("Remove Saved Host…", role: .destructive) { removal = source }.disabled(store.isFileOperation)
         }
       }
     }
@@ -221,7 +217,7 @@ struct StartPageView: View {
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
     case .recent, .recentFile(.local, _): store.canOpenLocalFolder
-    default: !fileWork.isFileOperation
+    default: !store.isFileOperation
     }
   }
   private func refreshLibraries() {
@@ -282,7 +278,7 @@ struct StartPageView: View {
 /// remote folder's menu also offers the window's Clear Recent Locations….
 struct RecentsMenu: View {
   let row: QuickOpenRow
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   @Binding var clearing: Bool
 
   var body: some View {
@@ -311,11 +307,7 @@ extension View {
 /// Add Path…: a host, and a folder on it chosen from a list that starts at the host's home folder or typed. The list
 /// and what Open opens follow `StartPage`'s rules; the sheet only asks the host and shows the answers.
 struct AddPathSheet: View {
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   let hosts: [HostSource]
   @State var host: String?
   @State private var path = ""
@@ -359,7 +351,7 @@ struct AddPathSheet: View {
   private var selection: String? { list.flatMap { StartPage.pathSelection($0, chosen: chosen) } }
   private var target: String { StartPage.pathToOpen(path, selected: selection) }
   /// Open is enabled only for a host and an absolute path.
-  var canOpen: Bool { StartPage.canAddPath(source, target) && !fileWork.isFileOperation && opening == nil }
+  var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation && opening == nil }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
@@ -380,7 +372,7 @@ struct AddPathSheet: View {
                 if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
               }
           }
-          Button("Add Host…") { addingHost = true }.disabled(fileWork.isFileOperation)
+          Button("Add Host…") { addingHost = true }.disabled(store.isFileOperation)
         }
       }
       VStack(alignment: .leading, spacing: 6) {
@@ -591,7 +583,7 @@ struct PathField: NSViewRepresentable {
 
 /// Add SSH Host: a name and an SSH host. RelayBar checks the host and saves it.
 struct AddSSHHostSheet: View {
-  @ObservedObject var store: LibraryStore
+  var store: LibraryStore
   /// Told the host once RelayBar has saved it.
   let added: (HostSource) -> Void
   @State private var name = ""

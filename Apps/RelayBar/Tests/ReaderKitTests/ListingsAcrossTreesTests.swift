@@ -113,7 +113,7 @@ final class ListingsAcrossTreesTests: XCTestCase {
     let actions = FixtureRemoteActions(deletion: { photos, _ in await deleted.add(photos); return [] })
     let store = LibraryStore(defaults: UserDefaults(suiteName: "ListingsAcrossTrees.\(UUID())")!,
                              previews: .fixture(library: library, actions: actions))
-    store.mutations.deletionClock = { _ in }
+    store.deletionClock = { _ in }
     addTeardownBlock { await store.shutdown() }
     await store.start(modelContext: catalog.mainContext)
     await store.openRemote(Self.source, path: "/a")
@@ -137,10 +137,10 @@ final class ListingsAcrossTreesTests: XCTestCase {
 
     let target = try XCTUnwrap(a.store.visiblePhotos.first { $0.name == "x.md" })
     a.store.updateGridSelection([target.id], currentID: target.id)
-    XCTAssertTrue(a.store.mutations.canDelete)
-    a.store.mutations.deleteSelected()
+    XCTAssertTrue(a.store.canDelete)
+    a.store.deleteSelected()
     try await waitUntil(seconds: 10, failing: "A's delete did not finish") {
-      !a.store.fileWork.isFileOperation && a.store.mutations.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
+      !a.store.isFileOperation && a.store.deletionHidden.isEmpty && a.store.notice?.message == "1 deleted"
     }
     let sent = await a.deleted.paths
     XCTAssertEqual(sent, ["/a/x.md"])
@@ -149,7 +149,7 @@ final class ListingsAcrossTreesTests: XCTestCase {
     XCTAssertEqual(b.store.files(in: "/a").map(\.name).sorted(), ["w.md", "y.md"], "and its tree's rows")
     XCTAssertEqual(b.store.folderFileCount, 2, "and its counts")
     XCTAssertNotEqual(b.store.selectedPhoto?.name, "x.md", "The file on show moved on, as after a delete")
-    XCTAssertFalse(b.store.searchState.searchFiles().lists.joined().contains { $0.name == "x.md" }, "Search reads no list with it")
+    XCTAssertFalse(b.store.searchFiles().lists.joined().contains { $0.name == "x.md" }, "Search reads no list with it")
     var seen: Set<String> = []
     for _ in 0..<4 {
       b.store.navigate(by: 1)
@@ -159,9 +159,9 @@ final class ListingsAcrossTreesTests: XCTestCase {
     b.store.navigate(by: -1)
     XCTAssertNotEqual(b.store.selectedPhoto?.name, "x.md", "nor does Previous")
     try await searchAndSettle(b.store, "y.md")
-    XCTAssertEqual(b.store.searchState.searchResults.map(\.photo.name), ["y.md"], "B's search finds what is there")
+    XCTAssertEqual(b.store.searchResults.map(\.photo.name), ["y.md"], "B's search finds what is there")
     try await searchAndSettle(b.store, "x.md")
-    XCTAssertEqual(b.store.searchState.searchResults.map(\.photo.name), [], "and not the file A deleted")
+    XCTAssertEqual(b.store.searchResults.map(\.photo.name), [], "and not the file A deleted")
     withExtendedLifetime(catalog) {}
   }
 }

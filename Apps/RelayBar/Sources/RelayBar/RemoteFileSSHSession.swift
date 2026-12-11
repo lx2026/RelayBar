@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// Owns the foreground OpenSSH multiplexing masters for the reader's requests: one per connection identity, at most
 /// `capacity` of them. A host beyond that evicts the least recently used master that no operation holds; when every
@@ -9,36 +10,7 @@ import Foundation
 final class RemoteFileSSHSession: @unchecked Sendable {
     private final class FileManagerBox: @unchecked Sendable {
         let value: FileManager
-
-        init(_ value: FileManager) {
-            self.value = value
-        }
-    }
-
-    private final class ErrorBuffer: @unchecked Sendable {
-        private let lock = NSLock()
-        private let limit: Int
-        private var data = Data()
-
-        init(limit: Int) {
-            self.limit = limit
-        }
-
-        func append(_ newData: Data) {
-            guard !newData.isEmpty else { return }
-            lock.lock()
-            data.append(newData)
-            if data.count > limit {
-                data = data.suffix(limit)
-            }
-            lock.unlock()
-        }
-
-        var text: String {
-            lock.lock()
-            defer { lock.unlock() }
-            return String(data: data, encoding: .utf8) ?? ""
-        }
+        init(_ value: FileManager) { self.value = value }
     }
 
     private final class Master: @unchecked Sendable {
@@ -48,7 +20,8 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         let directory: URL
         let socket: URL
         let errorPipe: Pipe
-        let errorBuffer: ErrorBuffer
+        let errorLimit: Int
+        let errorData = OSAllocatedUnfairLock(initialState: Data())
         let children: DispatchGroup
         var isReady = false
         /// Operations holding this master's socket; a held master is never evicted.
@@ -56,8 +29,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
         /// When it was last handed out, for least-recently-used eviction.
         var lastUse: UInt64 = 0
 
-        private let cleanupLock = NSLock()
-        private var didCleanUp = false
+        private let cleanedUp = OSAllocatedUnfairLock(initialState: false)
 
         init(
             identity: RemoteServer.ConnectionIdentity,
@@ -65,7 +37,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             directory: URL,
             socket: URL,
             errorPipe: Pipe,
-            errorBuffer: ErrorBuffer,
+            errorLimit: Int,
             children: DispatchGroup
         ) {
             self.identity = identity
@@ -73,9 +45,21 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             self.directory = directory
             self.socket = socket
             self.errorPipe = errorPipe
-            self.errorBuffer = errorBuffer
+            self.errorLimit = errorLimit
             self.children = children
             children.enter()
+        }
+
+        func appendError(_ chunk: Data) {
+            guard !chunk.isEmpty else { return }
+            errorData.withLock { data in
+                data.append(chunk)
+                if data.count > errorLimit { data = data.suffix(errorLimit) }
+            }
+        }
+
+        var errorText: String {
+            errorData.withLock { String(data: $0, encoding: .utf8) ?? "" }
         }
 
         func stop(
@@ -85,73 +69,37 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             guard process.isRunning else { return }
             let processIdentifier = process.processIdentifier
             process.terminate()
-            DispatchQueue.global(qos: .utility).asyncAfter(
-                deadline: .now() + delay
-            ) { [weak process] in
-                guard
-                    let process,
-                    process.isRunning,
-                    process.processIdentifier == processIdentifier
-                else {
-                    return
-                }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak process] in
+                guard let process, process.isRunning, process.processIdentifier == processIdentifier else { return }
                 _ = signalProcess(processIdentifier, SIGKILL)
             }
         }
 
-        func cleanupAfterExit(fileManager: FileManager) -> String {
-            cleanupLock.lock()
-            guard !didCleanUp else {
-                cleanupLock.unlock()
-                return errorBuffer.text
+        @discardableResult
+        func cleanup(fileManager: FileManager, drainingPipe: Bool) -> String {
+            let first = cleanedUp.withLock { done -> Bool in
+                guard !done else { return false }
+                done = true
+                return true
             }
-            didCleanUp = true
-            cleanupLock.unlock()
+            guard first else { return errorText }
 
             process.terminationHandler = nil
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            errorBuffer.append(errorPipe.fileHandleForReading.readDataToEndOfFile())
+            if drainingPipe { appendError(errorPipe.fileHandleForReading.readDataToEndOfFile()) }
             try? errorPipe.fileHandleForReading.close()
             try? errorPipe.fileHandleForWriting.close()
             SSHMaster.removeControlFolder(directory, fileManager: fileManager)
             children.leave()
-            return errorBuffer.text
-        }
-
-        func cleanupAfterLaunchFailure(fileManager: FileManager) {
-            cleanupLock.lock()
-            guard !didCleanUp else {
-                cleanupLock.unlock()
-                return
-            }
-            didCleanUp = true
-            cleanupLock.unlock()
-
-            process.terminationHandler = nil
-            errorPipe.fileHandleForReading.readabilityHandler = nil
-            try? errorPipe.fileHandleForReading.close()
-            try? errorPipe.fileHandleForWriting.close()
-            SSHMaster.removeControlFolder(directory, fileManager: fileManager)
-            children.leave()
+            return errorText
         }
     }
 
-    private final class WaiterRequest: @unchecked Sendable {
+    private final class WaiterRequest: Sendable {
         let id = UUID()
-        private let lock = NSLock()
-        private var cancelled = false
-
-        func cancel() {
-            lock.lock()
-            cancelled = true
-            lock.unlock()
-        }
-
-        var isCancelled: Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            return cancelled
-        }
+        private let cancelled = OSAllocatedUnfairLock(initialState: false)
+        func cancel() { cancelled.withLock { $0 = true } }
+        var isCancelled: Bool { cancelled.withLock { $0 } }
     }
 
     private struct Waiter {
@@ -212,15 +160,11 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     }
 
     /// The masters one operation has been handed, held until it ends.
-    private final class Holds: @unchecked Sendable {
-        private let lock = NSLock()
-        private var taken: [(RemoteServer.ConnectionIdentity, URL)] = []
-        func add(_ identity: RemoteServer.ConnectionIdentity, _ socket: URL) {
-            lock.lock(); taken.append((identity, socket)); lock.unlock()
-        }
+    private final class Holds: Sendable {
+        private let taken = OSAllocatedUnfairLock(initialState: [(RemoteServer.ConnectionIdentity, URL)]())
+        func add(_ identity: RemoteServer.ConnectionIdentity, _ socket: URL) { taken.withLock { $0.append((identity, socket)) } }
         func drain() -> [(RemoteServer.ConnectionIdentity, URL)] {
-            lock.lock(); defer { taken.removeAll(); lock.unlock() }
-            return taken
+            taken.withLock { let items = $0; $0.removeAll(); return items }
         }
     }
     @TaskLocal private static var holds: Holds?
@@ -395,51 +339,26 @@ final class RemoteFileSSHSession: @unchecked Sendable {
             )
             let process = Process()
             let errorPipe = Pipe()
-            let errorBuffer = ErrorBuffer(limit: errorOutputLimit)
+            let identity = server.connectionIdentity
+            let master = Master(
+                identity: identity, process: process, directory: locations.directory, socket: locations.socket,
+                errorPipe: errorPipe, errorLimit: errorOutputLimit, children: children
+            )
             process.executableURL = executableURL
             process.arguments = arguments
             process.environment = mergedEnvironment
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             process.standardError = errorPipe
-            errorPipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                if !data.isEmpty {
-                    errorBuffer.append(data)
-                }
+            errorPipe.fileHandleForReading.readabilityHandler = { [weak master] handle in
+                master?.appendError(handle.availableData)
             }
-
-            let identity = server.connectionIdentity
-            let master = Master(
-                identity: identity,
-                process: process,
-                directory: locations.directory,
-                socket: locations.socket,
-                errorPipe: errorPipe,
-                errorBuffer: errorBuffer,
-                children: children
-            )
             let cleanupFileManager = FileManagerBox(fileManager)
-            process.terminationHandler = {
-                [weak self, master, cleanupFileManager] process in
-                guard let self else {
-                    _ = master.cleanupAfterExit(
-                        fileManager: cleanupFileManager.value
-                    )
-                    return
-                }
-                self.queue.async {
-                    [weak self, master, cleanupFileManager] in
-                    guard let self else {
-                        _ = master.cleanupAfterExit(
-                            fileManager: cleanupFileManager.value
-                        )
-                        return
-                    }
-                    self.masterDidExit(
-                        master,
-                        status: process.terminationStatus
-                    )
+            process.terminationHandler = { [weak self, master, cleanupFileManager] process in
+                guard let self else { master.cleanup(fileManager: cleanupFileManager.value, drainingPipe: true); return }
+                self.queue.async { [weak self, master, cleanupFileManager] in
+                    guard let self else { master.cleanup(fileManager: cleanupFileManager.value, drainingPipe: true); return }
+                    self.masterDidExit(master, status: process.terminationStatus)
                 }
             }
             masters[identity] = master
@@ -449,7 +368,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
                 try process.run()
             } catch {
                 masters[identity] = nil
-                master.cleanupAfterLaunchFailure(fileManager: fileManager)
+                master.cleanup(fileManager: fileManager, drainingPipe: false)
                 resumeWaiters(for: identity, throwing: error)
                 return
             }
@@ -485,7 +404,7 @@ final class RemoteFileSSHSession: @unchecked Sendable {
     }
 
     private func masterDidExit(_ master: Master, status: Int32) {
-        let errorOutput = master.cleanupAfterExit(fileManager: fileManager)
+        let errorOutput = master.cleanup(fileManager: fileManager, drainingPipe: true)
         guard masters[master.identity] === master else { return }
         masters[master.identity] = nil
         guard !master.isReady || waiters.contains(where: { $0.identity == master.identity }) else { return }

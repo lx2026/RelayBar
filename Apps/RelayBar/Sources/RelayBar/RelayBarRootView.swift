@@ -716,10 +716,7 @@ private struct TunnelRow: View {
         }
     }
 
-    private func copy(_ value: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
-    }
+    private func copy(_ value: String) { HouseClipboard.copy(value) }
 
     /// Falls back to the enclosing folder when the socket is gone, so a stale
     /// menu item still lands somewhere useful instead of doing nothing.

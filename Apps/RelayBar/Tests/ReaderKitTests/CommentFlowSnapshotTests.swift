@@ -64,7 +64,7 @@ final class CommentFlowSnapshotTests: XCTestCase {
     let store = LibraryStore(defaults: defaults, previews: ReaderComposition().startingWith(subfolders: false))
     await store.start(modelContext: model.mainContext)
     await store.openRoot(root)
-    for _ in 0..<400 where store.visiblePhotos.count < runs.count || store.scans.isScanning { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<400 where store.visiblePhotos.count < runs.count || store.isScanning { try await Task.sleep(for: .milliseconds(5)) }
     store.setViewMode(.inspect)
     let comments = store.previews.comments, renderer = store.documentRenderer
     let host = NSHostingView(rootView: ReaderRootView(store: store, modelContainer: model))
@@ -110,7 +110,10 @@ final class CommentFlowSnapshotTests: XCTestCase {
       host.frame = NSRect(origin: .zero, size: run.size)
       store.selectFile(try XCTUnwrap(store.visiblePhotos.first { $0.name == "notes-\(run.name).md" }))
       try await wait("the document is ready for comments") { comments.isAvailable && renderer.displayedDocument?.path.hasSuffix("notes-\(run.name).md") == true && !renderer.loading }
-      try await Task.sleep(for: .milliseconds(400))
+      try await waitUntil(seconds: 10, failing: "the article paragraphs did not render") {
+        let count = try? await renderer.webView.evaluateJavaScript("document.querySelectorAll('article p').length") as? Int
+        return (count ?? 0) > 0
+      }
       // As a person's drag would: the last "open the page", in the page's own world.
       let selected = try await renderer.webView.callAsyncJavaScript("""
         const p = [...document.querySelectorAll('article p')].find(p => p.textContent.startsWith('A last paragraph'));
@@ -127,7 +130,7 @@ final class CommentFlowSnapshotTests: XCTestCase {
       try await capture("\(run.name)-2-editor")
       let saved = await comments.saveDraft("Too vague: which page, and in which window?")
       XCTAssertTrue(saved)
-      try await Task.sleep(for: .milliseconds(1_500))
+      try await wait("the saved comment is placed on the page") { comments.entries.first?.placement == .found }
       try await capture("\(run.name)-3-saved", pageFromWebKit: true)
       let entry = try XCTUnwrap(comments.entries.first)
       XCTAssertEqual(entry.placement, .found)
@@ -137,7 +140,10 @@ final class CommentFlowSnapshotTests: XCTestCase {
           const p = [...document.querySelectorAll('article p')].find(p => p.textContent.startsWith('A last paragraph'));
           const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); return true;
           """, arguments: [:], in: nil, contentWorld: .page)
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil(seconds: 5, failing: "the page selection did not appear") {
+          let selected = try? await renderer.webView.evaluateJavaScript("getSelection()?.toString().length ?? 0") as? Int
+          return (selected ?? 0) > 0
+        }
         measurements.append(try await measure(renderer.webView, label: run.name, over: "selected text"))
         _ = try await renderer.webView.callAsyncJavaScript("getSelection().removeAllRanges(); return true", arguments: [:], in: nil, contentWorld: .page)
       }

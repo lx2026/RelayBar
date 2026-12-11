@@ -8,7 +8,7 @@ import XCTest
 /// file on show, the filters, and what a search does to the scan and the selection.
 @MainActor
 final class LibrarySearchTests: XCTestCase {
-  private func names(_ store: LibraryStore) -> [String] { store.searchState.searchResults.map(\.photo.name) }
+  private func names(_ store: LibraryStore) -> [String] { store.searchResults.map(\.photo.name) }
 
   private func deepLibrary() throws -> URL {
     try makeSearchLibrary(self, [
@@ -31,10 +31,10 @@ final class LibrarySearchTests: XCTestCase {
     renderer.find.setQuery("lamp")
     for (root, path) in [(first, "a.md"), (next, "b.md")] {
       try await searchAndSettle(store, "lamp")
-      let hit = try XCTUnwrap(store.searchState.searchResults.first)
-      store.searchState.openSearchResult(hit)
+      let hit = try XCTUnwrap(store.searchResults.first)
+      store.openSearchResult(hit)
       renderer.show(path: path, location: .local(root))
-      renderer.find.mark(store.searchState.searchMarks, path: path, location: .local(root))
+      renderer.find.mark(store.searchMarks, path: path, location: .local(root))
       func hasMarks() async throws -> Bool {
         try await renderer.webView.evaluateJavaScript("CSS.highlights.has('reader-library-hit')",
           in: nil, contentWorld: .defaultClient) as? Bool == true
@@ -46,9 +46,9 @@ final class LibrarySearchTests: XCTestCase {
       let marked = try await hasMarks()
       XCTAssertTrue(marked)
       if root == first { await store.openRoot(next) } else { store.closeLibrary() }
-      XCTAssertEqual(store.searchState.searchQuery, "")
-      XCTAssertTrue(store.searchState.searchResults.isEmpty)
-      XCTAssertNil(store.searchState.searchMarks)
+      XCTAssertEqual(store.searchQuery, "")
+      XCTAssertTrue(store.searchResults.isEmpty)
+      XCTAssertNil(store.searchMarks)
       XCTAssertTrue(renderer.find.isOpen)
       XCTAssertEqual(renderer.find.query, "lamp")
       for _ in 0..<200 {
@@ -68,24 +68,24 @@ final class LibrarySearchTests: XCTestCase {
       XCTAssertNil(store.localFolders?.results["a/b/c"], "The tree never listed a/b/c")
       try await searchAndSettle(store, "deep")
       XCTAssertEqual(names(store), ["deep.md"], "\(mode) subfolders \(subfolders): by name")
-      XCTAssertEqual(store.searchState.searchResults.first?.match, .name(.namePrefix))
+      XCTAssertEqual(store.searchResults.first?.match, .name(.namePrefix))
       try await searchAndSettle(store, "lighthouse")
       XCTAssertEqual(names(store), ["deep.md"], "\(mode) subfolders \(subfolders): by body")
-      let hit = try XCTUnwrap(store.searchState.searchResults.first)
+      let hit = try XCTUnwrap(store.searchResults.first)
       XCTAssertEqual(hit.match, .text(snippet: "The lighthouse keeper", line: 3))
       XCTAssertEqual(hit.folder, "a/b/c")
       if mode == .contactSheet { XCTAssertEqual(store.visiblePhotos.map(\.name), ["deep.md"], "The grid shows the results") }
-      store.searchState.openSearchResult(hit)
+      store.openSearchResult(hit)
       try await waitUntil { store.selectedPhoto?.name == "deep.md" }
       XCTAssertEqual(store.viewMode, .inspect)
-      XCTAssertEqual(store.searchState.searchQuery, "lighthouse", "Choosing a result keeps the query")
-      XCTAssertEqual(store.searchState.searchResults.map(\.id), [hit.id], "and the list")
-      XCTAssertEqual(store.searchState.searchMarks, SearchMarks(words: ["lighthouse"], line: 3))
+      XCTAssertEqual(store.searchQuery, "lighthouse", "Choosing a result keeps the query")
+      XCTAssertEqual(store.searchResults.map(\.id), [hit.id], "and the list")
+      XCTAssertEqual(store.searchMarks, SearchMarks(words: ["lighthouse"], line: 3))
       XCTAssertNotNil(store.localFolders?.results["a/b/c"], "The result's folder is listed in the tree")
       XCTAssertTrue(store.localFolders?.expanded.isSuperset(of: ["a", "a/b", "a/b/c"]) == true)
-      store.searchState.clearSearch()
-      XCTAssertFalse(store.searchState.isSearching)
-      XCTAssertNil(store.searchState.searchMarks, "The marks go with the search")
+      store.clearSearch()
+      XCTAssertFalse(store.isSearching)
+      XCTAssertNil(store.searchMarks, "The marks go with the search")
       XCTAssertEqual(store.selectedPhoto?.name, "deep.md", "The tree comes back with the file on show selected")
       await store.shutdown()
     }
@@ -100,7 +100,7 @@ final class LibrarySearchTests: XCTestCase {
     defer { withExtendedLifetime(catalog) {} }
     try await searchAndSettle(store, "beacon")
     XCTAssertEqual(names(store), ["beacon.html", "readme.md", "notes.txt"])
-    XCTAssertEqual(store.searchState.searchResults.map(\.isTextMatch), [false, true, true])
+    XCTAssertEqual(store.searchResults.map(\.isTextMatch), [false, true, true])
     try await searchAndSettle(store, "page")
     XCTAssertEqual(names(store), ["page.html"])
     try await searchAndSettle(store, "data")
@@ -115,17 +115,17 @@ final class LibrarySearchTests: XCTestCase {
     store.showFile(note)
     XCTAssertEqual(store.selectedPhoto?.name, "note.md")
     for query in ["o", "ot", "other", "zebra"] {
-      store.searchState.setSearchQuery(query)
+      store.setSearchQuery(query)
       XCTAssertEqual(store.selectedPhoto?.name, "note.md", "Typing \(query) changed the file on show")
     }
     try await settleSearch(store)
     XCTAssertEqual(store.selectedPhoto?.name, "note.md")
     XCTAssertEqual(store.viewMode, .inspect)
-    XCTAssertTrue(store.searchState.searchResults.isEmpty)
-    XCTAssertEqual(store.searchState.searchSummary.line, "No results")
-    XCTAssertTrue(store.mutations.canDelete, "The file on show is shown, so it can still be acted on")
+    XCTAssertTrue(store.searchResults.isEmpty)
+    XCTAssertEqual(store.searchSummary.line, "No results")
+    XCTAssertTrue(store.canDelete, "The file on show is shown, so it can still be acted on")
     XCTAssertEqual(store.actionPhotos.map(\.name), ["note.md"])
-    store.searchState.setSearchQuery("other")
+    store.setSearchQuery("other")
     try await settleSearch(store)
     XCTAssertEqual(names(store), ["other.md"])
     XCTAssertEqual(store.selectedPhoto?.name, "note.md", "A result arriving does not open it")
@@ -133,7 +133,7 @@ final class LibrarySearchTests: XCTestCase {
     XCTAssertEqual(store.selectedPhoto?.name, "other.md", "Next steps into the results")
     store.navigate(by: 1)
     XCTAssertEqual(store.selectedPhoto?.name, "other.md", "and through them only")
-    store.searchState.clearSearch()
+    store.clearSearch()
     XCTAssertEqual(store.selectedPhoto?.name, "other.md")
   }
 
@@ -151,12 +151,12 @@ final class LibrarySearchTests: XCTestCase {
     let (store, catalog) = try await openSearchStore(self, root, mode: .contactSheet)
     defer { withExtendedLifetime(catalog) {} }
     try await searchAndSettle(store, "harbor")
-    XCTAssertEqual(store.searchState.searchResultCount, 216)
-    XCTAssertEqual(store.searchState.searchResults.count, LibrarySearchState.searchResultLimit)
-    XCTAssertEqual(store.searchState.searchSummary.line, "216 results")
-    XCTAssertEqual(store.searchState.searchSummary.more, "Showing the first 200 of 216. Type more to narrow the search.")
+    XCTAssertEqual(store.searchResultCount, 216)
+    XCTAssertEqual(store.searchResults.count, LibraryStore.searchResultLimit)
+    XCTAssertEqual(store.searchSummary.line, "216 results")
+    XCTAssertEqual(store.searchSummary.more, "Showing the first 200 of 216. Type more to narrow the search.")
     XCTAssertEqual(Array(names(store).prefix(3)), ["harbor-210.md", "harbor-209.md", "harbor-208.md"], "Name prefixes, newest first")
-    XCTAssertEqual(store.visiblePhotos.map(\.id), store.searchState.searchResults.map(\.id), "The grid shows the results in their order")
+    XCTAssertEqual(store.visiblePhotos.map(\.id), store.searchResults.map(\.id), "The grid shows the results in their order")
     XCTAssertTrue(store.gridFolders.isEmpty)
     XCTAssertEqual(store.kindCounts[.all], 216)
     XCTAssertEqual(store.kindCounts[.images], 1)
@@ -166,14 +166,14 @@ final class LibrarySearchTests: XCTestCase {
     store.setFileTypeFilter(.all)
     try await searchAndSettle(store, "harbor dusk")
     XCTAssertEqual(names(store), ["story.md"], "A word only in the text")
-    XCTAssertEqual(store.searchState.searchSummary.more, nil)
+    XCTAssertEqual(store.searchSummary.more, nil)
     try await searchAndSettle(store, "harbor notes")
     XCTAssertEqual(names(store), ["harbor notes.md"])
-    let notes = try XCTUnwrap(store.searchState.searchResults.first)
+    let notes = try XCTUnwrap(store.searchResults.first)
     store.updateGridSelection([notes.id], currentID: notes.id)
     store.toggleFavorite()
     store.setFilter(.notFavorited)
-    XCTAssertTrue(store.searchState.searchResults.isEmpty, "Hide Pinned Items narrows the results")
+    XCTAssertTrue(store.searchResults.isEmpty, "Hide Pinned Items narrows the results")
     store.setFilter(.favorites)
     XCTAssertEqual(names(store), ["harbor notes.md"])
   }
@@ -187,25 +187,25 @@ final class LibrarySearchTests: XCTestCase {
     defer { withExtendedLifetime(catalog) {} }
     try await searchAndSettle(store, "beacon")
     XCTAssertEqual(names(store), ["beacon-keep.md", "shot.png"], "The PNG matches by its companion's text with Prompt Search on")
-    XCTAssertEqual(store.searchState.searchSummary.notices, ["Not searched: 2 folders (build, node_modules)."])
+    XCTAssertEqual(store.searchSummary.notices, ["Not searched: 2 folders (build, node_modules)."])
     try await searchAndSettle(store, "shot.json")
-    XCTAssertTrue(store.searchState.searchResults.isEmpty, "A companion is not a result of its own")
+    XCTAssertTrue(store.searchResults.isEmpty, "A companion is not a result of its own")
     // A skipped folder opened in the tree is listed there, and still not searched.
     store.localFolders?.toggle("node_modules")
     try await waitUntil { store.localFolders?.results["node_modules"] != nil }
     try await searchAndSettle(store, "beacon-hidden")
-    XCTAssertTrue(store.searchState.searchResults.isEmpty)
+    XCTAssertTrue(store.searchResults.isEmpty)
   }
 
   func testTheFirstSearchStartsTheLibraryScanInFilesModeWithSubfoldersOff() async throws {
     let root = try deepLibrary()
     let (store, catalog) = try await openSearchStore(self, root, subfolders: false, mode: .inspect)
     defer { withExtendedLifetime(catalog) {} }
-    XCTAssertEqual(store.scans.libraryScan.phase, .idle, "Files mode with Subfolders off needs no scan")
-    store.searchState.setSearchQuery("mid")
-    XCTAssertEqual(store.scans.libraryScan.phase, .scanning)
+    XCTAssertEqual(store.libraryScan.phase, .idle, "Files mode with Subfolders off needs no scan")
+    store.setSearchQuery("mid")
+    XCTAssertEqual(store.libraryScan.phase, .scanning)
     try await settleSearch(store)
-    XCTAssertEqual(store.scans.libraryScan.phase, .finished)
+    XCTAssertEqual(store.libraryScan.phase, .finished)
     XCTAssertEqual(names(store), ["mid.txt"])
     XCTAssertEqual(store.listedFolderCountForTests, 1, "Nothing deeper was added to the tree")
   }
@@ -214,11 +214,11 @@ final class LibrarySearchTests: XCTestCase {
     let root = try makeSearchLibrary(self, ["one/a-note.md": "", "two/b-note.md": "", "three/c-note.md": "", "d-note.md": ""])
     let (store, catalog) = try await openSearchStore(self, root)
     defer { withExtendedLifetime(catalog) {} }
-    store.scans.scanLimits = LibraryScanLimits(folders: 2, files: 100)
+    store.scanLimits = LibraryScanLimits(folders: 2, files: 100)
     try await searchAndSettle(store, "note")
-    XCTAssertEqual(store.scans.libraryScan.limit, .folders(2))
-    XCTAssertEqual(store.searchState.searchSummary.notices, ["Searched the first 2 folders."])
-    XCTAssertEqual(store.searchState.searchResultCount, 2, "The top level and the one folder the scan reached")
+    XCTAssertEqual(store.libraryScan.limit, .folders(2))
+    XCTAssertEqual(store.searchSummary.notices, ["Searched the first 2 folders."])
+    XCTAssertEqual(store.searchResultCount, 2, "The top level and the one folder the scan reached")
   }
 
   func testFolderChangeEventsKeepTheSearchCurrentInFoldersOnlyTheScanListed() async throws {
@@ -237,7 +237,7 @@ final class LibrarySearchTests: XCTestCase {
     try FileManager.default.removeItem(at: root.appendingPathComponent("a/mid.txt"))
     try await waitUntil(seconds: 10) { Set(self.names(store)) == ["fresh.md", "owl.txt"] }
     try await searchAndSettle(store, "mid")
-    XCTAssertTrue(store.searchState.searchResults.isEmpty, "A removed file leaves the results")
+    XCTAssertTrue(store.searchResults.isEmpty, "A removed file leaves the results")
     try await searchAndSettle(store, "noon")
     XCTAssertEqual(names(store), ["deep.md"], "An edited file is read again")
   }
@@ -247,10 +247,10 @@ final class LibrarySearchTests: XCTestCase {
     let (store, catalog) = try await openSearchStore(self, root, mode: .contactSheet)
     defer { withExtendedLifetime(catalog) {} }
     try await searchAndSettle(store, "marker")
-    let one = try XCTUnwrap(store.searchState.searchResults.first { $0.photo.name == "one-marker.md" })
+    let one = try XCTUnwrap(store.searchResults.first { $0.photo.name == "one-marker.md" })
     store.updateGridSelection([one.id], currentID: one.id)
     XCTAssertEqual(store.actionPhotos.map(\.name), ["one-marker.md"])
-    await store.mutations.archiveSelection()
+    await store.archiveSelection()
     XCTAssertEqual(names(store), ["two-marker.md"])
   }
 
@@ -264,7 +264,7 @@ final class LibrarySearchTests: XCTestCase {
     try await searchAndSettle(store, "alpha")
     XCTAssertEqual(Set(store.actionPhotos.map(\.name)), ["alpha-one.md", "alpha-two.md"], "Icons mode acts on the results only")
     XCTAssertEqual(store.selectionCountLabel, "2 selected")
-    store.searchState.clearSearch()
+    store.clearSearch()
     XCTAssertEqual(store.actionPhotos.count, 3, "The checked files the search did not show are still checked when it ends")
     try await searchAndSettle(store, "alpha")
     // Select mode in Files mode: a checked file the results do not show is not a target.

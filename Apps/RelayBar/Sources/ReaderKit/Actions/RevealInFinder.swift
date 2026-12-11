@@ -12,7 +12,7 @@ extension Plugin {
     },
     perform: { library, _ in
       if let photo = library.store.originalPreview ?? library.store.selectedPhoto {
-        library.store.transfers.revealInFinder(photo.url)
+        library.store.revealInFinder(photo.url)
       }
     }))
 }

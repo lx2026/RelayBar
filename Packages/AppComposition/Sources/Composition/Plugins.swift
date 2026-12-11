@@ -16,14 +16,12 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// Its place within its heading: a smaller position comes first. Declared here, so the order the screen shows
     /// never follows where the tree happens to place the plugin.
     public let position: Int
-    /// Plugins that must be on, in the same realm or one enclosing it, for this one's nodes to mount.
-    public let requires: [String]
     /// Ids this plugin was stored under in earlier versions; a saved choice under one of them is read as this plugin's.
     public let formerIDs: [String]
 
     /// Declares a plugin.
     public init(id: String, title: String, summary: String, symbol: String, isOnByDefault: Bool, group: PluginHeading,
-                position: Int, requires: [String] = [], formerIDs: [String] = []) {
+                position: Int, formerIDs: [String] = []) {
         self.id = id
         self.title = title
         self.summary = summary
@@ -31,7 +29,6 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         self.isOnByDefault = isOnByDefault
         self.group = group
         self.position = position
-        self.requires = requires
         self.formerIDs = formerIDs
     }
 }

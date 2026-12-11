@@ -7,6 +7,7 @@ import Combine
 import Composition
 import Foundation
 import MarkdownRendering
+import Observation
 import ReaderCore
 import SwiftData
 import UniformTypeIdentifiers
@@ -50,7 +51,8 @@ public struct RecentFolder: Identifiable, Sendable {
 }
 
 @MainActor
-public final class LibraryStore: ObservableObject {
+@Observable
+public final class LibraryStore {
   public typealias Scanner = ReaderLibraryFeatures.Scanner
   /// The library's files as the window lists them. Every write is read through the folder index's rule
   /// (`leavingOutRemovals`) before it is stored, so neither a view nor a subscriber is ever told of a file a person
@@ -60,16 +62,19 @@ public final class LibraryStore: ObservableObject {
     set { publishedPhotos = folderIndex.map { $0.leavingOutRemovals(newValue) } ?? newValue }
   }
   /// What `photos` holds, published only once read through the rule.
-  @Published public private(set) var publishedPhotos: [PhotoItem] = [] {
-    didSet { photoIndexCache = nil; scopeChanged(); searchState.filesChanged() }
+  public private(set) var publishedPhotos: [PhotoItem] = [] {
+    didSet { photoIndexCache = nil; scopeChanged(); search.filesChanged() }
   }
-  @Published public internal(set) var rootFolder: FolderNode? { didSet { folderNodeCache = nil } }
-  @Published public internal(set) var localFolders: LocalFolderIndex?
-  @Published public internal(set) var documentRevision = 0
-  @Published public var showsDocumentInfo = false
+  @ObservationIgnored private var _localFolders: LocalFolderIndex?
+  public internal(set) var localFolders: LocalFolderIndex? {
+    get { _ = localTreeRevision; return _localFolders }
+    set { _localFolders = newValue; localTreeRevision &+= 1 }
+  }
+  public internal(set) var documentRevision = 0
+  public var showsDocumentInfo = false
   /// A Markdown file's details are its "On this page" outline, shown until Hide Details.
-  @Published public var showsDocumentOutline = true
-  @Published public private(set) var showsMediaInfo = true
+  public var showsDocumentOutline = true
+  public private(set) var showsMediaInfo = true
   /// Which of the three Show/Hide Details flags a file follows; with nothing selected, the media one.
   public enum InfoFlag: String, Sendable { case documentOutline, documentInfo, mediaInfo }
   public func infoFlag(for photo: PhotoItem?) -> InfoFlag {
@@ -107,28 +112,32 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, viewMode == .inspect, photo.id == selectionID, !selectionMissing, !rootUnavailable,
           activeRootID == photo.rootID, photo.archiveID == nil else { return }
     rememberQuickFile(photo)
-    guard scans.isChanged(photo), let modified = ChangeTracking.modificationDate(of: photo),
+    guard isChanged(photo), let modified = ChangeTracking.modificationDate(of: photo),
           let feature = previews.library.favorites, feature.isActive else { return }
     do { try feature.markOpened(rootID: photo.rootID, relativePath: photo.relativePath, at: modified) } catch { return }
-    scans.markOpened(photo.favoriteID, at: modified)
+    openedTimes[photo.favoriteID] = modified
   }
   /// "N selected" when the file actions will act on more, or other, than one file.
   public var selectionCountLabel: String? {
     let count = actionPhotos.count
     return isSelecting || count != 1 ? "\(count) selected" : nil
   }
-  var localTreeSubscription: AnyCancellable?
+  @ObservationIgnored var localTreeSubscription: AnyCancellable?
   private var missingPreview: PhotoItem?
-  @Published public internal(set) var rootURL: URL?
-  @Published public private(set) var remoteSource: HostSource? { didSet { scopeChanged() } }
-  @Published public private(set) var remotePath = ""
-  @Published public private(set) var remoteError: String?
-  @Published public var showsOpenChooser = false
+  public internal(set) var rootURL: URL?
+  public private(set) var remoteSource: HostSource? { didSet { scopeChanged() } }
+  public private(set) var remotePath = ""
+  public private(set) var remoteError: String?
+  public var showsOpenChooser = false
   /// Add Path…'s sheet, over the start page or a folder on show (Task 109).
-  @Published public var addPathRequest: AddPathRequest?
-  @Published public private(set) var showsRemoteFolders: Bool
-  @Published public private(set) var remoteFolders: RemoteFolderIndex?
-  @Published public private(set) var remoteLocations: [HostLocation] = [] {
+  public var addPathRequest: AddPathRequest?
+  public private(set) var showsRemoteFolders: Bool
+  @ObservationIgnored private var _remoteFolders: RemoteFolderIndex?
+  public private(set) var remoteFolders: RemoteFolderIndex? {
+    get { _ = remoteTreeRevision; return _remoteFolders }
+    set { _remoteFolders = newValue; remoteTreeRevision &+= 1 }
+  }
+  public private(set) var remoteLocations: [HostLocation] = [] {
     didSet {
       quickLocations = remoteLocations.map {
         let name = ($0.path as NSString).lastPathComponent
@@ -136,15 +145,15 @@ public final class LibraryStore: ObservableObject {
       }
     }
   }
-  private(set) var quickLocations: [(HostLocation, String, SearchMatching.Candidate)] = []
+  @ObservationIgnored private(set) var quickLocations: [(HostLocation, String, SearchMatching.Candidate)] = []
   /// When RelayBar last opened each of `remoteLocations`, by its id.
   private(set) var remoteOpened: [UUID: Date] = [:]
   /// The hosts RelayBar's catalog lists, in its order.
-  @Published public private(set) var remoteHosts: [HostSource] = []
+  public private(set) var remoteHosts: [HostSource] = []
   /// Each request puts the focus in the start page's field.
-  @Published public private(set) var startFocusRequests = 0
-  @Published public private(set) var remoteCatalogError: String?
-  @Published public private(set) var isLoadingRemoteLocations = false
+  public private(set) var startFocusRequests = 0
+  public private(set) var remoteCatalogError: String?
+  public private(set) var isLoadingRemoteLocations = false
   public var isRemote: Bool { remoteSource != nil }
   /// The open library's folder tree, on this Mac or on a host: what a caller asks instead of whether the library is remote.
   var folderIndex: (any FolderIndex)? { isRemote ? remoteFolders : localFolders }
@@ -157,79 +166,83 @@ public final class LibraryStore: ObservableObject {
   public var isLimitedHost: Bool { isRemote && remoteFolders?.limitedHost == true }
   public static let limitedHostNotice = "This host has no Python 3. Search covers names in loaded folders only. Comments, archive and thumbnails are unavailable."
   /// Hosts whose notice has been shown in this reader session.
-  private var noticedLimitedHosts: Set<String> = []
+  @ObservationIgnored private var noticedLimitedHosts: Set<String> = []
   /// Whether the Archive can be shown for the library on show.
   public var canShowArchive: Bool { isRemote ? previews.files.canRemoteArchive && !isLimitedHost : previews.files.canArchive }
   public var availableFilters: [PhotoFilter] { PhotoFilter.allCases }
-  @Published public internal(set) var originalPreview: PhotoItem?
-  @Published public internal(set) var isLoadingOriginal = false
-  var originalTask: Task<Void, Never>?
-  @Published public internal(set) var rootName = ""
-  @Published public internal(set) var activeRootID: UUID? {
-    didSet { if oldValue != activeRootID { revealedFolder = nil; searchState.endSearchForNewLibrary() } }
+  public internal(set) var originalPreview: PhotoItem?
+  public internal(set) var isLoadingOriginal = false
+  @ObservationIgnored var originalTask: Task<Void, Never>?
+  public internal(set) var rootName = ""
+  public internal(set) var activeRootID: UUID? {
+    didSet { if oldValue != activeRootID { revealedFolder = nil; endSearchForNewLibrary() } }
   }
-  @Published public internal(set) var rootUnavailable = false
-  @Published public internal(set) var selectionMissing = false
-  @Published public internal(set) var recentFolders: [RecentFolder] = []
-  @Published public internal(set) var selectedFolderPath = "" {
+  public internal(set) var rootUnavailable = false
+  public internal(set) var selectionMissing = false
+  public internal(set) var recentFolders: [RecentFolder] = []
+  public internal(set) var selectedFolderPath = "" {
     didSet {
       if oldValue != selectedFolderPath, revealedFolder != selectedFolderPath { revealedFolder = nil }
       scopeChanged()
     }
   }
-  @Published public private(set) var revealedFolder: String? { didSet { scopeChanged() } }
+  public private(set) var revealedFolder: String? { didSet { scopeChanged() } }
   public func revealHidden(in path: String) {
     if selectedFolderPath != path { selectFolder(path) }
     revealedFolder = path
   }
-  @Published public internal(set) var filter: PhotoFilter = .all { didSet { scopeChanged() } }
-  @Published public internal(set) var fileTypeFilter: FileTypeFilter = .all { didSet { scopeChanged() } }
+  public internal(set) var filter: PhotoFilter = .all { didSet { scopeChanged() } }
+  public internal(set) var fileTypeFilter: FileTypeFilter = .all { didSet { scopeChanged() } }
   /// Companion files are folded into the file they describe unless this is on.
-  @Published public private(set) var showsSidecarFiles = false { didSet { scopeChanged() } }
-  @Published public internal(set) var folderIsSelected = false
-  @Published public internal(set) var selectionID: PhotoItem.ID?
-  @Published public internal(set) var batchSelection = MediaSelection()
-  @Published public private(set) var isSelecting = false
-  @Published public var showsFolderOutline: Bool?
-  @Published public private(set) var thumbnailWidth: Double
-  @Published public internal(set) var favorites: Set<PhotoItem.ID> = [] { didSet { scopeChanged() } }
-  @Published public internal(set) var metadata = ImageMetadata()
-  @Published public internal(set) var viewMode: ReaderViewMode = .contactSheet
-  @Published public internal(set) var isFocusMode = false
-  @Published public internal(set) var notice: ReaderNotice?
+  public private(set) var showsSidecarFiles = false { didSet { scopeChanged() } }
+  public internal(set) var folderIsSelected = false
+  public internal(set) var selectionID: PhotoItem.ID?
+  public internal(set) var batchSelection = MediaSelection()
+  public private(set) var isSelecting = false
+  public var showsFolderOutline: Bool?
+  public private(set) var thumbnailWidth: Double
+  public internal(set) var favorites: Set<PhotoItem.ID> = [] { didSet { scopeChanged() } }
+  public internal(set) var metadata = ImageMetadata()
+  public internal(set) var viewMode: ReaderViewMode = .contactSheet
+  public internal(set) var isFocusMode = false
+  public internal(set) var notice: ReaderNotice?
   /// The start page is on show over a folder that is still open: Remote Files… after the window was closed. The
   /// folder keeps everything it had and comes back as it was left when the person opens it from the start page.
-  @Published public internal(set) var startPageCoversLibrary = false {
+  public internal(set) var startPageCoversLibrary = false {
     // A waiting notice belongs to the folder: it starts its seven seconds when the folder is on show again.
     didSet { if oldValue != startPageCoversLibrary { startPageCoversLibrary ? stopNoticeTimer() : startNoticeTimer() } }
   }
   /// Whether the reader's window is on show. While it is closed the reader keeps running and a notice waits for it.
-  public internal(set) var isWindowShown = true
+  @ObservationIgnored public internal(set) var isWindowShown = true
   /// How long a notice stays on show; tests shorten it.
-  var noticeDuration: Duration = .seconds(7)
-  @Published public var errorMessage: String?
+  @ObservationIgnored var noticeDuration: Duration = .seconds(7)
+  public var errorMessage: String?
   /// The catalog's hosts saved in RelayBar, which the start page offers to remove.
-  @Published public private(set) var removableHosts: Set<String> = []
-  public let previews: ReaderComposition
-  public var playback: PlaybackController { previews.playback }
-  public var documentRenderer: DocumentRenderer { previews.documentRenderer }
-  private var previewObservation: AnyCancellable?
-  public var gridScrollPositions: [String: Double] = [:]
-  public var gridScopeKey: String { "\(activeRootID?.uuidString ?? "")|\(selectedFolderPath)|\(filter.rawValue)|\(fileTypeFilter.rawValue)|\(scans.includesSubfolders)|\(showsSidecarFiles)" }
+  public private(set) var removableHosts: Set<String> = []
+  @ObservationIgnored private let _previews: ReaderComposition
+  public var previews: ReaderComposition {
+    _ = previewsRevision
+    return _previews
+  }
+  public var playback: PlaybackController { _previews.playback }
+  public var documentRenderer: DocumentRenderer { _previews.documentRenderer }
+  @ObservationIgnored private var previewObservation: AnyCancellable?
+  @ObservationIgnored public var gridScrollPositions: [String: Double] = [:]
+  public var gridScopeKey: String { "\(activeRootID?.uuidString ?? "")|\(selectedFolderPath)|\(filter.rawValue)|\(fileTypeFilter.rawValue)|\(includesSubfolders)|\(showsSidecarFiles)" }
 
-  private var started = false
+  @ObservationIgnored private var started = false
   /// Set once `start` has ended, whether or not the library came up.
   private var startEnded = false
-  private var startWaiters: [CheckedContinuation<Void, Never>] = []
-  private var featureObservations: Set<AnyCancellable> = []
-  private var searchSourceChanges: AnyCancellable?
-  var metadataGeneration: String?
-  private var selectionCache: (ids: Set<String>, items: [PhotoItem])?
-  var visibleCache: [PhotoItem]? { didSet { selectionCache = nil } }
-  var metadataTask: Task<Void, Never>?
-  var noticeTask: Task<Void, Never>?
+  @ObservationIgnored private var startWaiters: [CheckedContinuation<Void, Never>] = []
+  @ObservationIgnored private var featureObservations: Set<AnyCancellable> = []
+  @ObservationIgnored private var searchSourceChanges: AnyCancellable?
+  @ObservationIgnored var metadataGeneration: String?
+  @ObservationIgnored private var selectionCache: (ids: Set<String>, items: [PhotoItem])?
+  @ObservationIgnored var visibleCache: [PhotoItem]? { didSet { selectionCache = nil } }
+  @ObservationIgnored var metadataTask: Task<Void, Never>?
+  @ObservationIgnored var noticeTask: Task<Void, Never>?
   /// The last library and folder whose listing was on show in full, for Cancel while reading.
-  var shownLocation: ShownLocation? {
+  @ObservationIgnored var shownLocation: ShownLocation? {
     didSet {
       if shownLocation != nil { rememberShownLibrary() }
       recordBack(from: oldValue)
@@ -237,22 +250,29 @@ public final class LibraryStore: ObservableObject {
   }
   /// The folders opened in this window before the one on show, within the library on show, for Back (Task 109).
   var backHistory: [ShownLocation] = []
-  var backLibrary: String?
+  @ObservationIgnored var backLibrary: String?
   /// The folder Back is going to; reaching it is not a new step.
-  var backTarget: ShownLocation?
+  @ObservationIgnored var backTarget: ShownLocation?
   enum ShownLocation: Equatable { case local(UUID, String), remote(HostSource, String) }
   /// Lookups over `photos`, rebuilt the first time they are needed after `photos` changes.
-  var photoIndexCache: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]])?
-  private var folderNodeCache: [String: FolderNode]?
-  private var catalogRead: Task<Void, Never>?
-  private var remoteTreeSubscription: AnyCancellable?
-  let presentation = EffectScope()
-  @Published public private(set) var isClosing = false
-  private var playbackReady: AnyCancellable?
+  @ObservationIgnored var photoIndexCache: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]])?
+  @ObservationIgnored private var catalogRead: Task<Void, Never>?
+  @ObservationIgnored private var remoteTreeSubscription: AnyCancellable?
+  @ObservationIgnored let presentation = EffectScope()
+  public private(set) var isClosing = false
+  @ObservationIgnored private var playbackReady: AnyCancellable?
   var hasRemoteAuthority: Bool { showsRemoteFolders && previews.remoteLibrary.isAvailable }
   /// The kind additions whose plugins' nodes run, such as More Image Formats'.
   var activeAdditions: Set<String> = []
-  private var imageChoiceObservation: AnyCancellable?
+  @ObservationIgnored private var imageChoiceObservation: AnyCancellable?
+
+  /// Fine-grained observation revisions bridged from child objects and memoized caches.
+  var scopeRevision = 0
+  var searchStateRevision = 0
+  var searchResultsRevision = 0
+  var localTreeRevision = 0
+  var remoteTreeRevision = 0
+  private var previewsRevision = 0
 
   private func displayed(_ items: [PhotoItem]) -> [PhotoItem] {
     guard !previews.kinds.additions.allSatisfy({ activeAdditions.contains($0.id) }) else { return items }
@@ -267,32 +287,115 @@ public final class LibraryStore: ObservableObject {
     return item
   }
 
-  private var preferencesObservation: AnyCancellable?
-  private var preferenceTask: Task<Void, Never>?
-  /// The parts the store is made of. Each tells the views of its own changes through the store.
-  /// Whether a file operation or a copy runs, held by `mutations` and `transfers` alike.
-  public let fileWork = FileWork()
-  public let transfers: Transfers
-  public let mutations: FileMutations
-  public let searchState: LibrarySearchState
-  public let scans: LibraryScans
+  @ObservationIgnored private var preferencesObservation: AnyCancellable?
+  @ObservationIgnored private var preferenceTask: Task<Void, Never>?
+
+  // MARK: Busy state & strip activity
+
+  public internal(set) var isFileOperation = false
+  public internal(set) var isExporting = false
+  public private(set) var showsTransfer = false
+  public internal(set) var transfer: FileTransfer? {
+    didSet {
+      let shown = transfer != nil
+      if showsTransfer != shown { showsTransfer = shown }
+    }
+  }
+  public internal(set) var operationProgress = 0
+  public internal(set) var operationTotal = 0
+  public internal(set) var operationTitle = ""
+  /// Whether the strip offers Cancel for the operation on show: not for Undo Trash, nor for a removal that cannot be
+  /// put back, whose Undo was the wait before it ran.
+  public internal(set) var canCancelOperation = false
+
+  // MARK: Scans & change tracking
+
+  public internal(set) var folderBaselines: [String: Date] = [:]
+  public internal(set) var openedTimes: [String: Date] = [:]
+  @ObservationIgnored var tracksChanges = false
+  public internal(set) var localIncludesSubfolders: Bool { didSet { scopeChanged() } }
+  public internal(set) var remoteIncludesSubfolders = false { didSet { scopeChanged() } }
+  public internal(set) var isScanningSubfolders = false
+  public internal(set) var scannedFolderCount = 0
+  public internal(set) var subfolderScanIssue: String?
+  public internal(set) var libraryScan = LibraryScanStatus()
+  @ObservationIgnored public let scanIndex = LibraryScanIndex()
+  public internal(set) var isScanning = false
+  @ObservationIgnored var localScanTask: Task<Void, Never>?
+  @ObservationIgnored var localScanToken = UUID()
+  @ObservationIgnored var localScanInbox: LibraryScanInbox?
+  @ObservationIgnored var staleScanFolders: Set<String> = []
+  @ObservationIgnored var looseFolders: Set<String> = []
+  @ObservationIgnored var observedBaselineChunk: ((Int) -> Void)?
+  @ObservationIgnored var scanStarted = ContinuousClock.now
+  @ObservationIgnored var scanApplyTime = Duration.zero
+  @ObservationIgnored var scanLimits = LibraryScanLimits.standard
+  @ObservationIgnored var remoteTask: Task<ScanResult, Error>?
+  @ObservationIgnored var remoteScanTask: Task<Void, Never>?
+  @ObservationIgnored var remoteScanGeneration = UUID()
+  @ObservationIgnored var scanGeneration = UUID()
+  @ObservationIgnored var scanAttempts: Set<String> = []
+  @ObservationIgnored var wholeScanRootID: UUID?
+  @ObservationIgnored var pendingScanRefresh: Set<String> = []
+  @ObservationIgnored var scanRefreshTask: Task<Void, Never>?
+
+  // MARK: Mutations
+
+  public var fileActionFailures: [FileActionFailure] = []
+  public var fileActionSummary = ""
+  @ObservationIgnored var pendingDeletion: PendingDeletion?
+  public internal(set) var deletionHidden: Set<String> = [] { didSet { scopeChanged() } }
+  @ObservationIgnored var remoteDeletionDelay: Duration = .seconds(5)
+  @ObservationIgnored var deletionClock: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  @ObservationIgnored public var announce: @MainActor (String) -> Void = { message in
+    guard let window = NSApp?.mainWindow ?? NSApp?.keyWindow else { return }
+    NSAccessibility.post(element: window, notification: .announcementRequested,
+                         userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+  }
+  @ObservationIgnored var stopRunningOperation: (@MainActor () -> Void)?
+
+  // MARK: Search & Quick Open
+
+  @ObservationIgnored public let search = LibrarySearch()
+  /// True while a query is typed: the results list replaces the tree.
+  public internal(set) var isSearching = false
+  @ObservationIgnored var hostNames: (grant: UUID, time: Date, asked: Date, index: HostNames, files: [QuickName], folders: [QuickName], paths: Set<String>)?
+  public internal(set) var namesRevision = 0
+  public internal(set) var namesIssue: String?
+  public internal(set) var fetchingNames = false
+  public internal(set) var namesRefresh = 0
+  @ObservationIgnored var namesRequest = UUID()
+  public internal(set) var searchFocusRequests = 0
+  public internal(set) var searchResultsFocusRequests = 0
+  @ObservationIgnored let searchText = SearchTextCache()
+  @ObservationIgnored var searchProvider: (key: String, provider: any LibrarySearchProvider)?
+  @ObservationIgnored var searchResultsCache: (hits: [SearchHit], count: Int, kinds: [FileTypeFilter: Int])?
+  var resultToken = UUID()
+  var openedSearchResult: PhotoItem.ID?
+  @ObservationIgnored var searchTextSources: Set<String> = []
+  @ObservationIgnored var shownResultRevision = 0
+
+  // MARK: Transfers & panels
+
+  @ObservationIgnored var transferID: UUID?
+  @ObservationIgnored var transferTask: Task<Void, Never>?
+  @ObservationIgnored var transferRetry: (@MainActor () -> Void)?
+  @ObservationIgnored public var panels = ReaderPanels.live
+  @ObservationIgnored public var revealInFinder: @MainActor (URL) -> Void = { ScreenEffects.revealInFinder([$0]) }
 
   /// `scanner` replaces the whole-library scan's own breadth-first walk with one finished result, as tests do.
   public init(defaults: UserDefaults = .standard, scanner: Scanner? = nil, previews: ReaderComposition) {
-    self.previews = previews
+    self._previews = previews
     let preferences = previews.preferences.value
     showsMediaInfo = preferences.showsMediaInfo
     previews.library.configure(defaults: defaults, scanner: scanner)
     showsRemoteFolders = preferences.showsRemoteFolders
-    transfers = Transfers(work: fileWork)
-    mutations = FileMutations(work: fileWork)
-    searchState = LibrarySearchState(work: fileWork)
-    scans = LibraryScans(localIncludesSubfolders: preferences.localIncludesSubfolders, work: fileWork)
+    localIncludesSubfolders = preferences.localIncludesSubfolders
     thumbnailWidth = preferences.thumbnailWidth
     previews.remoteDidWithdraw = { [weak self] in self?.remoteWasWithdrawn($0) }
     previews.errorHandler = { [weak self] in self?.errorMessage = $0.localizedDescription }
     previews.libraryStore = self
-    previewObservation = previews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    previewObservation = previews.objectWillChange.sink { [weak self] _ in self?.previewsRevision &+= 1 }
     // Each port publishes when its feature is replaced by a new instance; the view state it feeds reloads then.
     let runtime = previews.runtime
     runtime.port(ReaderServices.Catalog.self).$value.sink { [weak self] in if $0 != nil { self?.catalogBecameAvailable() } }
@@ -309,12 +412,12 @@ public final class LibraryStore: ObservableObject {
     // A source of searchable text came, went or was replaced: an active search starts again with what there is now.
     runtime.port(ReaderServices.Search.self).$value.dropFirst().sink { [weak self] place in
       self?.searchSourceChanges = place?.sources.$all.dropFirst().sink { [weak self] all in
-        self?.searchState.searchSourcesChanged(all.map(\.id))
+        self?.searchSourcesChanged(all.map(\.id))
       }
-      self?.searchState.searchSourcesChanged(place?.sources.all.map(\.id) ?? [])
+      self?.searchSourcesChanged(place?.sources.all.map(\.id) ?? [])
     }.store(in: &featureObservations)
-    runtime.port(ReaderServices.SessionLibrary.self).$value.dropFirst().sink { [weak self] session in
-      if session == nil, self?.isRemote == true { self?.searchState.endSearchForNewLibrary() }
+    runtime.port(ReaderServices.RelaySession.self).$value.dropFirst().sink { [weak self] session in
+      if session == nil, self?.isRemote == true { self?.endSearchForNewLibrary() }
       if session != nil { self?.sessionArrived() }
     }.store(in: &featureObservations)
     // A kind addition, such as More Image Formats on the image kind, offers its extensions while its plugin's node
@@ -322,14 +425,13 @@ public final class LibraryStore: ObservableObject {
     imageChoiceObservation = previews.activeAdditionChanges.sink { [weak self] active in
         self?.activeAdditions = active
         self?.scopeChanged()
-        self?.objectWillChange.send()
       }
     preferencesObservation = previews.preferences.values.sink { [weak self] in self?.applyPreferences($0) }
     playbackReady = playback.$player.dropFirst().sink { [weak self] player in
       guard player != nil, let self, let photo = self.selectedPhoto, photo.remote != nil else { return }
       self.loadMetadata(for: photo)
     }
-    attachParts()
+    search.onChange = { [weak self] in self?.searchChanged() }
   }
 
   public func setThumbnailWidth(_ value: Double) async {
@@ -362,20 +464,23 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing else { return }
     showsMediaInfo = value.showsMediaInfo
     thumbnailWidth = value.thumbnailWidth
-    scans.applyLocalIncludesSubfolders(value.localIncludesSubfolders)
+    applyLocalIncludesSubfolders(value.localIncludesSubfolders)
     guard showsRemoteFolders != value.showsRemoteFolders else { return }
     showsRemoteFolders = value.showsRemoteFolders
     if !showsRemoteFolders {
       remoteLocations = []; remoteHosts = []; remoteCatalogError = nil
       if isRemote {
-        scans.endScan(); resetRemoteSession()
-        clearSelection(); photos = []; rootFolder = nil; rootURL = nil; activeRootID = nil
+        endScan(); resetRemoteSession()
+        clearSelection(); photos = []; rootURL = nil; activeRootID = nil
         rootName = ""; selectedFolderPath = ""; filter = .all; viewMode = .contactSheet; isFocusMode = false
       }
     }
   }
 
   deinit {
+    localScanTask?.cancel()
+    remoteTask?.cancel()
+    remoteScanTask?.cancel()
     metadataTask?.cancel()
     noticeTask?.cancel()
   }
@@ -391,17 +496,18 @@ public final class LibraryStore: ObservableObject {
       step(label)
     }
     step(current)
-    mutations.cancelPendingDeletion()
+    cancelPendingDeletion()
     isClosing = true
     endStartWait()
-    searchState.endSearch()
+    search.clear()
     presentation.invalidate()
-    let localScan = scans.endScanForClosing()
+    let localScan = localScanTask
+    endScan()
     let local = localFolders
     local?.stop(); remoteFolders?.stop()
     localTreeSubscription = nil; remoteTreeSubscription = nil
-    scans.cancelReads()
-    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel(); transfers.stop()
+    remoteTask?.cancel(); remoteScanTask?.cancel()
+    metadataTask?.cancel(); originalTask?.cancel(); noticeTask?.cancel(); transferTask?.cancel()
     previews.files.cancel()
     afterCancellation()
     next("save preferences")
@@ -410,11 +516,11 @@ public final class LibraryStore: ObservableObject {
     await previews.stop()
     next("join local scan")
     await localScan?.value
-    await searchState.finishPreparation()
+    await finishSearchPreparation()
     next("join remote navigation")
-    await scans.joinRemoteRead()
+    _ = try? await remoteTask?.value
     next("join remote scan")
-    await scans.joinRemoteScan()
+    await remoteScanTask?.value
     next("join metadata")
     await metadataTask?.value
     next("join original preview")
@@ -434,26 +540,29 @@ public final class LibraryStore: ObservableObject {
   /// The files the list shows: the folder on show after its filters, or while a search is active its results in
   /// result order. The Icons grid, Previous and Next, and the actions all use this list.
   public var visiblePhotos: [PhotoItem] {
+    _ = scopeRevision
+    if isSearching { _ = searchResultsRevision }
     if let visibleCache { return visibleCache }
     let stage = ReaderStage.start()
     defer { ReaderStage.end("visibleList", stage) }
-    let result = searchState.isSearchActive ? searchState.searchResults.map(\.photo) : folderPhotos
+    let result = isSearching ? searchResults.map(\.photo) : folderPhotos
     visibleCache = result
     return result
   }
   /// The current folder after its filters. Kept until the scope changes. Files outside the folder on show are left
   /// out before sorting, and each folder's path is judged once, not per file.
   private var listedPhotos: [PhotoItem] {
+    _ = scopeRevision
     if let listedCache { return listedCache }
     let result = listed(photos)
     listedCache = result
     return result
   }
   func listed(_ files: [PhotoItem], alreadySorted: Bool = false) -> [PhotoItem] {
-    let items = displayed(mutations.deletionHidden.isEmpty ? files : files.filter { !mutations.isHiddenForDeletion($0) })
+    let items = displayed(deletionHidden.isEmpty ? files : files.filter { !isHiddenForDeletion($0) })
     if filter == .archive { return items }
     let base = selectedFolderPath, prefix = base.isEmpty || base == "/" ? "" : base + "/"
-    let recursive = scans.includesSubfolders, local = !isRemote
+    let recursive = includesSubfolders, local = !isRemote
     let depth = base.pathParts().count
     let revealed = revealedFolder == base
     let skipped = subfolderSkips(below: base)
@@ -487,13 +596,13 @@ public final class LibraryStore: ObservableObject {
     }
     return alreadySorted ? result : Self.newestFirst(result)
   }
-  var listedCache: [PhotoItem]?
+  @ObservationIgnored var listedCache: [PhotoItem]?
   /// With Subfolders on, files below a folder the scan did not enter (a skipped name, or a package) stay out of the
   /// list, even when the tree has listed that folder; choosing the folder itself shows them.
   private func subfolderSkips(below base: String) -> Set<String> {
-    guard !isRemote, scans.localIncludesSubfolders, scans.scanIndex.rootID == activeRootID else { return [] }
+    guard !isRemote, localIncludesSubfolders, scanIndex.rootID == activeRootID else { return [] }
     let prefix = base.isEmpty ? "" : base + "/"
-    return scans.scanIndex.skipped.filter { base.isEmpty || $0.hasFolderPrefix(prefix, onThisMac: true) }
+    return scanIndex.skipped.filter { base.isEmpty || $0.hasFolderPrefix(prefix, onThisMac: true) }
   }
   /// `FileScanner.newestFirst`, with each file's time read once rather than per comparison.
   static func newestFirst(_ items: [PhotoItem]) -> [PhotoItem] {
@@ -506,17 +615,18 @@ public final class LibraryStore: ObservableObject {
   }
   private var folderPhotos: [PhotoItem] {
     PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath,
-                             filter: filter, favorites: favorites, includeSubfolders: scans.includesSubfolders,
+                             filter: filter, favorites: favorites, includeSubfolders: includesSubfolders,
                              fileType: fileTypeFilter, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
   }
   public var selectedPhoto: PhotoItem? {
     guard let selectionID else { return nil }
     return photo(withID: selectionID).map(displayed)
-      ?? (searchState.isSearchActive ? searchState.searchResults.first { $0.id == selectionID }?.photo : nil)
+      ?? (isSearching ? searchResults.first { $0.id == selectionID }?.photo : nil)
       ?? (missingPreview?.id == selectionID ? missingPreview : nil)
   }
   /// `photos` by identifier and, for files that are not archived, by folder; built once per change to `photos`.
   private var photoIndex: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]]) {
+    _ = publishedPhotos
     if let photoIndexCache { return photoIndexCache }
     var byID: [PhotoItem.ID: Int] = [:], byFolder: [String: [Int]] = [:]
     byID.reserveCapacity(photos.count)
@@ -539,21 +649,23 @@ public final class LibraryStore: ObservableObject {
   func libraryPhoto(_ id: PhotoItem.ID) -> PhotoItem? { selectedPhoto?.id == id ? selectedPhoto : photo(withID: id) }
   private func photo(withID id: PhotoItem.ID) -> PhotoItem? { photoIndex.byID[id].map { photos[$0] } }
   public var hasAvailableSelection: Bool {
-    !isClosing && selectedPhoto != nil && !selectionMissing && !rootUnavailable && !scans.isScanning && !fileWork.isFileOperation && !showsOpenChooser
+    !isClosing && selectedPhoto != nil && !selectionMissing && !rootUnavailable && !isScanning && !isFileOperation && !showsOpenChooser
   }
   public var canFavorite: Bool { hasAvailableSelection && !favoritePhotos.isEmpty && previews.library.canFavorite }
-  public var canOpenLocalFolder: Bool { !isClosing && !fileWork.isFileOperation && previews.library.canUseCatalog && previews.library.canScan }
+  public var canOpenLocalFolder: Bool { !isClosing && !isFileOperation && previews.library.canUseCatalog && previews.library.canScan }
   /// Open Folder…: the folder panel needs no catalog, so it is offered from the moment the window opens. While the
   /// library is still starting, the folder chosen opens once it has started; a library that will not come up, a file
   /// operation or quitting keep it unavailable, as `canOpenLocalFolder` does.
-  public var canChooseLocalFolder: Bool { canOpenLocalFolder || (!isClosing && !fileWork.isFileOperation && !startEnded) }
+  public var canChooseLocalFolder: Bool { canOpenLocalFolder || (!isClosing && !isFileOperation && !startEnded) }
   public var canInspect: Bool {
     hasAvailableSelection
   }
-  public var canRefresh: Bool { !isClosing && (rootURL != nil || isRemote) && !scans.isScanning && !fileWork.isFileOperation && (isRemote || previews.library.canScan) }
+  public var canRefresh: Bool { !isClosing && (rootURL != nil || isRemote) && !isScanning && !isFileOperation && (isRemote || previews.library.canScan) }
   public var selectedGridPhotos: [PhotoItem] {
     let ids = batchSelection.ids
     guard !ids.isEmpty else { return [] }
+    _ = scopeRevision
+    if isSearching { _ = searchResultsRevision }
     if let cache = selectionCache, cache.ids == ids { return cache.items }
     let items = visiblePhotos.filter { ids.contains($0.id) }
     selectionCache = (ids, items)
@@ -566,7 +678,7 @@ public final class LibraryStore: ObservableObject {
   /// is not a result.
   var visibleSelectedPhoto: PhotoItem? {
     selectedPhoto.flatMap { photo in
-      if searchState.isSearchActive, viewMode == .inspect, !isSelecting { return photo }
+      if isSearching, viewMode == .inspect, !isSelecting { return photo }
       return visiblePhotos.contains { $0.id == photo.id } ? photo : nil
     }
   }
@@ -620,11 +732,11 @@ public final class LibraryStore: ObservableObject {
   }
   /// Shows a companion file in Files mode. Companions are listed again so it stays in reach of Previous and Next.
   public func openCompanion(_ item: PhotoItem) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     showFile(item)
   }
   public func setShowsSidecarFiles(_ value: Bool) {
-    guard !isClosing, !fileWork.isFileOperation, value != showsSidecarFiles else { return }
+    guard !isClosing, !isFileOperation, value != showsSidecarFiles else { return }
     let owner = value ? nil : selectedPhoto?.companionOwnerID.flatMap { id in photo(withID: id) }
     showsSidecarFiles = value
     // A sidecar on show gives way to the file it describes rather than to the folder's first file.
@@ -636,7 +748,7 @@ public final class LibraryStore: ObservableObject {
   }
   /// The folder a selection in the tree shows: selecting a file opens it in Files mode.
   public func showFile(_ photo: PhotoItem, keepingSelection: Bool = false) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     if viewMode != .inspect {
       viewMode = .inspect
       rememberLayout()
@@ -654,32 +766,30 @@ public final class LibraryStore: ObservableObject {
     if let remoteFolders {
       folders = (remoteFolders.nodes[path]?.children ?? [])
         .map { FolderTile(path: $0, name: ($0 as NSString).lastPathComponent) }
+    } else if let children = localFolders?.results[path]?.rootFolder.children {
+      folders = children.map { FolderTile(path: $0.relativePath, name: $0.name) }
+    } else if scanIndex.rootID == activeRootID {
+      _ = libraryScan.revision
+      folders = (scanIndex.children(of: path) ?? [])
+        .map { FolderTile(path: $0, name: ($0 as NSString).lastPathComponent) }
     } else {
-      folders = (localFolders?.results[path]?.rootFolder.children ?? rootFolderChildren(path))
-        .map { FolderTile(path: $0.relativePath, name: $0.name) }
+      folders = []
     }
     return FolderListing.split(folders, name: \.name, revealed: revealedFolder == path)
   }
-  private func rootFolderChildren(_ path: String) -> [FolderNode] {
-    if folderNodeCache == nil, let rootFolder {
-      var nodes: [String: FolderNode] = [:], stack = [rootFolder]
-      while let node = stack.popLast() { nodes[node.relativePath] = node; stack.append(contentsOf: node.children) }
-      folderNodeCache = nodes
-    }
-    return folderNodeCache?[path]?.children ?? []
-  }
   /// The folder tiles Icons mode shows first: only while Subfolders is off and nothing narrows the files.
   public var gridFolders: [FolderTile] {
-    guard !scans.includesSubfolders, !hasFileFilters, searchState.searchQuery.isEmpty else { return [] }
+    guard !includesSubfolders, !hasFileFilters, !isSearching else { return [] }
     return subfolders
   }
   /// How many files of each kind the folder holds after its favourite filter, before the kind filter; while a search
   /// is active, how many of its results.
   public var kindCounts: [FileTypeFilter: Int] {
-    if searchState.isSearchActive { return searchState.searchResultSet.kinds }
+    if isSearching { return searchResultSet.kinds }
+    _ = scopeRevision
     if let kindCountsCache { return kindCountsCache }
     let scope = PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath, filter: filter,
-      favorites: favorites, includeSubfolders: scans.includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
+      favorites: favorites, includeSubfolders: includesSubfolders, includeCompanions: showsSidecarFiles, onThisMac: !isRemote)
     var counts: [FileTypeFilter: Int] = [:]
     for photo in scope {
       FileTypeFilter.count(photo.facts, into: &counts)
@@ -688,8 +798,8 @@ public final class LibraryStore: ObservableObject {
     return counts
   }
   /// The counts above and the folder's file count, kept until the folder, its filters or its files change.
-  var kindCountsCache: [FileTypeFilter: Int]?
-  var folderFileCountCache: Int?
+  @ObservationIgnored var kindCountsCache: [FileTypeFilter: Int]?
+  @ObservationIgnored var folderFileCountCache: Int?
   /// The name of the folder on show.
   /// The path of the folder on show, for the folder header, as the Remote Files window showed it (Task 109): the path
   /// on the host, or the folder on this Mac with the home folder as ~.
@@ -760,7 +870,7 @@ public final class LibraryStore: ObservableObject {
   public func presentOpenPanel() { presentFolderPanel(relocating: nil) }
   /// The Quick Open palette over a folder on show; with none, the start page's field takes the focus instead.
   public func presentOpenChooser() {
-    guard !fileWork.isFileOperation else { return }
+    guard !isFileOperation else { return }
     if showsStartPage { showsOpenChooser = false; startFocusRequests += 1 } else { showsOpenChooser = true }
   }
   /// Only reads RelayBar's authorized catalog; never connects to saved hosts or persists a second history.
@@ -790,7 +900,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   var canLeaveForStartPage: Bool {
-    !isClosing && !fileWork.isFileOperation && !fileWork.isExporting && previews.pageTools.mayLeave
+    !isClosing && !isFileOperation && !isExporting && previews.comments.mayLeave
   }
 
   /// Remote Files…: the start page, with the focus in its field. While a file operation runs or a comment is being
@@ -802,7 +912,7 @@ public final class LibraryStore: ObservableObject {
   }
   /// Closes the folder on show, if any, so the start page shows, and puts the focus in its field.
   func leaveForStartPage() {
-    scans.endScan()
+    endScan()
     closeLibrary()
     presentOpenChooser()
   }
@@ -860,7 +970,7 @@ public final class LibraryStore: ObservableObject {
 
   /// Opens a location whose listing the sheet has already had, then shows `file` in it.
   private func openPrepared(_ location: HostLocation, tree: RemoteFolderIndex, file: String?) async -> String? {
-    guard !isClosing, !fileWork.isFileOperation else { tree.stop(); return nil }
+    guard !isClosing, !isFileOperation else { tree.stop(); return nil }
     await openRemote(location.source, path: location.path, focus: [], preserveSelection: false, browseFolder: false,
                      resolveSelectedFolder: true, newRoot: true, prepared: tree)
     if remoteFolders !== tree { tree.stop() }
@@ -877,7 +987,7 @@ public final class LibraryStore: ObservableObject {
   private func openRemote(_ source: HostSource, path: String, focus: [String], preserveSelection: Bool,
                           browseFolder: Bool, resolveSelectedFolder: Bool, newRoot: Bool = false,
                           prepared: RemoteFolderIndex? = nil) async {
-    guard !isClosing, !fileWork.isFileOperation, showsRemoteFolders, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { return }
+    guard !isClosing, !isFileOperation, showsRemoteFolders, RemoteFileRules.validSource(source), RemoteFileRules.validPath(path) else { return }
     let feature: ReaderRemoteLibraryFeature
     do { feature = try await previews.connectLibrary() }
     catch {
@@ -892,20 +1002,20 @@ public final class LibraryStore: ObservableObject {
     let path = "/" + path.pathParts().joined(separator: "/")
     let previousID = preserveSelection ? selectionID : nil
     let previousBatch = preserveSelection ? batchSelection.ids : []
-    let token = scans.endScan()
+    let token = endScan()
     // The old tree retires in the background: a listing stuck in the file system must not hold this open.
     localFolders?.stop()
     await previews.retireSelection()
-    guard scans.scanGeneration == token, !isClosing, feature.isActive else { return }
+    guard scanGeneration == token, !isClosing, feature.isActive else { return }
     previews.library.closeLocalRoot()
     localFolders = nil; localTreeSubscription = nil
-    scans.forgetLocalScanForHost()
+    forgetLocalScanForHost()
     clearSelection()
     remoteSource = source; remotePath = path; remoteError = nil
     // A location opened anew, not a folder chosen in it, starts Back again, as the Remote Files window did.
     if newRoot { backLibrary = nil }
     if (newRoot && remoteFolders?.rootPath != path) || remoteFolders?.source != source || !(remoteFolders.map { feature.owns($0) && (RemoteFolderIndex.contains(path, in: $0.rootPath) || RemoteFolderIndex.contains($0.rootPath, in: path)) } ?? false) {
-      mutations.cancelPendingDeletion()
+      cancelPendingDeletion()
       remoteFolders?.stop()
       let tree: RemoteFolderIndex
       if let prepared, prepared.source == source, prepared.rootPath == path { tree = prepared }
@@ -913,21 +1023,20 @@ public final class LibraryStore: ObservableObject {
         do { tree = try feature.makeIndex(source: source, path: path) }
         catch { remoteError = error.localizedDescription; return }
       }
-      searchState.endSearchForNewLibrary()
-      tree.services = previews.services(forHost: tree)
+      endSearchForNewLibrary()
       remoteFolders = tree
       remoteTreeSubscription = tree.objectWillChange.sink { [weak self] _ in
-        self?.objectWillChange.send()
+        self?.remoteTreeRevision &+= 1
         // A folder listed in the tree widens a search; the search reads the listings once the change has landed.
-        self?.searchState.filesChanged()
+        self?.search.filesChanged()
         // Folders the tree lists as they are expanded get their baselines once the change has landed.
-        DispatchQueue.main.async { self?.scans.recordRemoteBaselines() }
+        DispatchQueue.main.async { self?.recordRemoteBaselines() }
       }
       tree.onRemoval = { [weak self, weak tree] paths in
         guard let self, let tree, remoteFolders === tree else { return }
         removedElsewhere(paths)
       }
-      scans.resetRemoteIncludesSubfolders()
+      remoteIncludesSubfolders = false
     }
     guard let tree = remoteFolders else { return }
     tree.reveal(path)
@@ -936,31 +1045,31 @@ public final class LibraryStore: ObservableObject {
     rootURL = nil; rootName = source.name; rootUnavailable = false
     let rootID = RelayRemoteClient.rootID(source.id)
     activeRootID = rootID
-    photos = []; rootFolder = nil; selectedFolderPath = path
+    photos = []; selectedFolderPath = path
     if !preserveSelection && !browseFolder { filter = .all; fileTypeFilter = .all }
     if browseFolder && filter == .archive { filter = .all }
     await settlePreferences()
-    guard scans.scanGeneration == token, !isClosing, feature.isActive else { return }
+    guard scanGeneration == token, !isClosing, feature.isActive else { return }
     // Choosing a folder keeps the current mode; opening a location uses the one remembered for it.
     viewMode = browseFolder ? viewMode : previews.preferences.value.layout(for: rootID)
     folderIsSelected = focus.isEmpty
-    isFocusMode = false; scans.setReading(true)
+    isFocusMode = false; isScanning = true
     loadFavorites(rootID: rootID)
-    scans.loadChangeState(rootID: rootID)
+    loadChangeState(rootID: rootID)
     let listed = ContinuousClock.now
     let task = Task { try await tree.load(path) }
-    scans.trackRemoteRead(task)
+    remoteTask = task
     do {
       let result = try await task.value
-      guard scans.scanGeneration == token, !Task.isCancelled else { return }
-      searchState.searchAgain()
-      photos = result.files; rootFolder = result.rootFolder; scans.setReading(false)
+      guard scanGeneration == token, !Task.isCancelled else { return }
+      searchAgain()
+      photos = result.files; isScanning = false
       shownLocation = .remote(source, path)
       ReaderLog.library.notice("""
         Remote folder open: \(ReaderLog.milliseconds(listed.duration(to: .now)), privacy: .public) ms, \
         \(result.rootFolder.children.count, privacy: .public) folders, \(result.files.count, privacy: .public) files
         """)
-      scans.recordListing(folder: path, files: result.files)
+      recordListing(folder: path, files: result.files)
       if isLimitedHost, noticedLimitedHosts.insert(source.id).inserted { showNotice(Self.limitedHostNotice) }
       // Opening a folder, not refreshing it or moving to another folder of the library, goes into RelayBar's one
       // history, once.
@@ -971,16 +1080,16 @@ public final class LibraryStore: ObservableObject {
       selectionID = focused.first?.id ?? previousID
       batchSelection.update(ids: focused.isEmpty ? previousBatch : Set(focused.map(\.id)), currentID: selectionID)
       ensureValidSelection(reload: true)
-      if scans.remoteIncludesSubfolders { scans.startRemoteScan() }
+      if remoteIncludesSubfolders { startRemoteScan() }
     } catch {
-      guard scans.scanGeneration == token else { return }
+      guard scanGeneration == token else { return }
       if resolveSelectedFolder, let failure = error as? HostError, failure.reason != .ended,
          let target = failure.resolvedFolder, target != path, RemoteFileRules.validPath(target) {
         // Retry the chosen library once. All later reads and actions use the physical root.
         await openRemote(source, path: target, focus: focus, preserveSelection: false, browseFolder: false,
                          resolveSelectedFolder: false)
       } else {
-        scans.setReading(false); remoteError = error.localizedDescription
+        isScanning = false; remoteError = error.localizedDescription
       }
     }
   }
@@ -991,7 +1100,7 @@ public final class LibraryStore: ObservableObject {
     _ = try? presentation.task { [self] in await openRemote(source, path: parent.isEmpty ? "/" : parent, browseFolder: true) }
   }
   public func setRemoteFolderExpanded(_ path: String, _ expand: Bool) {
-    guard !isClosing, !fileWork.isFileOperation, let tree = remoteFolders else { return }
+    guard !isClosing, !isFileOperation, let tree = remoteFolders else { return }
     tree.setExpanded(path, expand)
     if expand { _ = try? presentation.task { _ = try? await tree.load(path) } }
   }
@@ -1010,21 +1119,21 @@ public final class LibraryStore: ObservableObject {
   }
 
   private func remoteWasWithdrawn(_ message: String) {
-    mutations.cancelPendingDeletion()
+    cancelPendingDeletion()
     remoteLocations = []; remoteHosts = []; remoteCatalogError = message
     guard isRemote else { return }
-    searchState.endSearchForNewLibrary()
-    scans.endScan(); remoteFolders?.cancelAll()
+    endSearchForNewLibrary()
+    endScan(); remoteFolders?.cancelAll()
     metadataTask?.cancel(); originalTask?.cancel(); originalPreview = nil; isLoadingOriginal = false
     remoteError = message
     // Keep the last listing and rendered document; new reads/actions require fresh capabilities.
   }
 
   func resetRemoteSession() {
-    mutations.cancelPendingDeletion()
-    scans.cancelRemoteScan(); scans.cancelRemoteRead(); remoteFolders?.stop()
+    cancelPendingDeletion()
+    cancelRemoteScan(); remoteTask?.cancel(); remoteFolders?.stop()
     remoteTreeSubscription = nil; remoteFolders = nil
-    remoteSource = nil; remotePath = ""; remoteError = nil; scans.resetRemoteIncludesSubfolders()
+    remoteSource = nil; remotePath = ""; remoteError = nil; remoteIncludesSubfolders = false
   }
   public func locateRoot() { presentFolderPanel(relocating: activeRootID) }
 
@@ -1049,7 +1158,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   public func openRoot(_ url: URL, replacingRootID: UUID? = nil) async {
-    guard !isClosing, !fileWork.isFileOperation, previews.library.canScan, let catalog = previews.library.catalog else { return }
+    guard !isClosing, !isFileOperation, previews.library.canScan, let catalog = previews.library.catalog else { return }
     startPageCoversLibrary = false
     do {
       let location = try catalog.open(url, replacing: replacingRootID)
@@ -1059,7 +1168,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   public func openRecent(_ id: UUID) async {
-    guard !isClosing, !fileWork.isFileOperation, previews.library.canScan, let catalog = previews.library.catalog,
+    guard !isClosing, !isFileOperation, previews.library.canScan, let catalog = previews.library.catalog,
           let record = try? catalog.record(id) else { return }
     showsOpenChooser = false
     startPageCoversLibrary = false
@@ -1078,7 +1187,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   public func selectFolder(_ relativePath: String) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     if let source = remoteSource {
       _ = try? presentation.task { [self] in await openRemote(source, path: relativePath, browseFolder: true) }
       return
@@ -1104,19 +1213,19 @@ public final class LibraryStore: ObservableObject {
       }
     }
     // A folder no scan has listed, such as one the scan skipped, is scanned on its own when Subfolders needs it.
-    scans.scanIfNeeded()
+    scanIfNeeded()
   }
   public func files(in path: String) -> [PhotoItem] {
     if let remoteFolders {
       let files = remoteFolders.files(at: path)
-      return displayed(mutations.deletionHidden.isEmpty ? files : files.filter { !mutations.isHiddenForDeletion($0) })
+      return displayed(deletionHidden.isEmpty ? files : files.filter { !isHiddenForDeletion($0) })
     }
     if let listed = localFolders?.results[path]?.files { return displayed(listed) }
     let photos = photos
     return displayed((photoIndex.byFolder[path] ?? []).map { photos[$0] })
   }
   public func selectFile(_ photo: PhotoItem, keepingSelection: Bool = false) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     folderIsSelected = false
     if filter == .archive && photo.archiveID == nil { filter = .all }
     if !fileTypeFilter.includes(photo) { fileTypeFilter = .all }
@@ -1127,14 +1236,14 @@ public final class LibraryStore: ObservableObject {
     if self.photo(withID: photo.id) == nil {
       photos.append(photo)
       // A scan that lists this folder later replaces this one entry rather than adding the file twice.
-      if !isRemote, localFolders?.results[photo.folderRelativePath] == nil { scans.noteLooseFolder(photo.folderRelativePath) }
+      if !isRemote, localFolders?.results[photo.folderRelativePath] == nil { looseFolders.insert(photo.folderRelativePath) }
     }
     if keepingSelection { batchSelection.preview(photo.id, keepingSelection: true) }
     else { batchSelection.replace(with: photo.id) }
     preview(photo)
   }
   public func openDocumentLink(_ relative: String) {
-    let generation = scans.scanGeneration
+    let generation = scanGeneration
     _ = try? presentation.task { [self] in
       do {
         let path = try DocumentResources.normalized(relative)
@@ -1149,9 +1258,9 @@ public final class LibraryStore: ObservableObject {
           tree.reveal(parent)
           item = try await tree.load(parent).files.first { $0.relativePath == path }
         } else { item = nil }
-        guard !isClosing, scans.scanGeneration == generation else { return }
+        guard !isClosing, scanGeneration == generation else { return }
         if let item { selectFile(item) } else { refuseLink(ReaderLinkNotice.missing(relative)) }
-      } catch { if !isClosing, scans.scanGeneration == generation { errorMessage = error.localizedDescription } }
+      } catch { if !isClosing, scanGeneration == generation { errorMessage = error.localizedDescription } }
     }
   }
   /// A link the reader will not open says so in a notice, as the Remote Files window's alert did (Task 109).
@@ -1174,33 +1283,33 @@ public final class LibraryStore: ObservableObject {
     path.droppingPathPrefix(root == "/" ? "/" : root + "/")
   }
   public func setViewMode(_ mode: ReaderViewMode) {
-    guard !fileWork.isFileOperation, mode != viewMode else { return }
+    guard !isFileOperation, mode != viewMode else { return }
     viewMode = mode; rememberLayout(); isFocusMode = false
     if let photo = selectedPhoto { prepareSelection(photo) }
     // Entering Icons mode with Subfolders on scans the library again, as before; it no longer holds the window.
-    if mode == .contactSheet { scans.scanIfNeeded(force: true) }
+    if mode == .contactSheet { scanIfNeeded(force: true) }
   }
   /// One folder's listing replaces that folder's entries; the rest of `photos` is neither searched again nor sorted.
   func installDirectory(_ path: String, _ result: ScanResult) {
     let stage = ReaderStage.start()
     defer { ReaderStage.end("directory", stage) }
-    guard !fileWork.isFileOperation else { return }
+    guard !isFileOperation else { return }
     let old = selectedPhoto
     var next = photos
     if photoIndex.byFolder[path]?.isEmpty == false { next.removeAll { $0.folderRelativePath == path && $0.archiveID == nil } }
     next += result.files
     photos = next
-    scans.folderListed(path)
+    staleScanFolders.remove(path); looseFolders.remove(path)
     if let old, old.folderRelativePath == path {
       if let updated = result.files.first(where: { $0.id == old.id }) {
         selectionMissing = false; missingPreview = nil
         if old.contentID != updated.contentID { prepareSelection(updated) }
       } else { missingPreview = old; selectionMissing = true }
     }
-    scans.recordListing(folder: path, files: result.files)
+    recordListing(folder: path, files: result.files)
   }
   public func setFilter(_ newFilter: PhotoFilter) {
-    guard !isClosing, !fileWork.isFileOperation, availableFilters.contains(newFilter) else { return }
+    guard !isClosing, !isFileOperation, availableFilters.contains(newFilter) else { return }
     if newFilter == .archive, !canShowArchive { return }
     let wasCollection = filter == .archive
     filter = newFilter
@@ -1231,15 +1340,16 @@ public final class LibraryStore: ObservableObject {
     selectionID = nil
     previews.clearPlayback()
     ensureValidSelection(reload: true)
-    if wasCollection { scans.scanIfNeeded() }
+    if wasCollection { scanIfNeeded() }
   }
   public var hasFileFilters: Bool {
     fileTypeFilter != .all || (filter != .all && filter != .archive)
   }
   public var folderFileCount: Int {
+    _ = scopeRevision
     if let folderFileCountCache { return folderFileCountCache }
     let count = PhotoQuery.visiblePhotos(in: listedPhotos, folderRelativePath: selectedFolderPath,
-      filter: filter == .archive ? .archive : .all, favorites: [], includeSubfolders: scans.includesSubfolders,
+      filter: filter == .archive ? .archive : .all, favorites: [], includeSubfolders: includesSubfolders,
       includeCompanions: showsSidecarFiles, onThisMac: !isRemote).count
     folderFileCountCache = count
     return count
@@ -1247,7 +1357,7 @@ public final class LibraryStore: ObservableObject {
   /// True only while the folder on show is being listed and nothing of it is shown yet: never for the Subfolders
   /// scan, and never while a listing already on show is read again.
   public var isReadingFolder: Bool {
-    if scans.isScanning { return true }
+    if isScanning { return true }
     if let remoteFolders { return remoteFolders.loading.contains(selectedFolderPath) }
     guard let localFolders else { return false }
     return localFolders.loading.contains(selectedFolderPath) && localFolders.results[selectedFolderPath] == nil
@@ -1257,7 +1367,7 @@ public final class LibraryStore: ObservableObject {
     return remoteError ?? remoteFolders?.nodes[selectedFolderPath]?.error ?? localFolders?.errors[selectedFolderPath]
   }
   public func retrySelectedFolder() {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     if isRemote { refresh(); return }
     guard let tree = localFolders else { return }
     let path = selectedFolderPath
@@ -1275,13 +1385,13 @@ public final class LibraryStore: ObservableObject {
     return !(localFolders?.results[selectedFolderPath]?.rootFolder.children.isEmpty ?? true)
   }
   public func setFileTypeFilter(_ value: FileTypeFilter) {
-    guard !isClosing, !fileWork.isFileOperation, value != fileTypeFilter else { return }
+    guard !isClosing, !isFileOperation, value != fileTypeFilter else { return }
     fileTypeFilter = value
     batchSelection.replace(with: nil)
     ensureValidSelection(reload: false)
   }
   public func clearFileFilters() {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     fileTypeFilter = .all
     if filter != .archive { filter = .all }
     batchSelection.replace(with: nil)
@@ -1289,15 +1399,15 @@ public final class LibraryStore: ObservableObject {
   }
   /// `missing` stands for a file that may have gone: when the folder's listing lacks it, the reader says so.
   func openSearchFile(id: PhotoItem.ID, folder: String, fallback: PhotoItem? = nil, missing: PhotoItem? = nil) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
-    let token = searchState.beginOpening(id)
+    guard !isClosing, !isFileOperation else { return }
+    let token = beginOpening(id)
     if let tree = localFolders, tree.results[folder] != nil {
       tree.reveal(folder)
       if let file = tree.results[folder]?.files.first(where: { $0.id == id }).map(displayed) ?? fallback { showFile(file, keepingSelection: isSelecting) }
       else if let missing { showMissingFile(missing) }
       return
     }
-    let generation = scans.scanGeneration
+    let generation = scanGeneration
     _ = try? presentation.task { [self] in
       var item = fallback
       if let tree = remoteFolders {
@@ -1308,7 +1418,7 @@ public final class LibraryStore: ObservableObject {
           var ancestor = tree.rootPath
           for part in folder.droppingPathPrefix(ancestor).pathParts().dropLast() {
             ancestor = (ancestor as NSString).appendingPathComponent(part)
-            guard searchState.isOpening(token), scans.scanGeneration == generation else { return }
+            guard isOpening(token), scanGeneration == generation else { return }
             _ = try? await tree.load(ancestor)
           }
         }
@@ -1321,14 +1431,14 @@ public final class LibraryStore: ObservableObject {
         for path in paths where tree.results[path] == nil && tree.results.count < 60 { _ = try? await tree.load(path) }
         if let listed = tree.results[folder]?.files.first(where: { $0.id == id }) { item = displayed(listed) }
       }
-      guard !isClosing, searchState.isOpening(token), scans.scanGeneration == generation else { return }
+      guard !isClosing, isOpening(token), scanGeneration == generation else { return }
       guard let item else { if let missing { showMissingFile(missing) }; return }
       showFile(item, keepingSelection: isSelecting)
     }
   }
   /// The reader's existing "File missing" state for a file its folder no longer lists.
   private func showMissingFile(_ item: PhotoItem) {
-    guard !isClosing, !fileWork.isFileOperation else { return }
+    guard !isClosing, !isFileOperation else { return }
     if viewMode != .inspect {
       viewMode = .inspect
       rememberLayout()
@@ -1344,14 +1454,14 @@ public final class LibraryStore: ObservableObject {
     selectionMissing = true
   }
   public func select(_ photo: PhotoItem) {
-    guard !fileWork.isFileOperation, visiblePhotos.contains(where: { $0.id == photo.id }) else { return }
+    guard !isFileOperation, visiblePhotos.contains(where: { $0.id == photo.id }) else { return }
     folderIsSelected = false
     batchSelection.preview(photo.id, keepingSelection: isSelecting)
     preview(photo)
   }
 
   public func updateGridSelection(_ ids: Set<String>, currentID: String?) {
-    guard !fileWork.isFileOperation else { return }
+    guard !isFileOperation else { return }
     folderIsSelected = false
     let available = Set(visiblePhotos.map(\.id))
     batchSelection.update(ids: ids.intersection(available), currentID: currentID.flatMap { available.contains($0) ? $0 : nil }, keepingPreview: isSelecting)
@@ -1360,7 +1470,7 @@ public final class LibraryStore: ObservableObject {
   }
 
   public func toggleSelectMode() {
-    guard !fileWork.isFileOperation else { return }
+    guard !isFileOperation else { return }
     isSelecting.toggle()
     if isSelecting { batchSelection.update(ids: [], currentID: selectionID, keepingPreview: true) }
     else { batchSelection.replace(with: selectionID) }
@@ -1387,12 +1497,12 @@ public final class LibraryStore: ObservableObject {
   }
   public func navigate(by offset: Int) {
     let items = visiblePhotos
-    guard !items.isEmpty, !rootUnavailable, !scans.isScanning, !fileWork.isFileOperation else { return }
+    guard !items.isEmpty, !rootUnavailable, !isScanning, !isFileOperation else { return }
     folderIsSelected = false
     let index = selectionID.flatMap { id in items.firstIndex { $0.id == id } } ?? (offset > 0 ? -1 : 0)
     let next = items[(index + offset % items.count + items.count) % items.count]
-    if viewMode == .inspect, searchState.isSearchActive, let hit = searchState.searchResults.first(where: { $0.id == next.id }) {
-      searchState.openSearchResult(hit)
+    if viewMode == .inspect, search.isActive, let hit = searchResults.first(where: { $0.id == next.id }) {
+      openSearchResult(hit)
       return
     }
     batchSelection.preview(next.id, keepingSelection: isSelecting)
@@ -1425,7 +1535,7 @@ public final class LibraryStore: ObservableObject {
   public func isFavorite(_ photo: PhotoItem) -> Bool { favorites.contains(photo.favoriteID) }
 
   public func toggleContactSheet() {
-    guard !fileWork.isFileOperation, !visiblePhotos.isEmpty else { return }
+    guard !isFileOperation, !visiblePhotos.isEmpty else { return }
     if viewMode == .inspect {
       previews.clearPlayback()
       viewMode = .contactSheet
@@ -1440,9 +1550,9 @@ public final class LibraryStore: ObservableObject {
     }
   }
   public func inspect(_ photo: PhotoItem) {
-    guard !fileWork.isFileOperation else { return }
-    if searchState.isSearchActive, let hit = searchState.searchResults.first(where: { $0.id == photo.id }) {
-      searchState.openSearchResult(hit)
+    guard !isFileOperation else { return }
+    if search.isActive, let hit = searchResults.first(where: { $0.id == photo.id }) {
+      openSearchResult(hit)
       return
     }
     viewMode = .inspect
@@ -1453,7 +1563,7 @@ public final class LibraryStore: ObservableObject {
   public func openViewer() {
     guard canInspect else { return }
     if viewMode == .contactSheet, let selectedPhoto {
-      if searchState.isSearchActive { inspect(selectedPhoto) }
+      if search.isActive { inspect(selectedPhoto) }
       else {
         viewMode = .inspect
         rememberLayout()
@@ -1462,7 +1572,7 @@ public final class LibraryStore: ObservableObject {
     }
   }
   public func escape() {
-    if viewMode == .contactSheet && scans.isScanningSubfolders { scans.stopSubfolderScan(); return }
+    if viewMode == .contactSheet && isScanningSubfolders { stopSubfolderScan(); return }
     if let window = window(), window.styleMask.contains(.fullScreen) {
       ScreenEffects.toggleFullScreen(window)
       isFocusMode = false
@@ -1477,7 +1587,7 @@ public final class LibraryStore: ObservableObject {
   /// gives it the focus once it exists.
   public var showsSearchableDocument: Bool {
     return viewMode == .inspect && findsText(in: selectedPhoto) && !selectionMissing &&
-      !isReadingFolder && folderReadError == nil && remoteError == nil && searchState.isSearchAvailable
+      !isReadingFolder && folderReadError == nil && remoteError == nil && isSearchAvailable
   }
 
   /// Whether the file's viewer has the find bar: a page or a PDF.
@@ -1501,10 +1611,10 @@ public final class LibraryStore: ObservableObject {
   public let findTypeAhead = FieldTypeAhead(field: TypingGuard.findFieldIdentifier)
 
   public func revealSearch() {
-    guard searchState.isSearchAvailable else { return }
-    guard revealSearchColumn() else { searchState.focusSearch(); return }
+    guard isSearchAvailable else { return }
+    guard revealSearchColumn() else { focusSearch(); return }
     // A field made after a request does not answer it, so the request waits for the column to be drawn.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.searchState.focusSearch() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.focusSearch() }
   }
 
   private func revealSearchColumn() -> Bool {
@@ -1591,15 +1701,15 @@ public final class LibraryStore: ObservableObject {
     guard !isClosing, hasRemoteAuthority, let source = remoteSource, filter == .archive,
           let feature = previews.files.remoteArchive, feature.isActive else { return }
     let chosen = filter, path = remotePath
-    let token = scans.endScan()
-    clearSelection(); photos = []; selectedFolderPath = ""; scans.setReading(true); remoteError = nil
+    let token = endScan()
+    clearSelection(); photos = []; selectedFolderPath = ""; isScanning = true; remoteError = nil
     do {
       let value = try await feature.load(source: source, root: path)
-      guard token == scans.scanGeneration, filter == chosen else { return }
-      photos = value; scans.setReading(false); ensureValidSelection(reload: true)
+      guard token == scanGeneration, filter == chosen else { return }
+      photos = value; isScanning = false; ensureValidSelection(reload: true)
     } catch {
-      guard token == scans.scanGeneration else { return }
-      scans.setReading(false); remoteError = error.localizedDescription
+      guard token == scanGeneration else { return }
+      isScanning = false; remoteError = error.localizedDescription
     }
   }
 
@@ -1607,11 +1717,11 @@ public final class LibraryStore: ObservableObject {
   /// search and the file on show as after a delete here. What the tree shows already leaves them out.
   func removedElsewhere(_ paths: Set<PathKey>) {
     func gone(_ photo: PhotoItem) -> Bool { paths.contains(photo.relativePath.pathKey) }
-    let ids = Set((photos + searchState.foundFiles).filter(gone).map(\.id))
+    let ids = Set((photos + foundFiles).filter(gone).map(\.id))
     guard !ids.isEmpty else { return }
     let oldOrder = visiblePhotos.map(\.id), oldCurrent = selectionID
     photos.removeAll(where: gone)
-    searchState.dropFromSearch(ids)
+    dropFromSearch(ids)
     reconcileRemoval(oldOrder: oldOrder, oldCurrent: oldCurrent)
   }
 
@@ -1626,9 +1736,9 @@ public final class LibraryStore: ObservableObject {
 
   public func refresh() {
     guard !isClosing else { return }
-    searchState.invalidateQuickNames()
-    if isRemote && searchState.isSearchActive { searchState.restartSearch() }
-    let requestedGeneration = scans.scanGeneration
+    invalidateQuickNames()
+    if isRemote && search.isActive { search.restart() }
+    let requestedGeneration = scanGeneration
     documentRevision += 1
     // Refresh, and Retry with it, is when a host found to have no Python 3 is asked again.
     let recheck: HostSource? = isLimitedHost ? remoteSource : nil
@@ -1637,19 +1747,19 @@ public final class LibraryStore: ObservableObject {
       let path = selectedFolderPath, rootID = activeRootID
       let remote = remoteFolders, local = localFolders
       // Icons mode with Subfolders on scans again too, so the incomplete-scan notice's Retry always retries.
-      if remote == nil { scans.scanIfNeeded(force: true) }
+      if remote == nil { scanIfNeeded(force: true) }
       _ = try? presentation.task { [self] in
-        guard !isClosing, scans.scanGeneration == requestedGeneration else { return }
+        guard !isClosing, scanGeneration == requestedGeneration else { return }
         if let recheck { await library?.recheckHelper(recheck) }
         do {
           let result: ScanResult
           if let tree = remote { tree.invalidate(path); result = try await tree.load(path) }
           else if let tree = local { result = try await tree.load(path, force: true) }
           else { return }
-          guard !isClosing, scans.scanGeneration == requestedGeneration, activeRootID == rootID, selectedFolderPath == path else { return }
+          guard !isClosing, scanGeneration == requestedGeneration, activeRootID == rootID, selectedFolderPath == path else { return }
           installDirectory(path, result)
         } catch {
-          if !isClosing, scans.scanGeneration == requestedGeneration { errorMessage = error.localizedDescription }
+          if !isClosing, scanGeneration == requestedGeneration { errorMessage = error.localizedDescription }
         }
       }
       return
@@ -1657,7 +1767,7 @@ public final class LibraryStore: ObservableObject {
     if let source = remoteSource, canRefresh {
       let path = remotePath, archived = filter == .archive
       _ = try? presentation.task { [self] in
-        guard !isClosing, scans.scanGeneration == requestedGeneration else { return }
+        guard !isClosing, scanGeneration == requestedGeneration else { return }
         if let recheck { await library?.recheckHelper(recheck) }
         if archived { await loadRemoteArchive() }
         else { await openRemote(source, path: path, preserveSelection: true) }
@@ -1670,18 +1780,18 @@ public final class LibraryStore: ObservableObject {
   /// Refresh on this Mac: the folder on show is listed again (the Archive while it is on show), and the Subfolders
   /// scan starts again when Icons mode needs it. The library is no longer rescanned when nothing needs it.
   private func refreshLocal() {
-    let requestedGeneration = scans.scanGeneration
+    let requestedGeneration = scanGeneration
     guard !isClosing, !isRemote, canRefresh, let rootURL, let rootID = activeRootID else { return }
     if !FileManager.default.isReadableFile(atPath: rootURL.path) {
       if let record = record(rootID) { makeUnavailable(record: record, url: rootURL) }
       return
     }
     let path = selectedFolderPath, tree = localFolders, archived = filter == .archive
-    scans.scanIfNeeded(force: true)
+    scanIfNeeded(force: true)
     _ = try? presentation.task { [self] in
-      guard !isClosing, scans.scanGeneration == requestedGeneration else { return }
+      guard !isClosing, scanGeneration == requestedGeneration else { return }
       await previews.media.invalidate()
-      guard !isClosing, scans.scanGeneration == requestedGeneration, activeRootID == rootID else { return }
+      guard !isClosing, scanGeneration == requestedGeneration, activeRootID == rootID else { return }
       if archived { await reloadArchive(rootURL: rootURL, rootID: rootID) }
       else if let tree, localFolders === tree { _ = try? await tree.load(path, force: true) }
       reloadRecents()
@@ -1701,7 +1811,7 @@ public final class LibraryStore: ObservableObject {
       }
     }
     await reloadArchive(rootURL: rootURL, rootID: rootID)
-    if rescan || !complete { scans.scanIfNeeded(force: true) }
+    if rescan || !complete { scanIfNeeded(force: true) }
   }
   private func reloadArchive(rootURL: URL, rootID: UUID) async {
     guard let feature = previews.files.archive,
@@ -1717,7 +1827,7 @@ public final class LibraryStore: ObservableObject {
   }
   /// Revalidate access when returning from Finder; directory changes are handled by FSEvents.
   public func validateSourceAvailability() {
-    guard !scans.isScanning, !fileWork.isFileOperation, let rootURL else { return }
+    guard !isScanning, !isFileOperation, let rootURL else { return }
     if !FileManager.default.isReadableFile(atPath: rootURL.path) {
       if let activeRootID, let record = record(activeRootID) { makeUnavailable(record: record, url: rootURL) }
     } else if let photo = selectedPhoto, !FileManager.default.isReadableFile(atPath: photo.url.path) {

@@ -129,14 +129,14 @@ final class BatchSelectionTests: XCTestCase {
     let store = LibraryStore(defaults: UserDefaults(suiteName: "ReaderBatchTest.\(UUID())")!)
     await store.start(modelContext: container.mainContext)
     await store.openRoot(root)
-    await store.scans.setIncludesSubfolders(false)
+    await store.setIncludesSubfolders(false)
     store.setViewMode(.contactSheet)
     XCTAssertEqual(store.viewMode, .contactSheet)
     let photos = store.visiblePhotos
     let ids = Set(photos.prefix(3).map(\.id))
     store.updateGridSelection(ids, currentID: photos[1].id)
     XCTAssertEqual(store.actionPhotos.count, 3)
-    XCTAssertFalse(store.transfers.canExport)
+    XCTAssertFalse(store.canExport)
     store.inspect(photos[1])
     XCTAssertEqual(store.actionPhotos.count, 1)
     XCTAssertEqual(store.batchSelection.ids.count, 3)
@@ -145,18 +145,18 @@ final class BatchSelectionTests: XCTestCase {
     store.escape()
     XCTAssertEqual(store.viewMode, .contactSheet)
     XCTAssertEqual(store.batchSelection.ids, ids)
-    await store.mutations.deleteSelection()
+    await store.deleteSelection()
     XCTAssertEqual(store.photos.count, 1)
-    XCTAssertEqual(store.mutations.undoCount, 1)
+    XCTAssertEqual(store.undoCount, 1)
     store.dismissNotice()
-    await store.mutations.restoreLastTrash()
+    await store.restoreLastTrash()
     XCTAssertEqual(store.photos.count, 4)
     XCTAssertEqual(store.batchSelection.ids, ids)
-    XCTAssertEqual(store.mutations.undoCount, 0)
+    XCTAssertEqual(store.undoCount, 0)
     store.setFilter(.favorites)
     XCTAssertTrue(store.batchSelection.ids.isEmpty)
-    XCTAssertFalse(store.mutations.canDelete)
-    XCTAssertFalse(store.transfers.canExport)
+    XCTAssertFalse(store.canDelete)
+    XCTAssertFalse(store.canExport)
   }
 
   func testRangeAnchorPersistsAcrossRepeatedShiftAndResetsAfterReload() {
@@ -182,7 +182,7 @@ final class BatchSelectionTests: XCTestCase {
     await store.openRoot(root)
     XCTAssertNotNil(store.selectedPhoto)
     XCTAssertEqual(store.batchSelection.ids, [try XCTUnwrap(store.selectedPhoto?.id)])
-    XCTAssertTrue(store.mutations.canDelete)
+    XCTAssertTrue(store.canDelete)
     XCTAssertTrue(store.canInspect)
     store.openViewer()
     XCTAssertEqual(store.viewMode, .inspect)
@@ -193,18 +193,18 @@ final class BatchSelectionTests: XCTestCase {
     store.setFilter(.favorites)
     XCTAssertEqual(store.visiblePhotos.count, 1)
     XCTAssertEqual(store.batchSelection.ids.count, 1)
-    XCTAssertTrue(store.transfers.canExport)
+    XCTAssertTrue(store.canExport)
     store.select(try XCTUnwrap(store.selectedPhoto))
     store.selectFolder("")
     XCTAssertEqual(store.batchSelection.ids.count, 1)
-    XCTAssertTrue(store.mutations.canDelete)
+    XCTAssertTrue(store.canDelete)
     store.updateGridSelection([], currentID: store.selectionID)
     XCTAssertNil(store.selectedPhoto)
     XCTAssertNil(store.batchSelection.currentID)
     XCTAssertTrue(store.metadata.identity.isEmpty)
     XCTAssertFalse(store.canInspect)
-    XCTAssertFalse(store.mutations.canDelete)
-    XCTAssertFalse(store.transfers.canExport)
+    XCTAssertFalse(store.canDelete)
+    XCTAssertFalse(store.canExport)
   }
 
   @MainActor func testInspectTrashPreservesSurvivingBatchAndLocksNavigation() async throws {
@@ -219,9 +219,9 @@ final class BatchSelectionTests: XCTestCase {
     let ids = Set(photos.prefix(3).map(\.id))
     store.updateGridSelection(ids, currentID: photos[1].id)
     store.inspect(photos[1])
-    let operation = Task { await store.mutations.deleteSelection() }
+    let operation = Task { await store.deleteSelection() }
     await Task.yield()
-    if store.fileWork.isFileOperation {
+    if store.isFileOperation {
       let current = store.selectionID
       store.navigate(by: 1)
       XCTAssertEqual(store.selectionID, current)
@@ -230,7 +230,7 @@ final class BatchSelectionTests: XCTestCase {
     XCTAssertEqual(store.batchSelection.ids, ids.subtracting([photos[1].id]))
     store.escape()
     XCTAssertEqual(store.actionPhotos.count, 2)
-    await store.mutations.restoreLastTrash()
+    await store.restoreLastTrash()
     XCTAssertEqual(store.photos.count, 4)
   }
 

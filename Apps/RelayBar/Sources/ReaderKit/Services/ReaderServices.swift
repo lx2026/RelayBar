@@ -8,17 +8,8 @@ import ReaderCore
 /// media features are mounted again inside the `remote` realm, which isolates the keys marked below,
 /// so one definition serves both worlds.
 enum ReaderServices {
-    // The session with RelayBar's remote files, one key for each thing a feature asks of it. The session feature
-    // offers them all from one client while RelayBar's contracts are there. The Plugins window names each as the one
-    // session it is: a feature waiting for it "Needs RelaySession from relay.link".
-    enum SessionLibrary: ServiceKey { typealias Value = any RemoteLibraryServing; static let name = sessionName }
-    enum SessionFiles: ServiceKey { typealias Value = any RemoteFileReading; static let name = sessionName }
-    enum SessionPreviews: ServiceKey { typealias Value = any RemotePreviewServing; static let name = sessionName }
-    enum SessionActions: ServiceKey { typealias Value = any RemoteActionServing; static let name = sessionName }
-    enum SessionTransfers: ServiceKey { typealias Value = any RemoteTransferring; static let name = sessionName }
-    enum SessionHosts: ServiceKey { typealias Value = any RemoteHostServing; static let name = sessionName }
-    enum SessionReview: ServiceKey { typealias Value = any RemoteReviewing; static let name = sessionName }
-    static let sessionName = "RelaySession"
+    /// The session with RelayBar's remote files, offered once by `relay.link` while RelayBar's contracts are there.
+    enum RelaySession: ServiceKey { typealias Value = ReaderRelaySession; static let name = "RelaySession" }
     /// The shell's owned access to the session: calls made through it are joined before the session is released.
     enum RemoteAccess: ServiceKey { typealias Value = ReaderRemoteAccess }
     enum LocalAccess: ServiceKey { typealias Value = ReaderLocalAccessFeature }
@@ -83,15 +74,32 @@ enum ReaderServices {
 /// Where a realm's media comes from. A media feature is written once against this.
 enum ReaderMediaSource {
     case local(ReaderLocalAccessFeature)
-    case remote(ReaderRemoteMedia)
+    case remote(ReaderRelaySession)
 
     var isRemote: Bool { if case .remote = self { return true }; return false }
     var access: ReaderLocalAccessFeature? { if case .local(let access) = self { return access }; return nil }
-    var session: ReaderRemoteMedia? { if case .remote(let session) = self { return session }; return nil }
+    var session: ReaderRelaySession? { if case .remote(let session) = self { return session }; return nil }
 }
 
-/// What a media feature in the remote realm reads from the session: originals and the host's previews.
-struct ReaderRemoteMedia {
+/// The reader's single remote session contract, wrapping one `RelayRemoteClient` (or test doubles).
+struct ReaderRelaySession: Sendable {
+    let library: any RemoteLibraryServing
     let files: any RemoteFileReading
     let previews: any RemotePreviewServing
+    let actions: any RemoteActionServing
+    let transfers: any RemoteTransferring
+    let hosts: any RemoteHostServing
+    let review: any RemoteReviewing
+
+    init(_ client: RelayRemoteClient) {
+        library = client; files = client; previews = client; actions = client
+        transfers = client; hosts = client; review = client
+    }
+
+    init(library: any RemoteLibraryServing, files: any RemoteFileReading, previews: any RemotePreviewServing,
+         actions: any RemoteActionServing, transfers: any RemoteTransferring, hosts: any RemoteHostServing,
+         review: any RemoteReviewing) {
+        self.library = library; self.files = files; self.previews = previews; self.actions = actions
+        self.transfers = transfers; self.hosts = hosts; self.review = review
+    }
 }

@@ -78,8 +78,6 @@ public struct Plugin: Sendable, Identifiable {
     public let descriptor: PluginDescriptor?
     /// What the plugin states about itself wherever it is placed, known before any of its nodes loads.
     public let declarations: [PluginDeclaration]
-    /// The owners of the settings it keeps (`PluginSettingsKey.owner`), each its own id.
-    public let settings: [String]
     /// Its static parts, in the order given.
     public let parts: [any PluginPart]
     /// Its nodes, each set at its site.
@@ -87,30 +85,28 @@ public struct Plugin: Sendable, Identifiable {
 
     /// A plugin a person can switch.
     public init(describedBy descriptor: PluginDescriptor, declares declarations: [PluginDeclaration] = [],
-                settings: [any PluginSettingsKey.Type] = [], parts: [any PluginPart] = [], nodes: [PluginNodes] = []) {
-        self.init(id: descriptor.id, descriptor: descriptor, declarations: declarations, settings: settings.map { $0.owner },
-                  parts: parts, nodes: nodes)
+                parts: [any PluginPart] = [], nodes: [PluginNodes] = []) {
+        self.init(id: descriptor.id, descriptor: descriptor, declarations: declarations, parts: parts, nodes: nodes)
     }
 
     /// A built-in part of an app written as a plugin: always on, and not listed on a Plugins screen. It declares
     /// nothing, since nothing switches it.
-    public init(builtIn id: String, settings: [any PluginSettingsKey.Type] = [], parts: [any PluginPart] = [],
-                nodes: [PluginNodes] = []) {
-        self.init(id: id, descriptor: nil, declarations: [], settings: settings.map { $0.owner }, parts: parts, nodes: nodes)
+    public init(builtIn id: String, parts: [any PluginPart] = [], nodes: [PluginNodes] = []) {
+        self.init(id: id, descriptor: nil, declarations: [], parts: parts, nodes: nodes)
     }
 
-    private init(id: String, descriptor: PluginDescriptor?, declarations: [PluginDeclaration], settings: [String],
+    private init(id: String, descriptor: PluginDescriptor?, declarations: [PluginDeclaration],
                  parts: [any PluginPart], nodes: [PluginNodes]) {
-        self.id = id; self.descriptor = descriptor; self.declarations = declarations; self.settings = settings
+        self.id = id; self.descriptor = descriptor; self.declarations = declarations
         self.parts = parts; self.nodes = nodes
     }
 
-    /// The same plugin with what one app adds to a shared definition: declarations, settings, parts and nodes that are
+    /// The same plugin with what one app adds to a shared definition: declarations, parts and nodes that are
     /// still that app's own. Written in the app's file beside the plugin.
-    public func adding(declares declarations: [PluginDeclaration] = [], settings: [any PluginSettingsKey.Type] = [],
+    public func adding(declares declarations: [PluginDeclaration] = [],
                        parts: [any PluginPart] = [], nodes: [PluginNodes] = []) -> Plugin {
         Plugin(id: id, descriptor: descriptor, declarations: self.declarations + declarations,
-               settings: self.settings + settings.map { $0.owner }, parts: self.parts + parts, nodes: self.nodes + nodes)
+               parts: self.parts + parts, nodes: self.nodes + nodes)
     }
 
     /// Its parts of one type, in order.
@@ -123,7 +119,7 @@ public struct Plugin: Sendable, Identifiable {
     /// Plugins screen says what the app does while that node is down. Not public: no app's production code can make a
     /// plugin fail; tests reach it through `CompositionFixtures`.
     package func replacingNode(_ id: String, failingWith reason: String) -> Plugin {
-        Plugin(id: self.id, descriptor: descriptor, declarations: declarations, settings: settings, parts: parts,
+        Plugin(id: self.id, descriptor: descriptor, declarations: declarations, parts: parts,
                nodes: nodes.map { $0.failing(id, reason: reason) })
     }
 }

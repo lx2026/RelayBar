@@ -300,17 +300,6 @@ final class ReaderScanningFeature {
     private func releaseIndex(_ id: UUID) {
         indexes.removeValue(forKey: id)?.access.release()
     }
-    func scan(root: URL, rootID: UUID) async throws -> ScanResult {
-        guard let context, !closed else { throw CompositionError("Local scanning is unavailable.") }
-        try context.checkActive()
-        let authorized = try catalog.authorizedRoot(rootID, matching: root)
-        let kinds = library.kinds
-        let scanner = library.scanner ?? { try FileScanner.scan(rootURL: $0, rootID: $1, kinds: kinds) }
-        let result = try await work.run(roots: [authorized], rootID: rootID) { try await scanner(root, rootID) }
-        guard !closed else { throw CancellationError() }
-        try context.checkActive()
-        return result
-    }
     /// The whole-library scan behind Subfolders, walked off the main actor under the folder's access. Batches are
     /// handed to `emit` from the walk as they are ready. A scanner given to the store instead (as tests do) runs to
     /// its end and is handed over as one last batch.

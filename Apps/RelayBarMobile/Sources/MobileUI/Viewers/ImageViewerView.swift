@@ -88,18 +88,7 @@ struct ImagePage: View {
         in: UnevenRoundedRectangle(topLeadingRadius: pad ? 0 : 24, topTrailingRadius: pad ? 0 : 24))
     }.background(HouseColor.stage).task(id: doc.id) {
       let data = doc.file.data
-      let thumbnail = await Task.detached {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-          return nil as CGImage?
-        }
-        return CGImageSourceCreateThumbnailAtIndex(
-          source, 0,
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 3072,
-          ] as CFDictionary)
-      }.value
+      let thumbnail = await Task.detached { ImageThumbnail.downsample(data: data, maxPixelSize: 3072) }.value
       image = thumbnail
       contentSwap.ready()
     }

@@ -4,7 +4,7 @@ extension LibraryStore {
   // MARK: Back
 
   /// Back is offered whenever a folder is on show or being read.
-  public var canGoBack: Bool { !isClosing && !fileWork.isFileOperation && activeRootID != nil && !startPageCoversLibrary }
+  public var canGoBack: Bool { !isClosing && !isFileOperation && activeRootID != nil && !startPageCoversLibrary }
   /// Back's help: while a folder is being read Back cancels it, as the Remote Files window's did.
   public var backHelp: String { isReadingFolder ? "Cancel opening this folder" : "Go back" }
   /// How many folders Back would step through before the start page; the interface check logs it.
@@ -43,7 +43,7 @@ extension LibraryStore {
     if case .local(let id, let folder)? = target, !isRemote, activeRootID == id, localFolders != nil {
       selectFolder(folder); return
     }
-    scans.endScan()
+    endScan()
     remoteFolders?.cancelAll()
     switch target {
     case .local(let id, let folder)?:
@@ -64,10 +64,10 @@ extension LibraryStore {
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
     previews.library.closeLocalRoot()
-    scans.forgetLibraryScan(rootID: nil)
-    clearSelection(); photos = []; rootFolder = nil; rootURL = nil; activeRootID = nil; shownLocation = nil
+    forgetLibraryScan(rootID: nil)
+    clearSelection(); photos = []; rootURL = nil; activeRootID = nil; shownLocation = nil
     rootName = ""; selectedFolderPath = ""; filter = .all; rootUnavailable = false; isFocusMode = false
-    scans.forgetChangeState()
+    forgetChangeState()
     showsOpenChooser = false
   }
 
@@ -92,7 +92,7 @@ extension LibraryStore {
   func ensureValidSelection(reload: Bool) {
     // Typing never changes the file on show, nor the checked files: while a search is active the actions reach only
     // the checked files the results show, and the selection is put right when the search ends.
-    if searchState.isSearchActive { return }
+    if search.isActive { return }
     let items = visiblePhotos
     guard let first = items.first else { clearSelection(); return }
     batchSelection.reconcile(with: items.map(\.id))
@@ -111,14 +111,13 @@ extension LibraryStore {
     metadata = ImageMetadata()
   }
   func makeUnavailable(record: LibraryRootInfo, url: URL? = nil) {
-    scans.endScan()
+    endScan()
     resetRemoteSession()
     localFolders?.stop(); localFolders = nil; localTreeSubscription = nil
     previews.library.closeLocalRoot()
-    scans.forgetLibraryScan(rootID: nil)
+    forgetLibraryScan(rootID: nil)
     clearSelection()
     photos = []
-    rootFolder = nil
     rootName = record.displayName
     activeRootID = record.id
     rootURL = url
@@ -126,7 +125,7 @@ extension LibraryStore {
     isFocusMode = false
     viewMode = .inspect
     loadFavorites(rootID: record.id)
-    scans.forgetChangeState()
+    forgetChangeState()
   }
   func showNotice(_ message: String, action: String? = nil, reveal: URL? = nil) {
     guard !isClosing else { return }
@@ -168,6 +167,7 @@ extension LibraryStore {
   }
   /// The folder, its filters or its files changed: the list is recomputed.
   func scopeChanged() {
-    visibleCache = nil; listedCache = nil; kindCountsCache = nil; folderFileCountCache = nil; searchState.invalidateResults()
+    visibleCache = nil; listedCache = nil; kindCountsCache = nil; folderFileCountCache = nil; searchResultsCache = nil
+    scopeRevision &+= 1
   }
 }

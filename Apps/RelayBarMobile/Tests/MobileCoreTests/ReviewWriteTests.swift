@@ -77,7 +77,7 @@ private struct FixtureSigner: SSHSigner {
   let adapter = RemoteAdapter(session: session)
   let document = try await Format.html.render(path: path, file: .init(stamp: adapter.stat(path), data: bytes, date: Date()))
   let model = ReaderComments()
-  let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, tools: PageTools(comments: model))
+  let preview = try await HTMLPreview(path: path, html: document.source, files: adapter, scripts: false, internet: false, comments: model)
   let (attached, attaching) = AsyncStream.makeStream(of: Void.self)
   preview.onReady = { web in
     await model.attach(web, document: document, literal: false, files: adapter)

@@ -37,11 +37,11 @@ final class PluginsScreenTests: XCTestCase {
         XCTAssertEqual(composer.groups.map(\.title).filter(Self.groups.contains), Self.groups)
         // The plugins both apps have, defined once, stand in the same order in each: mobile checks the same.
         let shared = [PreviewPlugins.notebook, PreviewPlugins.table, PreviewPlugins.moreImages,
-                      PreviewPlugins.promptSearch, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
+                      PreviewPlugins.promptSearch, CommentsTool.descriptor, PreviewPlugins.websiteLabels, PaperAppearance.plugin]
         XCTAssertEqual(composer.plugins.filter { shared.contains($0) }.map(\.id),
                        shared.sorted(by: PluginComposer.declaredOrder).map(\.id))
         XCTAssertEqual(shared.sorted(by: PluginComposer.declaredOrder).map(\.id),
-                       ["notebook-preview", "table-preview", "more-images", "prompt-search", "service-labels", "paper"])
+                       ["notebook-preview", "table-preview", "more-images", "prompt-search", "comments", "service-labels", "paper"])
         XCTAssertNil(composer.row(PreviewPlugins.promptSearch, hostRealms: nil, realmTitle: { $0 }).status?.text,
                      "a reader plugin has no feature to report before the reader runs")
     }

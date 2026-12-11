@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import ReaderKit
 import WebKit
 
@@ -388,7 +389,7 @@ final class InterfaceCheckDriver: NSObject {
             let detail = Self.treeGivesDetail(cell, detail: LibraryStore.treeDetail(document))
             report(point, "a file row gives its date and size", detail != nil,
                    detail ?? "the row reads \(cell.accessibilityLabel() ?? "nothing")")
-            let offers = Self.rowOffers(cell, delete: store.mutations.deleteTitle)
+            let offers = Self.rowOffers(cell, delete: store.deleteTitle)
             report(point, "a file row offers Open, Export, Move to Trash", offers != nil,
                    offers ?? "its actions: \(Self.actionNames(cell).joined(separator: ", "))")
         } else {
@@ -411,7 +412,7 @@ final class InterfaceCheckDriver: NSObject {
             await press(Press("⌘[", "[", 33), at: point, expect: "the folder opened before \(folder)",
                         named: "⌘[ goes back to the folder before", prepare: {
                 self.log("\(point) ⌘[: back steps \(store.backSteps), reading \(store.isReadingFolder), folder "
-                    + "\"\(store.selectedFolderPath)\", scanning \(store.scans.isScanning), subfolders \(store.scans.isScanningSubfolders)")
+                    + "\"\(store.selectedFolderPath)\", scanning \(store.isScanning), subfolders \(store.isScanningSubfolders)")
             }) {
                 Self.wentBack(store, to: "")
             }
@@ -533,10 +534,10 @@ final class InterfaceCheckDriver: NSObject {
         if let plain = store.photos.first(where: { $0.name == InterfaceCheck.LibraryNames.trashed }) {
             store.selectFile(plain)
             store.inspect(plain)
-            let undo = store.mutations.undoCount
-            store.mutations.deleteSelected()
+            let undo = store.undoCount
+            store.deleteSelected()
             let file = configuration.library.appendingPathComponent(plain.name)
-            _ = await wait(5) { store.mutations.undoCount == undo + 1 && !FileManager.default.fileExists(atPath: file.path) }
+            _ = await wait(5) { store.undoCount == undo + 1 && !FileManager.default.fileExists(atPath: file.path) }
             await closeRow("trash")
             if await returned("trash") {
                 await press(Press("⌘Z", "z", 6), at: "trash", expect: "\(plain.name) back in the folder",
@@ -561,13 +562,16 @@ final class InterfaceCheckDriver: NSObject {
         let destination = configuration.library.deletingLastPathComponent().appendingPathComponent("exported-\(document.name)")
         try? FileManager.default.removeItem(at: destination)
         // The window closes, as its red button closes it, the moment the export starts and while it runs.
-        var closedWhileExporting = false
-        let watch = store.fileWork.$isExporting.dropFirst().first { $0 }.sink { [weak self] _ in
-            self?.readerWindow?.performClose(nil)
-            closedWhileExporting = true
+        @MainActor final class CloseOnce { var closed = false }
+        let state = CloseOnce()
+        withObservationTracking { _ = store.isExporting } onChange: {
+            MainActor.assumeIsolated { [weak self] in
+                self?.readerWindow?.performClose(nil)
+                state.closed = true
+            }
         }
-        await store.transfers.export(document, to: ExportDestination(chosen: destination))
-        watch.cancel()
+        await store.export(document, to: ExportDestination(chosen: destination))
+        let closedWhileExporting = state.closed
         let finished = closedWhileExporting && !composition.readerWindowOpen
             && FileManager.default.contentsEqual(atPath: destination.path, andPath: document.url.path)
         report("export", "close during an export and see it finish", finished,
@@ -591,7 +595,7 @@ final class InterfaceCheckDriver: NSObject {
     /// row the start page selected, a file of that folder, in the folder as it was left. True when it is back.
     private func returned(_ point: String) async -> Bool {
         guard let store else { report(point, "Remote Files… after closing", false, "the reader is not kept"); return false }
-        let root = store.activeRootID, undo = store.mutations.undoCount
+        let root = store.activeRootID, undo = store.undoCount
         composition.remoteFiles()
         _ = await wait(8) { self.readerWindow?.isVisible == true }
         await makeReaderKey()
@@ -603,8 +607,8 @@ final class InterfaceCheckDriver: NSObject {
         _ = await wait(3) { self.focused() == TypingGuard.quickOpenIdentifier.rawValue }
         key(36)
         let back = await wait(5) { !store.showsStartPage && store.activeRootID == root }
-        report(point, "Return opens the kept folder as it was left", back && store.mutations.undoCount == undo,
-               back ? "the folder is back with its undo history (\(store.mutations.undoCount))"
+        report(point, "Return opens the kept folder as it was left", back && store.undoCount == undo,
+               back ? "the folder is back with its undo history (\(store.undoCount))"
                : "start page: \(store.showsStartPage), focus: \(focused() ?? "none")")
         await makeReaderKey()
         return back
@@ -634,7 +638,7 @@ final class InterfaceCheckDriver: NSObject {
     }
 
     static func trashUndone(_ store: LibraryStore, file: URL, undoCount: Int) -> String? {
-        FileManager.default.fileExists(atPath: file.path) && store.mutations.undoCount == undoCount
+        FileManager.default.fileExists(atPath: file.path) && store.undoCount == undoCount
             ? "\(file.lastPathComponent) is back in the folder" : nil
     }
 

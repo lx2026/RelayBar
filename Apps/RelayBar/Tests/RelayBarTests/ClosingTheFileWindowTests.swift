@@ -1,5 +1,6 @@
 import AppKit
 import CompositionFixtures
+import Observation
 import ReaderViews
 @testable import ReaderKit
 import XCTest
@@ -27,7 +28,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         Kept(rootID: store.activeRootID, folder: store.selectedFolderPath, selection: store.selectionID,
              selecting: store.isSelecting, checked: store.batchSelection.ids, viewMode: store.viewMode,
              showsSource: store.documentRenderer.showsSource, find: store.documentRenderer.find.query,
-             findOpen: store.documentRenderer.find.isOpen, search: store.searchState.search.query, undo: store.mutations.undoCount)
+             findOpen: store.documentRenderer.find.isOpen, search: store.search.query, undo: store.undoCount)
     }
 
     private func library() throws -> URL {
@@ -67,8 +68,8 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let trashed = try XCTUnwrap(store.photos.first { $0.name == "delta.md" })
         store.selectFile(trashed)
         store.inspect(trashed)
-        await store.mutations.deleteSelection()
-        XCTAssertEqual(store.mutations.undoCount, 1)
+        await store.deleteSelection()
+        XCTAssertEqual(store.undoCount, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delta.md").path))
         store.dismissNotice()
         let beta = try XCTUnwrap(store.photos.first { $0.name == "beta.md" })
@@ -81,7 +82,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         store.toggleSelectMode()
         let checked = Set(store.photos.filter { $0.name != "beta.md" }.prefix(2).map(\.id))
         store.updateGridSelection(checked, currentID: checked.first)
-        store.searchState.setSearchQuery("note")
+        store.setSearchQuery("note")
         let before = kept(store)
         XCTAssertNotNil(before.rootID)
         XCTAssertTrue(before.selecting && before.checked == checked && before.showsSource && before.findOpen)
@@ -125,12 +126,12 @@ final class ClosingTheFileWindowTests: XCTestCase {
         XCTAssertEqual(kept(store), before)
 
         // ⌘Z: Edit ▸ Undo restores the Trash made before the window closed.
-        store.searchState.setSearchQuery("")
+        store.setSearchQuery("")
         let undo = command("undo")
         XCTAssertTrue(session.menus.validateMenuItem(undo))
-        XCTAssertEqual(undo.title, store.mutations.undoTitle)
+        XCTAssertEqual(undo.title, store.undoTitle)
         session.menus.performCommand(undo)
-        let restored = await waitUntil(seconds: 5) { store.mutations.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
+        let restored = await waitUntil(seconds: 5) { store.undoCount == 0 && store.photos.contains { $0.name == "delta.md" } }
         XCTAssertTrue(restored)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("delta.md").path))
         XCTAssertTrue(fixture.app.reader === session)
@@ -178,9 +179,7 @@ final class ClosingTheFileWindowTests: XCTestCase {
         let store = session.store
         await store.start(modelContext: session.container.mainContext)
         await store.openRoot(folder)
-        guard let comments = store.previews.pageTools.first(DocumentComments.self) else {
-            throw XCTSkip("the Comments plugin is not mounted")
-        }
+        let comments = store.previews.comments
         let draft = DocumentComments.Draft(quote: .init(exact: "relay"), place: .init(), position: nil,
                                            geometry: .init(rect: .zero), text: "not saved yet")
         comments.draft = draft
@@ -209,13 +208,16 @@ final class ClosingTheFileWindowTests: XCTestCase {
         store.noticeDuration = .milliseconds(300)
         let photo = try XCTUnwrap(store.photos.first { $0.name == "alpha.md" })
         // The window closes the moment the export starts, while it runs.
-        var closedWhileExporting = false
-        let watch = store.fileWork.$isExporting.dropFirst().first { $0 }.sink { _ in
-            fixture.app.readerWindowClosed()
-            closedWhileExporting = true
+        @MainActor final class CloseOnce { var closed = false }
+        let state = CloseOnce()
+        withObservationTracking { _ = store.isExporting } onChange: {
+            MainActor.assumeIsolated {
+                fixture.app.readerWindowClosed()
+                state.closed = true
+            }
         }
-        await store.transfers.export(photo, to: ExportDestination(chosen: destination))
-        watch.cancel()
+        await store.export(photo, to: ExportDestination(chosen: destination))
+        let closedWhileExporting = state.closed
         XCTAssertTrue(closedWhileExporting, "the export was running when the window closed")
         XCTAssertFalse(fixture.app.readerWindowOpen)
         XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: photo.url), "it finished while closed")
@@ -252,10 +254,10 @@ final class ClosingTheFileWindowTests: XCTestCase {
         await store.openRemote(broker.source(server), path: "/work")
         let listed = await waitUntil(seconds: 5) { store.photos.contains { $0.name == "notes.md" } }
         XCTAssertTrue(listed)
-        store.mutations.remoteDeletionDelay = .milliseconds(300)
+        store.remoteDeletionDelay = .milliseconds(300)
         store.selectFile(try XCTUnwrap(store.photos.first { $0.name == "notes.md" }))
-        store.mutations.deleteSelected()
-        XCTAssertEqual(store.mutations.pendingDeletionItems.map(\.name), ["notes.md"])
+        store.deleteSelected()
+        XCTAssertEqual(store.pendingDeletionItems.map(\.name), ["notes.md"])
         fixture.app.readerWindowClosed()
         var sent = false
         for _ in 0..<300 where !sent {

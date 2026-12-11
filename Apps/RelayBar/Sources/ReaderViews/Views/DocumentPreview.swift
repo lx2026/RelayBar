@@ -14,15 +14,9 @@ struct DocumentKey: Hashable {
 
 struct DocumentPreview: View {
   let photo: PhotoItem
-  @ObservedObject var store: LibraryStore
-  @EnvironmentObject private var fileWork: FileWork
-  @EnvironmentObject private var scans: LibraryScans
-  @EnvironmentObject private var searchState: LibrarySearchState
-  @EnvironmentObject private var mutations: FileMutations
+  var store: LibraryStore
   @ObservedObject private var renderer: DocumentRenderer
-  /// The tools on the page, with the views this window draws for them.
-  @ObservedObject private var pageTools: PageTools
-  private let tools: [(tool: any PageTool, views: PageToolViewContribution)]
+  @ObservedObject private var comments: DocumentComments
   /// Keeps the page before on show while the next loads, as a picture of it over the web view (Task 119).
   @ObservedObject private var swap: ContentSwap<DocumentKey>
   @State private var outgoing: (image: NSImage, id: Int)?
@@ -31,8 +25,7 @@ struct DocumentPreview: View {
   @Environment(\.contentSwap) private var contentSwap
   init(photo: PhotoItem, store: LibraryStore, swap: ContentSwap<DocumentKey>) {
     self.photo = photo; self.store = store; renderer = store.documentRenderer
-    pageTools = store.previews.pageTools
-    tools = store.previews.pageTools.views(PageToolViews.views)
+    comments = store.previews.comments
     self.swap = swap
   }
   private var key: DocumentKey { DocumentKey(path: store.documentPath(photo), location: store.documentLocation) }
@@ -50,7 +43,7 @@ struct DocumentPreview: View {
           .background(ReaderPalette.panel)
           .transition(.move(edge: .top).combined(with: .opacity))
       }
-      ForEach(tools.indices, id: \.self) { index in tools[index].views.notice?(tools[index].tool) }
+      CommentsUnreadableRow(comments: comments)
       // A page brings its own layout and colours, so it is framed as a card; Markdown and text read on the paper.
       let card = photo.format == .html && !renderer.showsSource
       let current = swap.wanted == key
@@ -60,7 +53,7 @@ struct DocumentPreview: View {
       let waiting = current && swap.phase == .waiting
       DocumentWebView(renderer: renderer, card: card)
         .overlay(alignment: .topLeading) {
-          ForEach(tools.indices, id: \.self) { index in tools[index].views.overlay?(tools[index].tool) }
+          CommentsOnPage(comments: comments)
             .environment(\.pageShown, showingSelection)
         }
         .overlay {
@@ -102,11 +95,11 @@ struct DocumentPreview: View {
     // The find bar and the error strip take their room sliding down from the top row, and the page makes room with them.
     .animation(Motion.movement(Motion.space), value: renderer.find.isOpen)
     .animation(Motion.movement(Motion.space), value: renderer.error != nil)
-    .animation(Motion.movement(Motion.space), value: pageTools.hasNotice)
+    .animation(Motion.movement(Motion.space), value: comments.hasNotice)
     .clipped()
     .onAppear { show() }
-    .onChange(of: searchState.searchRevealRequest) { _, _ in markSearchResult() }
-    .onChange(of: searchState.searchMarks) { _, _ in markSearchResult() }
+    .onChange(of: store.searchRevealRequest) { _, _ in markSearchResult() }
+    .onChange(of: store.searchMarks) { _, _ in markSearchResult() }
     .onChange(of: store.remoteFolders?.reviewLibrary) { _, _ in show() }
     .onChange(of: photo.id) { _, _ in show() }
     .onChange(of: store.previews.settingsID(for: photo)) { _, _ in
@@ -116,14 +109,14 @@ struct DocumentPreview: View {
     .onChange(of: store.documentRevision) { _, _ in
       Task {
         await renderer.refresh()
-        await store.previews.pageTools.refresh()
+        await store.previews.comments.refresh()
       }
     }
     .onChange(of: photo.contentID) { _, _ in Task { await renderer.refresh() } }
     .onChange(of: renderer.isShowing(path: key.path, location: key.location)) { _, drawn in if drawn { swap.ready(key) } }
     .onChange(of: renderer.error) { _, error in if error != nil { swap.abandon(); contentSwap.ready() } }
     .onChange(of: swap.phase) { _, phase in if phase == .shown { dropOutgoing(); contentSwap.ready() } }
-    .onDisappear { store.previews.stopDocument(); store.previews.pageTools.show(nil) }
+    .onDisappear { store.previews.stopDocument(); store.previews.comments.show(nil) }
   }
 
   /// Starts showing `key`: takes a picture of the page on show to keep in its place, unless the page wanted is drawn
@@ -158,15 +151,15 @@ struct DocumentPreview: View {
     }
   }
   private func markSearchResult() {
-    renderer.find.mark(searchState.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: searchState.searchRevealRequest)
+    renderer.find.mark(store.searchMarks, path: store.documentPath(photo), location: store.documentLocation, reveal: store.searchRevealRequest)
   }
 
   private func show() {
     beginSwap()
     markSearchResult()
     guard let location = store.documentLocation else { return }
-    // The tools on the page follow the file first, so a table or notebook opens with their wishes.
-    store.previews.pageTools.show(store.previews.capabilities(for: photo).contains(.pageTools) ? store.viewerFile(photo) : nil)
+    // Comments follow the file first, so a table or notebook opens with their wishes.
+    store.previews.comments.show(store.previews.capabilities(for: photo).contains(.pageTools) ? store.viewerFile(photo) : nil)
     renderer.onNavigate = { store.openDocumentLink($0) }
     renderer.onRefusedLink = { store.refuseLink($0) }
     store.previews.showDocument(photo, path: store.documentPath(photo), location: location)

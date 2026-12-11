@@ -133,13 +133,11 @@ final class ReaderRemoteLibraryFeature {
 
 /// Catalog calls, folder indexes and recursive scans against the session.
 struct RemoteLibraryFeature: Feature {
-    @Need(ReaderServices.SessionLibrary.self) var session
-    @Need(ReaderServices.SessionHosts.self) var hosts
-    @Need(ReaderServices.SessionReview.self) var review
+    @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.RemoteLibrary.self) var library
 
     func run(_ context: FeatureContext) async throws {
-        let feature = ReaderRemoteLibraryFeature(context, session: session, hosts: hosts, review: review)
+        let feature = ReaderRemoteLibraryFeature(context, session: session.library, hosts: session.hosts, review: session.review)
         try context.effect("remote library", cancel: { feature.stop() }) { await feature.shutdown() }
         library.set(feature)
     }

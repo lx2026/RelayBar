@@ -5,19 +5,9 @@ import ReaderCore
 import ReaderKit
 import SwiftUI
 
-/// The Comments plugin's views in the reader's window: its button with the list, the Comment button and the editor
-/// over the page, and the row that says the comments file cannot be read.
-enum CommentsViews {
-  static let contribution = PageToolViewContribution(
-    id: CommentsTool.id,
-    button: { AnyView(CommentsButton(comments: $0 as! DocumentComments)) },
-    overlay: { AnyView(CommentsOnPage(comments: $0 as! DocumentComments)) },
-    notice: { AnyView(CommentsUnreadableRow(comments: $0 as! DocumentComments)) })
-}
-
 /// The Comment button by a selection, and the editor beside the passage: in the margin level with its first line, or
 /// below it in a page too narrow for a margin (`CommentPlacement`). Drawn while the page is shown.
-private struct CommentsOnPage: View {
+struct CommentsOnPage: View {
   @ObservedObject var comments: DocumentComments
   @Environment(\.pageShown) private var shown
   @State private var editorSize = CGSize(width: CommentEditor.width, height: 120)
@@ -369,7 +359,7 @@ struct CommentRow: View {
       }
       ForEach(Array(comment.replies.enumerated()), id: \.offset) { _, reply in
         VStack(alignment: .leading, spacing: 2) {
-          Text([reply.author ?? "Reply", reply.created.map(Self.time)].compactMap { $0 }.joined(separator: " · "))
+          Text(CommentPageReport.replyHeader(for: reply, formatDate: Self.time))
             .font(.system(size: 11, weight: .medium)).foregroundStyle(ReaderPalette.muted)
           Text(String(reply.body.prefix(CommentsFile.maximumBody))).font(.system(size: 12)).foregroundStyle(ReaderPalette.ink)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -385,13 +375,7 @@ struct CommentRow: View {
     .accessibilityElement(children: .contain)
   }
   private func meta(_ comment: ReaderComment) -> String {
-    var parts: [String] = []
-    if let created = comment.created { parts.append(Self.time(created)) }
-    if comment.edited != nil { parts.append("Edited") }
-    if let lines = comments.lines(of: comment.id) {
-      parts.append(lines.start == lines.end ? "Line \(lines.start)" : "Lines \(lines.start)–\(lines.end)")
-    }
-    return parts.joined(separator: " · ")
+    CommentPageReport.metadata(for: comment, lines: comments.lines(of: comment.id), formatDate: Self.time)
   }
   static func time(_ date: Date) -> String { ReaderFormat.relative.string(from: date) }
   private func save() {

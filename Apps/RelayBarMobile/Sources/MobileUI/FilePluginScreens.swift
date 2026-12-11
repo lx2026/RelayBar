@@ -101,8 +101,6 @@ struct LogContent: View {
 @MainActor final class MobileActionHost: FileActionHost {
   var targets: [ViewerFile] { shownFile.map { [$0] } ?? [] }
   let shownFile: ViewerFile?
-  /// The session of the viewer on show, for the reader's host; an action that needs one is offered nowhere else.
-  let session: (any ViewerSession)?
   var isBusy: Bool { false }
   /// A host's files are always in view; there is no menu bar, so the viewer's menu carries what one would.
   func holds(_ condition: ActionCondition, at placement: FileActionPlacement) -> Bool {
@@ -115,9 +113,9 @@ struct LogContent: View {
   /// Where its actions ask first: the questions the screen that made it shows.
   let questions: ActionQuestions
   private let failure: (String) -> Void
-  init(shown: ViewerFile? = nil, session: (any ViewerSession)? = nil, questions: ActionQuestions, services: [Any] = [],
+  init(shown: ViewerFile? = nil, questions: ActionQuestions, services: [Any] = [],
        failure: @escaping (String) -> Void) {
-    shownFile = shown; self.session = session; self.questions = questions; self.services = services; self.failure = failure
+    shownFile = shown; self.questions = questions; self.services = services; self.failure = failure
   }
   func confirm(_ question: ActionConfirmation) async -> Bool { await questions.ask(question) }
   func report(_ error: Error) { failure(error.localizedDescription) }
