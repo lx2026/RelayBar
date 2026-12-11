@@ -197,7 +197,8 @@ final class MediaFeatureTests: XCTestCase {
         try await features.exclude("metadata", true)
         XCTAssertNil(features.playback.player)
         XCTAssertNil(oldPlayer.currentItem)
-        XCTAssertEqual(oldPlayer.rate, 0)
+        // The system's player reports its rate a moment after it is paused, on macOS 15 at least.
+        try await waitFor { oldPlayer.rate == 0 }
         XCTAssertEqual(features.active("preview.image")?.generation, imageGeneration)
         XCTAssertNotNil(features.registry.descriptor(for: "image.png"))
         // Without the plain metadata reader no video is prepared.
