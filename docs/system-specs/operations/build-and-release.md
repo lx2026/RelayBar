@@ -80,7 +80,7 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 7, build 48**, the first with the reader inside RelayBar. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.7) · [Verification](../../verification/121-relaybar-2.0.0-beta-7.md)
+RelayBar’s current public prerelease is **2.0.0 Beta 8, build 51**. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.8) · [Verification](../../verification/123-relaybar-2.0.0-beta-8.md). Beta 7, build 48, was the first with the reader inside RelayBar ([verification](../../verification/121-relaybar-2.0.0-beta-7.md)).
 
 The current stable release is **1.6.0, build 11**, published as `v1.6.0` with
 one immutable `RelayBar.zip`. GitHub, the signed Sparkle feed, the website,
@@ -206,7 +206,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row names 2.0.0 Beta 7, the first beta with the reader inside, which is what the page describes; the row's version and links are set again when the next beta is published.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row names 2.0.0 Beta 8; the page describes one app with the reader inside, as every beta since Beta 7 is; the row's version and links are set again when the next beta is published.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 
@@ -242,11 +242,15 @@ files back; keep a copy of the preferences before installing a newer build if go
 
 A record of what was published and installed, newest first. It names the separate reader app the betas up to 2.0.0 Beta 6 shipped beside RelayBar, and is left as written.
 
+On 2026-12-10, RelayBar 2.0.0 (51) shipped as Beta 8 from `e25e6582`. Its app code is build 50's: an ordinary deinit where the isolated one aborted the process on macOS 14 and 15, ⌘F staying in the full-screen viewer with every letter typed after it kept, the app's own shortcuts ahead of the page's, and the image viewer's fade. It is the archive installed locally the same day, a notarized manual download for macOS 14 or later; stable 1.6.0, the update feed and the Homebrew cask are unchanged. [Release verification](../../verification/123-relaybar-2.0.0-beta-8.md)
+
 On 2026-12-10, RelayBar 2.0.0 (48) shipped as Beta 7 from `071d4190`, the first beta that is one app. It is the archive installed locally the same day, a notarized manual download for macOS 14 or later; stable 1.6.0, the update feed and the Homebrew cask are unchanged. [Release verification](../../verification/121-relaybar-2.0.0-beta-7.md)
 
 On 2026-12-01, Frame 2.0.0 (34) and RelayBar 2.0.0 (35) shipped as Beta 6 from `e5979d8`. Both are notarized manual downloads. [Paired release verification](../../verification/097-paired-macos-beta-6.md)
 
 On 2026-12-10, **RelayBar 2.0.0 (50)** replaced build 49 locally from `a8ab8e3c`. It ends an observation of a plugin collection from an ordinary deinit, because the isolated one aborted the process on macOS 14 and 15 (seen in the test process on the build machine, which runs macOS 15; not seen in the app); the image viewer drops the image beneath when the fade over it ends; and the transport's deadlines read one clock, which is real time in the app. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 49 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host, and `--check-interface`, started by the idle rule, exited 0 with 176 rows passed, none failed and 14 skipped as unproven (the status item's popover, rows that need a host, a refused link and a file with no preview). Nothing was published.
+
+On 2026-12-10, **RelayBar 2.0.0 (51)** replaced build 50 locally from `e25e6582`, with the same app code and a new build number, as the archive published as Beta 8. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks and holds the archive's executable byte for byte. Build 50 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after; the reader's catalog database was rewritten when the app opened it. From the installed copy, `--check-remote-files` passed all eight steps against a live host, and `--check-interface`, started by the idle rule, exited 0 with 176 rows passed, none failed and 14 skipped as unproven (the status item's popover, rows that need a host, a refused link and a file with no preview).
 
 On 2026-12-10, **RelayBar 2.0.0 (49)** replaced build 48 locally from `2bbe3d12` for Task 122: ⌘F stays in the full-screen viewer, the app's own shortcuts run before WebKit asks the page, and thirteen tests no longer race real time. Apple accepted the submission, and the stapled copy in Applications passed the strict signature and Gatekeeper checks. Build 48 is under `.build/app-backups/` and had quit the ordinary way. The owner's preference documents and defaults were the same before and after. From the installed copy, `--check-remote-files` passed all eight steps against a live host and exited 1 for a host that does not exist. `--check-interface` ran under its idle rule and exited 0: of 190 rows 176 passed, none failed and 14 were skipped as unproven (the status-item popover, rows that need a host, a refused link, a file with no preview). Beta 7 (build 48) remains the published release. [Record](../../verification/122-typing-straight-after-find-keeps-every-letter.md)
 
