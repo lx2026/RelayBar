@@ -6,6 +6,7 @@ import AppKit
 import CompositionFixtures
 import CompositionUI
 import HouseStyle
+import ServerViewers
 import SwiftUI
 import XCTest
 @testable import RelayBar
@@ -14,6 +15,30 @@ import XCTest
 final class VisualSnapshotHarness: XCTestCase {
     private var outputDirectory: URL {
         URL(fileURLWithPath: ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"] ?? "")
+    }
+
+    func testCaptureKeepAwake() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["RELAYBAR_SNAPSHOT_DIR"] == nil)
+        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let fixture = switchboardStore(grouped: true)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let label = appearance == .aqua ? "light" : "dark"
+            let session = KeepAwake(power: AwakePower(onAC: { true }, acquire: { _, _ in 1 }, release: { _ in }))
+            defer { session.stop() }
+            if appearance == .darkAqua {
+                session.setACOnly(true)
+                session.select(.display)
+            }
+            try capture(view: RelayBarRootView().environmentObject(fixture.store).environment(session)
+                .environment(\.serverViewerMenu, ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers)),
+                appearance: appearance, assertHorizontalContainment: true,
+                to: outputDirectory.appendingPathComponent("awake-shortcut-\(label).png"))
+            try capture(view: KeepAwakePanel(session: session, back: {})
+                .frame(width: RelayBarPopoverLayout.width, height: RelayBarPopoverLayout.height)
+                .foregroundStyle(HouseColor.ink).background(HouseColor.paper),
+                appearance: appearance,
+                to: outputDirectory.appendingPathComponent("awake-\(label).png"))
+        }
     }
 
     func testCaptureTunnelListSnapshots() throws {

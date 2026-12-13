@@ -227,6 +227,12 @@ struct ForwardingRule: Identifiable, Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    func menuTitle(runtimePort: Int?, name: String?) -> String {
+        let mapping = compactDisplaySummary(runtimePort: runtimePort)
+        guard let name, !name.isEmpty else { return mapping }
+        return "\(name) · \(mapping)"
+    }
+
     func copyableListenEndpoint(runtimePort: Int?) -> String? {
         switch listen.kind {
         case .unix:

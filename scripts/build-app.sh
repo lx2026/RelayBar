@@ -35,7 +35,9 @@ if [[ -z "$SIGNING_IDENTITY" ]]; then
   exit 1
 fi
 
-xcodebuild \
+jobs=()
+[[ -n "${XCODE_JOBS:-}" ]] && jobs=(-jobs "$XCODE_JOBS")
+xcodebuild ${jobs[@]+"${jobs[@]}"} \
   -project Apps/RelayBar/RelayBar.xcodeproj \
   -scheme RelayBar \
   -configuration "$XCODE_CONFIGURATION" \

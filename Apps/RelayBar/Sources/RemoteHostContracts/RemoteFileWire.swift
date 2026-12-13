@@ -182,8 +182,17 @@ public struct HostCatalog: Sendable {
   /// When each of `locations` was last opened, by its id; a folder remembered before RelayBar kept the time has none.
   public var opened: [UUID: Date]
 }
+/// Keeps a broker snapshot alive for the items and operations that still use its ID.
+/// The broker alone owns and validates the entries.
+public final class HostListingLease: Hashable, Sendable {
+  public init() {}
+  public static func == (lhs: HostListingLease, rhs: HostListingLease) -> Bool { lhs === rhs }
+  public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
 /// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
 public struct HostListing: Sendable {
+  public let lease = HostListingLease()
   public init(id: UUID, entries: [HostEntry], libraryID: UUID? = nil, limited: Bool = false) {
     self.id = id; self.entries = entries; self.libraryID = libraryID; self.limited = limited
   }
@@ -197,6 +206,7 @@ public struct HostListing: Sendable {
 }
 /// A library's Archive as RelayBar listed it.
 public struct HostArchive: Sendable {
+  public let lease = HostListingLease()
   public init(listingID: UUID, records: [HostStoredAsset]) { self.listingID = listingID; self.records = records }
   public var listingID: UUID
   public var records: [HostStoredAsset]

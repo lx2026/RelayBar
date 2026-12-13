@@ -20,7 +20,7 @@ public enum CommentsScript {
     let draft = null, draftAnchor = null;
     // The mark after Save fades in and out over the plain mark (`window.readerMotion.fade`, set by the app).
     const FLASH = 'reader-comment-flash';
-    let flashSheet = null, flashSteps = null;
+    let flashSheet = null, flashFrame = null;
     const rectOf = r => [r.left, r.top, r.width, r.height];
     // Runs of the page text's own white space read as one space, without trimming: the text around a passage.
     const squeeze = s => String(s || '').replace(/[ \n\t\f\r ]+/g, ' ');
@@ -215,21 +215,28 @@ public enum CommentsScript {
       } catch (_) {}
     }
     function stopFlash() {
-      if (flashSteps) { clearTimeout(flashSteps); flashSteps = null; }
+      if (flashFrame !== null) cancelAnimationFrame(flashFrame);
+      clearTimeout(flashTimer);
+      flashFrame = flashTimer = flashed = null;
       if (canMark) CSS.highlights.delete(FLASH);
     }
-    // Eases out as the tint arrives and in as it leaves, in steps of a frame; timers, since WebKit holds animation
-    // frames back while the view is not on screen.
+    // Follow the display's cadence. A single deadline completes the fade
+    // even if WebKit suspends animation frames in a hidden window.
     function ramp(range, from, to, ms, then) {
-      const start = Date.now();
+      const start = performance.now();
+      CSS.highlights.set(FLASH, new Highlight(range));
       const step = () => {
-        const t = Math.min(1, (Date.now() - start) / ms);
+        const t = Math.min(1, (performance.now() - start) / ms);
         const eased = to > from ? 1 - (1 - t) * (1 - t) : t * t;
         flashTint(from + (to - from) * eased);
-        CSS.highlights.set(FLASH, new Highlight(range));
-        if (t < 1) flashSteps = setTimeout(step, 16); else { flashSteps = null; then(); }
+        if (t < 1) flashFrame = requestAnimationFrame(step);
       };
       step();
+      flashTimer = setTimeout(() => {
+        if (flashFrame !== null) cancelAnimationFrame(flashFrame);
+        flashFrame = flashTimer = null;
+        then();
+      }, ms);
     }
 
     function showDraft(ix) {
@@ -283,7 +290,6 @@ public enum CommentsScript {
       setActive(k) { active = k === undefined ? null : k; paint(); return true; },
       // Shows a passage in the chosen tint for a moment, as a new comment's mark settles.
       flash(k, ms) {
-        if (flashTimer) clearTimeout(flashTimer);
         stopFlash();
         const hold = ms || 1200, fade = (window.readerMotion || {}).fade || 0, range = byKey.get(k);
         if (!fade || !range || !canMark || k === active) {

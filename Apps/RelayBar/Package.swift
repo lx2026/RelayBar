@@ -30,7 +30,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "RelayBar",
-            dependencies: ["ReaderKit", "ReaderViews"] + shared,
+            dependencies: ["ReaderKit", "ReaderViews", .product(name: "ServerViewers", package: "AppComposition")] + shared,
             path: "Sources/RelayBar",
             resources: [
                 .copy("Resources/THIRD_PARTY_NOTICES.txt")
@@ -42,6 +42,7 @@ let package = Package(
         .testTarget(
             name: "RelayBarTests",
             dependencies: ["RelayBar", "ReaderKit", "ReaderViews", .product(name: "CompositionFixtures", package: "AppComposition"),
+                           .product(name: "ServerViewers", package: "AppComposition"),
                            .product(name: "Composition", package: "AppComposition"), .product(name: "PreviewSupport", package: "AppComposition"),
                            "RemoteHostContracts", .product(name: "AssetGrouping", package: "AppComposition"),
                            .product(name: "MarkdownRendering", package: "AppComposition"), .product(name: "HouseStyle", package: "AppComposition")],

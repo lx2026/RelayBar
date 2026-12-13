@@ -40,18 +40,6 @@ struct CommentsNotice: View {
   }
 }
 
-struct CommentPassage: View {
-  let text: String
-  var body: some View {
-    Text(text).italic().mobileFont(15).foregroundStyle(HouseColor.muted)
-      .lineLimit(3).multilineTextAlignment(.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
-      .overlay(alignment: .leading) { Capsule().fill(HouseColor.amber).frame(width: 3) }
-      .accessibilityLabel("Passage: \(text)")
-  }
-}
-
 extension View {
   func commentEditorPresentation() -> some View {
     frame(idealWidth: 420, idealHeight: 300).presentationDetents([.medium, .large])
@@ -164,13 +152,7 @@ struct ReaderCommentList: View {
           .padding(.horizontal, 8).padding(.vertical, 3)
           .background(HouseColor.amber.opacity(0.2), in: Capsule())
       }
-      ForEach(Array(item.replies.enumerated()), id: \.offset) { _, reply in
-        VStack(alignment: .leading, spacing: 3) {
-          Text(CommentPageReport.replyHeader(for: reply, formatDate: Self.time))
-            .secondaryText()
-          Text(reply.body).mobileFont(15)
-        }.padding(.leading, 12).overlay(alignment: .leading) { Rectangle().fill(HouseColor.line).frame(width: 2) }
-      }
+      CommentReplies(item.replies, formatDate: Self.time)
       HStack(spacing: 6) {
         Button {
           Task { await comments.save(.setStatus(id: item.id, item.status == .open ? .resolved : .open)) }

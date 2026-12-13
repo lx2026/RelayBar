@@ -77,7 +77,8 @@ struct PopoverIconButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: glyphSize))
+            .font(.system(size: glyphSize, weight: .medium))
+            .iconPress(configuration.isPressed)
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .modifier(PopoverHoverFill(isPressed: configuration.isPressed))
@@ -111,6 +112,7 @@ private struct PopoverHoverFill: ViewModifier {
             // Pressed is the hover fill laid twice.
             .background(shape.fill(isEnabled && isPressed ? HouseColor.fill : .clear))
             .contentShape(shape)
+            .animation(Motion.fade(Motion.state), value: isHovered)
             .onHover { isHovered = $0 }
             .clearingHoverWhenWindowResignsKey($isHovered)
     }

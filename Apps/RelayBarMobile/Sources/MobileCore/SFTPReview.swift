@@ -78,16 +78,15 @@ struct SFTPReview: Sendable {
   func apply(_ change: CommentChange, facts: CommentDocumentFacts, lines: [String: CommentLineRange],
              install: @Sendable (Data, Snapshot) async throws -> Void) async throws -> CommentsFile {
     guard facts.name == (document as NSString).lastPathComponent else { throw SFTPError.invalidPath }
-    for attempt in 0...1 {
-      do {
-        let before = try await read()
-        let (_, bytes) = try CommentsFile.mutated(from: before.file, applying: change,
-                                                  document: facts, lines: lines)
-        try await install(bytes, before)
-        return try CommentsFile(data: bytes)
-      } catch SFTPError.fileChanged where attempt == 0 { continue }
-    }
-    throw SFTPError.fileChanged
+    return try await CommentsFile.saving(change, document: facts, lines: lines) {
+      let before = try await read()
+      return (try before.file, before)
+    } write: { bytes, before, _ in
+      // Return the persisted representation, including the timestamps rounded by the file format.
+      let saved = try CommentsFile(data: bytes)
+      try await install(bytes, before)
+      return saved
+    } conflict: { $0 as? SFTPError == .fileChanged }
   }
 
   func install(_ data: Data, matching before: Snapshot) async throws {

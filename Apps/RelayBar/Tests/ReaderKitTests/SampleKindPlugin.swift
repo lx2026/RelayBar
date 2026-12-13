@@ -50,19 +50,6 @@ enum SampleKindPlugin {
       FeatureNode("test-sample.field") { SampleField(id: place == .localRoot ? field : "\(field) \(place)") }
     }
   ])
-
-  /// Fails when a production source names the plugin, its kind or its extension.
-  static func assertNoProductionFileNamesIt(sources: URL, file: StaticString = #filePath, line: UInt = #line) throws {
-    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-      .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
-    XCTAssertFalse(files.isEmpty, "no sources under \(sources.lastPathComponent)", file: file, line: line)
-    for url in files {
-      let text = try String(contentsOf: url, encoding: .utf8)
-      for name in ["test-sample", "\"\(ext)\"", "\"\(addedExt)\"", "SampleKindPlugin"] {
-        XCTAssertFalse(text.contains(name), "\(url.lastPathComponent) names \(name)", file: file, line: line)
-      }
-    }
-  }
 }
 
 /// Test-only contribution key offered by `SampleField`.

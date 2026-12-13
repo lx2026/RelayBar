@@ -221,15 +221,6 @@ struct HelperMetadataFeature: Feature {
     }
 }
 
-struct OriginalsFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
-    @Offer(ReaderServices.Originals.self) var originals
-
-    func run(_ context: FeatureContext) async throws {
-        originals.set(ReaderOriginalsFeature(context, session: session.files))
-    }
-}
-
 struct PlaybackFeature: Feature {
     @Constant var controller: PlaybackController
     @Need(ReaderServices.LocalAccess.self) var access

@@ -52,7 +52,7 @@ struct PDFPane: View {
       let view = ReaderPagesView()
       view.delegate = context.coordinator
       view.document = model.reading?.document
-      context.coordinator.observe(view, model: model)
+      model.observe(view)
       model.marks = { [weak view] current, matches, reveal in
         view?.applyFindMarks(current: current, matches: matches, reveal: reveal, fit: view?.fit,
                              highlightColor: UIColor.systemYellow.withAlphaComponent(0.45))
@@ -152,21 +152,6 @@ struct PDFPane: View {
 
     @MainActor final class Links: NSObject, PDFViewDelegate {
       var follow: (ReaderLink) -> Void = { _ in }
-      private weak var model: ReaderPDF?
-
-      /// Keeps the page being read up to date; the centre drops the observation when this object goes.
-      func observe(_ view: PDFView, model: ReaderPDF) {
-        self.model = model
-        NotificationCenter.default.addObserver(
-          self, selector: #selector(pageChanged(_:)), name: .PDFViewPageChanged, object: view)
-      }
-
-      @objc private func pageChanged(_ note: Notification) {
-        guard let view = note.object as? PDFView, let document = view.document, let page = view.currentPage else {
-          return
-        }
-        model?.page = document.index(for: page)
-      }
 
       nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
         MainActor.assumeIsolated { follow(ReaderPDF.link(url)) }

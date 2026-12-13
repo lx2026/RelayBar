@@ -23,6 +23,20 @@ private struct ReaderUpdate: Equatable {
   var mounted: [String]
 }
 
+/// Resize only when a control actually changes layout. The page itself
+/// follows the parent's exact bounds throughout a sidebar or divider drag.
+struct ReaderLayout: Equatable {
+  let narrowTitle, stackedFind, segmentedSource, folderButtons, outlineRail: Bool
+
+  init(width: CGFloat) {
+    narrowTitle = width < 390
+    stackedFind = width < 420
+    segmentedSource = width >= 740
+    folderButtons = width >= 880
+    outlineRail = width >= 1000
+  }
+}
+
 struct ReaderScreen: View {
   let path: String
   let profile: Profile
@@ -48,7 +62,8 @@ struct ReaderScreen: View {
   /// Opens a file a link in the page points to.
   var openDocument: (String) -> Void = { _ in }
   var orderedPaths: [String] = []
-  @State private var width: CGFloat = 0
+  @State private var layout = ReaderLayout(width: 0)
+  @Environment(\.dynamicTypeSize) private var typeSize
   var galleryOutline = false
   var galleryHeadings: [String] = []
   var galleryInternet: Bool?
@@ -95,185 +110,12 @@ struct ReaderScreen: View {
         let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
         let session = stage.session(for: doc)
         let host = actionHost(doc)
-        Group {
-          HStack {
-            if let inset = controls?.leadingInset, inset > 0 {
-              Color.clear.frame(width: inset - 8, height: 1)
-            }
-            if controls != nil {
-              let parent = (path as NSString).deletingLastPathComponent
-              let paths = orderedPaths.contains(path) ? orderedPaths : siblings
-              if !split && (width >= 820 || width == 0) {
-                Button {
-                  openFolder(parent)
-                } label: {
-                  Label((parent as NSString).lastPathComponent, systemImage: "chevron.left")
-                    .lineLimit(1)
-                }.accessibilityLabel("Back to " + parent)
-                if let i = paths.firstIndex(of: path) {
-                  // Previous and Next either side of the file's position.
-                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
-                                    including: { $0.order ?? 0 < 1 }, content: navigationButton)
-                  Text("\(i + 1) of \(paths.count)").secondaryText().fixedSize()
-                  PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
-                                    including: { $0.order ?? 0 >= 1 }, content: navigationButton)
-                }
-              } else {
-                Menu {
-                  Button("Back to " + (parent as NSString).lastPathComponent) { openFolder(parent) }
-                  if let i = paths.firstIndex(of: path) {
-                    Text("\(i + 1) of \(paths.count)")
-                    PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
-                  }
-                } label: {
-                  Glyph("chevron.left").frame(width: 32, height: 44)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
-                  "Folder navigation")
-              }
-            }
-            if pad {
-              VStack(alignment: .leading) {
-                Text(doc.title).mobileFont(16, .semibold).lineLimit(1)
-                if doc.title != (path as NSString).lastPathComponent {
-                  Text((path as NSString).lastPathComponent).secondaryText().lineLimit(1)
-                }
-              }
-            } else {
-              Button {
-                openFolder((path as NSString).deletingLastPathComponent)
-              } label: {
-                Text(
-                  Self.captionsImage(doc)
-                    ? imageCaption(path, position: facts[path]?.position ?? position)
-                    : displayPath(
-                      (path as NSString).deletingLastPathComponent,
-                      home: profiles.value.homeFolders?[profile.id])
-                ).secondaryText().lineLimit(1).frame(minHeight: 44)
-              }.accessibilityLabel("Open folder " + (path as NSString).deletingLastPathComponent)
-            }
-            Spacer()
-            switch Self.barControl(doc) {
-            case .pin:
-              // The file on show's actions on the bar, such as Pin, each by its symbol: an action placed here without
-              // one is refused when it is given.
-              PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
-                IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
-                  action.start(context)
-                }.card(22)
-              }
-            case .outline:
-              // The outline, as a Markdown file's, for a viewer with no Source switch.
-              if !pad && !split && session.outline != nil {
-                Button {
-                  outline = true
-                } label: {
-                  Glyph("list.bullet").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("On this page").buttonStyle(.plain).card(22)
-              }
-            case .sourceSwitch:
-              if let toggle = session.sourceToggle {
-                let source = toggle.showsSource
-                if pad && !split && width >= 700 {
-                  HStack(spacing: 0) {
-                    ForEach([false, true], id: \.self) { value in
-                      Button {
-                        toggle.setShowsSource(value)
-                      } label: {
-                        Text(value ? "Source" : "Rendered").mobileFont(13, .semibold)
-                          .padding(.horizontal, 12).frame(height: 30)
-                          .background(
-                            value == source ? HouseColor.card : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 7))
-                      }.accessibilityAddTraits(value == source ? .isSelected : [])
-                    }
-                  }.padding(2).background(HouseColor.fill, in: RoundedRectangle(cornerRadius: 9))
-                } else if !split {
-                  HStack(spacing: 0) {
-                    if !pad && session.outline != nil {
-                      Button {
-                        outline = true
-                      } label: {
-                        Glyph("list.bullet").frame(width: 44, height: 44)
-                      }
-                      .accessibilityLabel("On this page")
-                    }
-                    Button {
-                      toggle.setShowsSource(!source)
-                    } label: {
-                      Glyph(
-                        source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
-                      ).frame(width: 44, height: 44)
-                    }.accessibilityLabel(source ? "Show rendered" : "Show source")
-                  }.buttonStyle(.plain).card(22)
-                }
-              }
-            }
-            if pad, width < 1000 || focused, Self.offersOutline(session) {
-              IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
-                outline.toggle()
-              }
-              .popover(isPresented: $outline) {
-                outlineView(doc).frame(width: 310, height: 620).presentationCompactAdaptation(
-                  .popover)
-              }
-            }
-            if let controls, !split {
-              IconButton(
-                label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
-                action: controls.split)
-            }
-            if Self.takesPageTools(doc) {
-              CommentsButton(comments: comments)
-            }
-            #if os(iOS)
-              Menu {
-                PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false), host: host,
-                                  content: menuItem)
-              } label: {
-                Glyph("ellipsis.circle").frame(width: 44, height: 44)
-              }
-              .accessibilityLabel("Document actions").disabled(preparing != nil)
-            #else
-              Glyph("ellipsis.circle").frame(width: 44, height: 44)
-            #endif
-            PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
-              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
-                action.start(context)
-              }
-            }
-          }.background {
-            let route = Self.keyRoute(doc, session: session, typing: typing, page: pageTyping)
-            ReaderShortcuts(registry: actions, host: host, route: route)
-            ReaderKeyPresses(registry: actions, host: host, route: route)
-          }.padding(.leading, pad ? 12 : 22).padding(.trailing, 14)
+        readerBar(doc, session: session, actions: actions, host: host)
+        if titleBelowControls {
+          documentTitle(doc).padding(.horizontal, 16).padding(.bottom, 6)
         }
         if find.presented && Self.findsText(doc) {
-          HStack(spacing: 4) {
-            HStack(spacing: 6) {
-              Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
-              if snapshot {
-                Text(find.query).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-              } else {
-                TextField("Find in document", text: $find.query)
-                  .focused($findFocused).onSubmit { find.step(1) }
-              }
-              if !find.query.isEmpty && !find.searching {
-                Text((find.count ?? 0) == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : (find.count ?? 0).formatted())")
-                  .secondaryText().monospacedDigit().fixedSize()
-              }
-            }.mobileFont(16).padding(.horizontal, 10).frame(minHeight: 44).card(12)
-            PlacedFileActions(registry: actions, place: .findBar(order: 0), host: host) { action, context in
-              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
-                action.start(context)
-              }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
-            }
-            Button { find.close() } label: { Text("Done").mobileFont(15, .semibold).mobileControlTarget() }
-          }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .onAppear { if !snapshot { findFocused = true } }
-            .transition(.move(edge: .top).combined(with: .opacity))
+          findBar(actions: actions, host: host)
         }
         if pad { Hairline() }
         CommentsNotice(comments: comments)
@@ -290,7 +132,8 @@ struct ReaderScreen: View {
               maxWidth: .infinity)
         }
       } else if error.isEmpty && galleryError == nil {
-        Text("Opening document…").secondaryText().frame(maxWidth: .infinity, maxHeight: .infinity)
+        AfterLoadingWait { Text("Opening document…").secondaryText() }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if let message = galleryError ?? (error.isEmpty ? nil : error) {
         // On iPad, clear of the sidebar button, as the reader's own bar is when a file is on show.
@@ -410,12 +253,9 @@ struct ReaderScreen: View {
         if let local { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
       }
     #endif
-    .onGeometryChange(for: CGFloat.self) {
-      $0.size.width
-    } action: {
-      width = $0
-    }
-    .bottomPanel(shown: !pad && (outline || galleryOutline), fraction: 0.68) {
+    .onGeometryChange(for: ReaderLayout.self) { ReaderLayout(width: $0.size.width) } action: { layout = $0 }
+    // ImageRenderer has no presentation host for a system sheet.
+    .bottomPanel(shown: !pad && galleryOutline, fraction: 0.68) {
       if let doc = document { outlineView(doc) }
     }
   }
@@ -436,7 +276,10 @@ struct ReaderScreen: View {
         Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
         Spacer()
         Text(model?.label ?? "").secondaryText()
-        if !pad { Button("Done") { outline = false } }
+        if !pad {
+          Button("Done") { outline = false }
+            .fontWeight(.semibold).frame(minHeight: 44)
+        }
       }.padding(.horizontal, 12)
       Hairline()
       ScrollViewReader { proxy in
@@ -466,7 +309,7 @@ struct ReaderScreen: View {
           }
         }
         .onChange(of: selected) {
-          if pad && width >= 1000 && !focused { proxy.scrollTo(selected, anchor: .center) }
+          if pad && layout.outlineRail && !focused { proxy.scrollTo(selected, anchor: .center) }
         }
       }
     }.padding(12)
@@ -539,6 +382,188 @@ struct ReaderScreen: View {
     }
     if !split { services.append(ReaderFocus(isFocused: focused, toggle: controls.focus)) }
     return services
+  }
+
+  private var titleBelowControls: Bool {
+    pad && split && (layout.narrowTitle || typeSize.isAccessibilitySize)
+  }
+
+  private func documentTitle(_ doc: ReadDocument) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(doc.title).mobileFont(16, .semibold).truncationMode(.middle)
+      if doc.title != (path as NSString).lastPathComponent && !typeSize.isAccessibilitySize {
+        Text((path as NSString).lastPathComponent).secondaryText().truncationMode(.middle)
+      }
+    }.lineLimit(1)
+  }
+
+  /// Keep the title flexible while the navigation and action groups retain their touch targets.
+  private func readerBar(_ doc: ReadDocument, session: any ViewerSession,
+                         actions: Contributions<FileActionContribution>, host: MobileActionHost) -> some View {
+    let control = Self.barControl(doc)
+    let segmented = control == .sourceSwitch && pad && !split && layout.segmentedSource && typeSize <= .xLarge
+    return MobileGlassGroup {
+      HStack(spacing: 8) {
+        if let inset = controls?.leadingInset, inset > 0 {
+          Color.clear.frame(width: inset, height: 1)
+        }
+        if controls != nil { folderNavigation(actions: actions, host: host) }
+        if pad {
+          if !titleBelowControls { documentTitle(doc) }
+        } else {
+          let parent = (path as NSString).deletingLastPathComponent
+          Button { openFolder(parent) } label: {
+            Text(Self.captionsImage(doc)
+              ? imageCaption(path, position: facts[path]?.position ?? position)
+              : displayPath(parent, home: profiles.value.homeFolders?[profile.id]))
+              .secondaryText().truncationMode(.head).lineLimit(1).mobileControlTarget()
+          }.accessibilityLabel("Open folder " + parent)
+        }
+        Spacer(minLength: 0)
+        if segmented, let toggle = session.sourceToggle {
+          Picker("Document view", selection: Binding(
+            get: { toggle.showsSource }, set: { toggle.setShowsSource($0) })
+          ) {
+            Text("Rendered").tag(false)
+            Text("Source").tag(true)
+          }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+        HStack(spacing: 0) {
+          if control == .pin {
+            PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }
+            }
+          }
+          if pad {
+            if (!layout.outlineRail || focused) && Self.offersOutline(session) {
+              IconButton(label: "On this page", symbol: "list.bullet", circle: false) {
+                outline.toggle()
+              }
+              .popover(isPresented: $outline) {
+                outlineView(doc).frame(width: 310, height: 620).presentationCompactAdaptation(.popover)
+              }
+            }
+          } else if session.outline != nil && control != .pin {
+            IconButton(label: "On this page", symbol: "list.bullet", circle: false) { outline = true }
+              .sheet(isPresented: $outline) {
+                outlineView(doc)
+                  .padding(.top, 8)
+                  .presentationDetents([.fraction(0.68), .large])
+                  .presentationDragIndicator(.visible)
+              }
+          }
+          if control == .sourceSwitch, !segmented, !split, let toggle = session.sourceToggle {
+            let source = toggle.showsSource
+            IconButton(label: source ? "Show rendered" : "Show source",
+                       symbol: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right", circle: false) {
+              toggle.setShowsSource(!source)
+            }.foregroundStyle(source ? MobileAccent.link : HouseColor.ink)
+          }
+          if let controls, controls.canSplit, !split {
+            IconButton(label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
+                       action: controls.split)
+          }
+          if Self.takesPageTools(doc) { CommentsButton(comments: comments) }
+          #if os(iOS)
+            Menu {
+              PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false),
+                                host: host, content: menuItem)
+            } label: {
+              Glyph("ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Document actions").disabled(preparing != nil)
+          #else
+            Glyph("ellipsis").frame(width: 44, height: 44)
+          #endif
+          PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
+            IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+              action.start(context)
+            }
+          }
+        }.buttonStyle(.plain).mobileGlassSurface(in: Capsule())
+      }
+    }.background {
+      let route = Self.keyRoute(doc, session: session, typing: typing, page: pageTyping)
+      ReaderShortcuts(registry: actions, host: host, route: route)
+      ReaderKeyPresses(registry: actions, host: host, route: route)
+    }
+    .padding(.leading, pad ? 12 : 18)
+    .padding(.trailing, split && controls == nil ? 54 : 12)
+    .padding(.bottom, 5)
+  }
+
+  @ViewBuilder
+  private func folderNavigation(actions: Contributions<FileActionContribution>, host: MobileActionHost) -> some View {
+    let parent = (path as NSString).deletingLastPathComponent
+    let paths = orderedPaths.contains(path) ? orderedPaths : siblings
+    let folder = (parent as NSString).lastPathComponent
+    if !split && layout.folderButtons && typeSize <= .xLarge {
+      HStack(spacing: 0) {
+        Button { openFolder(parent) } label: {
+          Label(folder, systemImage: "chevron.left")
+            .lineLimit(1).truncationMode(.middle).padding(.horizontal, 10).mobileControlTarget()
+        }.accessibilityLabel("Back to " + parent)
+        if let i = paths.firstIndex(of: path) {
+          Divider().frame(height: 18)
+          PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                            including: { $0.order ?? 0 < 1 }, content: navigationButton)
+          Text("\(i + 1) of \(paths.count)").secondaryText().monospacedDigit().fixedSize()
+          PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host,
+                            including: { $0.order ?? 0 >= 1 }, content: navigationButton)
+        }
+      }.buttonStyle(.plain).mobileGlassSurface(in: Capsule())
+    } else {
+      Menu {
+        Button("Back to " + folder) { openFolder(parent) }
+        if let i = paths.firstIndex(of: path) {
+          Text("\(i + 1) of \(paths.count)")
+          PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
+        }
+      } label: {
+        Glyph("chevron.left").mobileControlTarget()
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      .accessibilityLabel("Folder navigation").mobileGlassSurface(in: Circle(), interactive: true)
+    }
+  }
+
+  private func findBar(actions: Contributions<FileActionContribution>, host: MobileActionHost) -> some View {
+    // Keep keyboard focus as the adjacent controls move to a second line.
+    let stacked = layout.stackedFind || typeSize.isAccessibilitySize
+    let layout = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+                         : AnyLayout(HStackLayout(spacing: 8))
+    return MobileGlassGroup {
+      layout {
+        HStack(spacing: 6) {
+          Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
+          if snapshot {
+            Text(find.query).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          } else {
+            TextField("Find in document", text: $find.query)
+              .focused($findFocused).onSubmit { find.step(1) }
+          }
+          if !find.query.isEmpty && !find.searching {
+            Text((find.count ?? 0) == 0 ? "No matches" : "\(find.position) of \(find.count == 5000 ? "5,000+" : (find.count ?? 0).formatted())")
+              .secondaryText().monospacedDigit().lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          }
+        }.mobileFont(16).padding(.horizontal, 14).frame(minHeight: 44).mobileGlassSurface(in: Capsule())
+        HStack(spacing: 0) {
+          PlacedFileActions(registry: actions, place: .findBar(order: 0), host: host) { action, context in
+            IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+              action.start(context)
+            }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
+          }
+          Button { find.close() } label: {
+            Text("Done").mobileFont(15, .semibold).padding(.horizontal, 12).mobileControlTarget()
+          }.foregroundStyle(MobileAccent.link)
+        }.buttonStyle(.plain).mobileGlassSurface(in: Capsule())
+      }
+    }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      .onAppear { if !snapshot { findFocused = true } }
+      .transition(Motion.reducesMotion ? Motion.appearing : .move(edge: .top).combined(with: .opacity))
   }
 
   /// Previous or Next beside the file's position.
@@ -654,6 +679,8 @@ struct ReaderScreen: View {
         $0.profile == profile.id && $0.path == path
       })
     else { return }
+    let last = profiles.value.history[index]
+    guard last.position != position || (excerpt != nil && excerpt != last.excerpt) else { return }
     do {
       if let live = reader.value {
         try live.save(position: position, path: path, excerpt: excerpt)

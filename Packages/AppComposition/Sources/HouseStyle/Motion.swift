@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -42,10 +43,21 @@ public enum Motion {
     }
 
     /// The one switch. `RELAYBAR_MOTION=off|reduced|full` in the environment sets it at launch; tests set it directly.
-    @MainActor public static var setting: Setting = Setting(rawValue: ProcessInfo.processInfo.environment["RELAYBAR_MOTION"] ?? "")
-        ?? .system {
-        didSet { if setting != oldValue { NotificationCenter.default.post(name: didChangeNotification, object: nil) } }
+    @MainActor public static var setting: Setting {
+        get { preferences.setting }
+        set {
+            guard newValue != preferences.setting else { return }
+            preferences.setting = newValue
+            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+        }
     }
+
+    // SwiftUI tracks reads inside its body. WebKit and AppKit use the notification.
+    @MainActor @Observable fileprivate final class Preferences {
+        var setting = Setting(rawValue: ProcessInfo.processInfo.environment["RELAYBAR_MOTION"] ?? "") ?? .system
+        var systemRevision = 0
+    }
+    @MainActor private static let preferences = Preferences()
 
     /// Posted on the main thread when Reduce Motion or `setting` changes, for anything that keeps its own copy, such as
     /// a document page.
@@ -66,6 +78,7 @@ public enum Motion {
     /// The system's Reduce Motion: the only place the apps read it.
     @MainActor public static var systemReducesMotion: Bool {
         observeSystem()
+        _ = preferences.systemRevision
         #if os(macOS)
         return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         #elseif os(iOS)
@@ -81,14 +94,19 @@ public enum Motion {
         #if os(macOS)
         observing = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in
-            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+            MainActor.assumeIsolated { systemChanged() }
         }
         #elseif os(iOS)
         observing = NotificationCenter.default.addObserver(
             forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { _ in
-            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+            MainActor.assumeIsolated { systemChanged() }
         }
         #endif
+    }
+
+    @MainActor private static func systemChanged() {
+        preferences.systemRevision &+= 1
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 
     /// Which way a change goes, and so its easing.
@@ -182,5 +200,39 @@ public enum Motion {
         let smooth = !reducesMotion
         let fade = isOff ? 0 : Int((content * 1000).rounded())
         return "window.readerMotion={smooth:\(smooth),fade:\(fade)};true"
+    }
+}
+
+public extension View {
+    /// Only the artwork shrinks. The button's target and hover fill stay fixed.
+    func iconPress(_ pressed: Bool) -> some View {
+        scaleEffect(pressed && !Motion.reducesMotion ? 0.92 : 1)
+            .animation(Motion.movement(Motion.state, .arrive), value: pressed)
+    }
+}
+
+/// An open ring that turns while the tunnel connects; still under Reduce Motion (`Motion.reducesMotion`).
+public struct ProgressArc: View {
+    let color: Color
+    @State private var isTurning = false
+
+    public init(color: Color) { self.color = color }
+
+    public var body: some View {
+        Circle()
+            .inset(by: 1)
+            .trim(from: 0, to: 0.75)
+            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            // The gap faces the trailing side at rest.
+            .rotationEffect(.degrees(45 + (isTurning ? 360 : 0)))
+            .animation(
+                isTurning ? .linear(duration: 1).repeatForever(autoreverses: false) : nil,
+                value: isTurning
+            )
+            .frame(width: 10, height: 10)
+            .onAppear { isTurning = !Motion.reducesMotion }
+            .onReceive(NotificationCenter.default.publisher(for: Motion.didChangeNotification)) { _ in
+                isTurning = !Motion.reducesMotion
+            }
     }
 }

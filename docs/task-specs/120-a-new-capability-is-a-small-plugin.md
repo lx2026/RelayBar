@@ -1,6 +1,8 @@
 # Task 120 — Lean shared architecture and plugin boundaries
 
-Status: Active (revised 2026-12-11). Replaces the 2026-12-08 spec after its first implementation landed PDF, shared engines, and one Plugins workspace, but grew production Swift from 63,248 lines (`cf63478`) to 75,644 lines (`a277a317`) through third-party-style plugin ceremony and manual store parts.
+Status: Active. RelayBar 2.0.0 (58) is installed. The [verification record](../verification/120-a-new-capability-is-a-small-plugin.md) covers the automated checks and the simulator and physical iPad runs.
+
+Revised 2026-12-11. Replaces the 2026-12-08 spec after its first implementation landed PDF, shared engines, and one Plugins workspace, but grew production Swift from 63,248 lines (`cf63478`) to 75,644 lines (`a277a317`) through third-party-style plugin ceremony and manual store parts.
 
 ## Outcome
 
@@ -38,13 +40,15 @@ Each numbered item lands as a clean series of commits; `./scripts/test.sh all` a
    - Share PDF viewer controller logic across RelayBar (`PDFReader`) and Mobile (`PDFPane`/`ReaderPDF`) in `ReaderCore/Plugins/PDF`.
    - Share WebKit configuration, link classification (`ReaderLink.classify`), and residual search glue (`SearchReadPlan`, `DocumentTextSource`) in `Packages/AppComposition`.
    - Deduplicate `ObsidianMarkdownCompatibility.swift` internal block and inline walkers (with before/after rendered pictures), Mobile `GoPage` iPhone/iPad pipelines (`HostWorkspace`/`PadWorkspace`), Mac UI primitives (`ReaderPalette`/`ReaderColors`, hover button styles, segmented switch, overlay scroller, row views, `SettingsView` bindings), and safe `SFTPRemoteFileService` / `RemoteFile*` / `TunnelEditorView` lock, validation, and parser boilerplate.
+   - Smooth iPad sidebar and split transitions using shared motion settings. Keep drag state local until release. Exercise the reader on iPad and record the hitch metric when available. The iPhone layout has no split view or sidebar.
 4. **Close the two open UX parity rows (both apps).**
    - `A notebook or table while its preview's node is down`: both RelayBar and Mobile fall back to showing the file as text.
    - `Shared plugin text`: Comments uses one shared switchable plugin descriptor with matching title and summary in both RelayBar and Mobile.
-5. **Session-lifetime broker listings (RelayBar).** Retain `RemoteFileBroker`'s listing authority for the session lifetime (dropping the 32-entry / 1-hour eviction cap) and delete `RelayRemoteClient`'s stale-renewal, stale-retry, and 16-listing batch-split dance. *(Mobile talks to SFTP directly and has no broker.)*
+5. **Listing lifetime (RelayBar).** Retain exact authority for every live selection and outstanding operation until release or session close. Bound the cache of unreferenced folder replies, keep the latest requested successful reply for path transfers and delete `RelayRemoteClient`'s stale-renewal, stale-retry, and 16-listing batch-split dance. *(Mobile talks to SFTP directly and has no broker.)*
 6. **Trim untoggleable internal micro-features and static-action fibers (shared + both apps).**
    - Restore an action-placement golden test first, then stop spawning `GiveActions` runtime fibers for static non-switchable built-in menus and shortcuts while keeping shared placement/key tables (`FileActions`, `KeyRouting`, `ActionQuestions`) and switchable plugin actions.
    - Collapse the seven `Session*` keys into one `RelaySession` key, flatten untoggleable zero-lifecycle core `Feature` wrappers and `preview.*` fibers (keeping real async lifecycles such as `LocalAccessFeature`, `RemoteSessionFeature`, and user-switchable plugins), and replace single-implementation `PageTools` with direct Comments wiring gated by the Comments plugin.
+   - Keep independent preview lifetimes when a format has its own Settings switch or byte limit. Keep tests for cancellation, in-flight operations and reactivation.
    - Keep centralized viewer and file-kind metadata tables in `ReaderCore` without requiring synthetic test-only plugins to register capabilities with zero production edits.
 7. **Specs, verification record, and local install.** Update affected files under `docs/system-specs/`, record net production Swift LOC deltas against `a277a317` in [the Task 120 verification record](../verification/120-a-new-capability-is-a-small-plugin.md), build, notarize, install, and test RelayBar locally per `AGENTS.md`, and verify the mobile app builds for iOS Simulator (recording device checks when run).
 
@@ -54,7 +58,7 @@ Each numbered item lands as a clean series of commits; `./scripts/test.sh all` a
 - `LibraryStore` uses `@Observable` with no manual `ObservableObject` parts or `OperationActivity` wrapper, and automated redraw-count tests verify that a search keystroke and a scan batch do not redraw unrelated views.
 - Action-placement golden tests pass before and after removing static `GiveActions` fibers, and before/after Markdown renders match after walker deduplication.
 - Preference, comment, and cache files written by build 44 load unchanged, and `PluginSettings` preserves unknown-owner values and `forget(scope:)` per-host cleanup.
-- `RemoteFileBroker` retains listing-authority checks for delete, upload, download, and fetch while session-lifetime retention eliminates stale-renewal churn.
+- `RemoteFileBroker` retains listing-authority checks for delete, upload, download, and fetch while held selections survive refresh and cache pressure without stale-renewal churn. A late response cannot replace newer cached metadata.
 - Net production Swift LOC (`Sources/`) decreases across each completed item relative to `a277a317` (75,644 lines) and is recorded in the verification record.
 - `./scripts/test.sh all`, `./scripts/test.sh parity`, `plutil -lint`, and `git diff --check` pass; the mobile app builds for iOS Simulator.
 - The installed RelayBar passes signature, stapled-ticket, Gatekeeper, `ProductNameTests`, `--check-remote-files` against a live host, and `--check-interface` with exit 0 and no row failed (naming any skipped rows as unproven).

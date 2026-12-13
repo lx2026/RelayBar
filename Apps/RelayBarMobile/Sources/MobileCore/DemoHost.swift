@@ -113,7 +113,22 @@ package struct DemoHost: RangeFiles, HostConnection {
     return bytes
   }
   package func files() async throws -> any RemoteFiles { self }
+  /// Isolated first-connection tests follow the real host-key prompt before accepting or refusing a login.
+  private var login: (SignIn, Bool)?
+  package func checking(_ auth: SignIn, accept: Bool) -> Self {
+    var host = self
+    host.login = (auth, accept)
+    return host
+  }
+
   package func run(_ publish: @escaping @MainActor @Sendable (ConnectionEvent) -> Void) async {
+    if let (auth, accept) = login {
+      guard await auth.verify(Self.identity) else { return }
+      guard accept else {
+        await publish(.failed("Sign-in refused. Check the username and try again.", passwordRefused: true))
+        return
+      }
+    }
     await publish(.ready)
   }
   package func suspend() async {}

@@ -316,6 +316,17 @@ package struct HostEndpoint {
   package let host: String
   package let account: String?
   package let port: UInt16
+  package var address: String { host + (port == 22 ? "" : ":\(port)") }
+
+  package static func validUsername(_ name: String) -> Bool {
+    !name.isEmpty && name.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)
+      .union(CharacterSet(charactersIn: "@:/"))) == nil
+  }
+
+  package func matches(_ profile: Profile) -> Bool {
+    host.caseInsensitiveCompare(profile.host) == .orderedSame && port == profile.port
+  }
+
   package init(_ profile: Profile) {
     host = profile.host
     account = profile.account
@@ -334,6 +345,7 @@ package struct HostEndpoint {
     let address = parts[0].components(separatedBy: "@")
     guard address.count <= 2, address.allSatisfy({ !$0.isEmpty }) else { throw invalid }
     account = address.count == 2 ? address[0] : nil
+    if let account, !Self.validUsername(account) { throw invalid }
     let pair = address[address.count - 1].components(separatedBy: ":")
     guard pair.count <= 2, !pair[0].isEmpty, !pair[0].hasPrefix("-"), !pair[0].contains("/"),
       pair.count == 1 || portText == nil

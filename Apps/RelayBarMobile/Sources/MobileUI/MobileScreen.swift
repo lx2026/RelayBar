@@ -9,15 +9,23 @@ import SwiftUI
   let error: String?
   public init() {
     do {
-      if CommandLine.arguments.contains("--demo-host") {
+      if CommandLine.arguments.contains("--demo-host") || CommandLine.arguments.contains("--demo-empty") {
         let host = try DemoHost()
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        core = try MobileComposition(
+        let fixture = try MobileComposition(
           directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
         ) {
-          _, _, _ in host
+          profile, auth, _ in
+          CommandLine.arguments.contains("--demo-empty")
+            ? host.checking(auth, accept: profile.account != "typo") : host
         }
-        demo = host
+        if CommandLine.arguments.contains("--demo-empty"), CommandLine.arguments.contains("--demo-saved-typo") {
+          let saved = Profile(host: "workstation.research.example.net", account: "typo", port: 2222)
+          try fixture.profiles.update { $0.hosts = [saved] }
+          try fixture.trust.update { $0[saved.id.uuidString] = DemoHost.identity }
+        }
+        core = fixture
+        demo = CommandLine.arguments.contains("--demo-empty") ? nil : host
       } else {
         core = try MobileComposition(
           directory: .applicationSupportDirectory,
@@ -40,12 +48,26 @@ public struct MobileScreen: View {
   public var body: some View {
     Group {
       if ready, let core = application.core {
-        SceneScreen(core: core, profiles: core.profiles, states: core.states)
+        let screen = SceneScreen(core: core, profiles: core.profiles, states: core.states)
+        #if os(iOS)
+        if application.demo != nil && CommandLine.arguments.contains("--demo-sidebar") {
+          screen.environment(\.horizontalSizeClass, .regular).environment(\.verticalSizeClass, .regular)
+        } else { screen }
+        #else
+        screen
+        #endif
       } else {
         Text(application.error ?? message).task {
           guard let core = application.core else { return }
           do {
-            _ = try await application.demo?.install(in: core)
+            if let profile = try await application.demo?.install(in: core),
+               CommandLine.arguments.contains("--demo-sidebar") {
+              try core.profiles.update {
+                $0.hosts[0].host = "workstation.research.example.net"
+                $0.pinnedServices?[profile.id] = []
+                $0.pinnedPlaces?[profile.id] = []
+              }
+            }
             await core.runtime.settled()
             ready = true
           } catch { message = error.localizedDescription }
@@ -53,66 +75,6 @@ public struct MobileScreen: View {
       }
     }.foregroundStyle(HouseColor.ink).tint(MobileAccent.link).buttonStyle(.plain).textFieldStyle(
       .plain)
-  }
-}
-
-struct HostsPage: View {
-  @Environment(\.renderingGallery) var snapshot
-  let hosts: [Profile]
-  let history: [Visit]
-  let states: [UUID: HostState]
-  @Binding var query: String
-  let connect: () -> Void
-  let settings: () -> Void
-  let choose: (Profile) -> Void
-  /// Removes a saved host once the person confirms; nil where hosts cannot be removed.
-  var remove: ((Profile) -> Void)? = nil
-  @State private var removal: Profile?
-  @FocusState var focus: Bool
-  var body: some View {
-    PageScroll {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Text("Hosts").mobileFont(32, .bold)
-          Spacer()
-          IconButton(label: "Settings", symbol: "gearshape", action: settings)
-          IconButton(label: "Add host", symbol: "plus") {
-            if query.isEmpty { focus = true } else { connect() }
-          }
-        }
-        Text("Connect").secondaryText().padding(.top, 20)
-        Group {
-          if snapshot {
-            Text("Host, or user@host").foregroundStyle(HouseColor.faint).frame(
-              maxWidth: .infinity, alignment: .leading)
-          } else {
-            TextField("Host, or user@host", text: $query).focused($focus).mobileField().onSubmit(
-              connect)
-          }
-        }.mobileFont(16)
-          .padding(.horizontal, 14).frame(minHeight: 50).card(14).padding(.vertical, 6)
-        Text("A tailnet name is enough. A pasted ssh command works too.").secondaryText().padding(
-          .bottom, 18)
-        ForEach(hosts) { profile in
-          HostRow(
-            profile: profile, state: states[profile.id] ?? .idle,
-            lastVisit: history.first { $0.profile == profile.id }
-          ) { choose(profile) }
-          .contextMenu {
-            if remove != nil {
-              Button("Remove Saved Host…", systemImage: "trash", role: .destructive) { removal = profile }
-            }
-          }
-          .accessibilityAction(named: "Remove Saved Host…") { if remove != nil { removal = profile } }
-        }
-      }.padding(.horizontal, 20)
-    }.background(HouseColor.paper)
-      .sheet(item: $removal) { profile in
-        RemoveHostConfirmation(profile: profile, cancel: { removal = nil }) {
-          removal = nil
-          remove?(profile)
-        }.presentationDetents([.medium])
-      }
   }
 }
 
@@ -145,26 +107,30 @@ struct SceneScreen: View {
   /// them. Nil in the app.
   var showsWorkspace: ((ActionQuestions) -> Void)? = nil
   @Environment(\.scenePhase) var phase
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var scene = UUID()
   /// The questions this window's workspace asks, its own whichever host it shows.
   @StateObject private var questions = ActionQuestions()
   @State private var selected: Profile?
   @State private var initialRoute: Route?
   @State private var query = ""
-  @State private var endpoint: HostEndpoint?
-  private enum Sheet: String, Identifiable {
-    case connection, settings
-    var id: Self { self }
-  }
+  @State private var editing: HostEndpoint?
+  @State private var draft: Profile?
+  private var target: Profile? { draft ?? selected }
+  private enum Sheet { case connection, settings }
   @State private var sheet: Sheet?
-  @State private var closing = false
+  private var panelHeight: CGFloat {
+    guard !typeSize.isAccessibilitySize else { return .infinity }
+    if editing != nil { return 362 }
+    if let target, case .failed = states.values[target.id] { return 396 }
+    return 720
+  }
   @State private var requestedConnection = false
   @State private var message = ""
-  @State private var askAccount = false
   var body: some View {
     VStack(spacing: 0) {
-      if !message.isEmpty { Text(message).mobileFont(13).foregroundStyle(HouseColor.failure) }
       if let selected {
+        if !message.isEmpty { Text(message).mobileFont(13).foregroundStyle(HouseColor.failure) }
         let workspace = HostWorkspace(
           core: core, profile: selected, profiles: profiles, initialRoute: initialRoute,
           switchService: { host, route in
@@ -180,13 +146,14 @@ struct SceneScreen: View {
           add: {
             query = $0
             prepare()
-          }, settings: { show(.settings) }, hosts: { self.selected = nil }, questions: questions
+          }, settings: { sheet = .settings }, hosts: cancelConnection, questions: questions
         )
         workspace.id(selected.id).onAppear { showsWorkspace?(workspace.placeQuestions) }
       } else {
         HostsPage(
           hosts: profiles.value.hosts, history: profiles.value.history, states: states.values,
-          query: $query, connect: prepare, settings: { show(.settings) }, choose: select,
+          query: $query, error: message, connect: prepare, settings: { sheet = .settings }, choose: select,
+          edit: editUsername,
           remove: { profile in
             Task {
               do { try await core.removeHost(profile.id) } catch { message = error.localizedDescription }
@@ -196,84 +163,78 @@ struct SceneScreen: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(HouseColor.paper)
       .onAppear {
         selected = profiles.value.hosts.first { $0.id == profiles.value.lastHost }
-        endpoint = selected.map(HostEndpoint.init)
+        requestedConnection = false
         demand()
       }
-      .onChange(of: selected) { demand() }.onChange(of: phase) { demand() }
+      .onChange(of: query) { message = "" }
+      .onChange(of: target) { demand() }.onChange(of: phase) { demand() }
       // A host removed in another window leaves this one too.
       .onChange(of: profiles.value.hosts) {
-        if let selected, !profiles.value.hosts.contains(where: { $0.id == selected.id }) { self.selected = nil }
+        if let selected, !profiles.value.hosts.contains(where: { $0.id == selected.id }) { cancelConnection() }
       }
       .onDisappear { core.demand.show(nil, in: scene) }
       .background {
-        if let selected {
-          AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: selected.realm)) {
-            auth in
+        if let target {
+          AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: target.realm)) { auth in
             Color.clear.onChange(of: auth?.prompt, initial: true) { _, prompt in
-              if prompt != nil {
-                requestedConnection = true
-                show(.connection)
-              }
-            }.onChange(of: auth?.status, initial: true) { _, status in
-              if let status, auth?.prompt == nil, !status.hasSuffix("…") {
+              guard prompt != nil, target.id == self.target?.id else { return }
+              requestedConnection = true
+              sheet = .connection
+            }.onChange(of: auth?.state, initial: true) { _, state in
+              guard target.id == self.target?.id, requestedConnection else { return }
+              switch state {
+              case .connected:
+                selected = target
+                draft = nil
                 requestedConnection = false
-                if sheet == .connection { dismiss() }
-              } else if auth?.prompt == nil, !askAccount, !requestedConnection, sheet == .connection
-              {
-                dismiss()
+                if sheet == .connection { sheet = nil }
+                if auth?.passwordSaveFailed == true { message = "Connected. Could not save the password." }
+              case .failed:
+                sheet = .connection
+              default: break
               }
             }
-          }
+          }.id(target.id)
         }
       }
-      .onChange(of: sheet) { old, new in
-        if old != nil && new == nil {
-          closing = false
-          if requestedConnection || askAccount { show(.connection) }
-        }
+      .bottomPanel(shown: sheet == .settings, fraction: 0.9) {
+        SettingsScreen(core: core, profiles: profiles, done: { sheet = nil })
       }
-      .bottomPanel(shown: sheet != nil, fraction: 0.9) {
-        if sheet == .connection, let endpoint {
-          if let selected {
-            AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: selected.realm)) {
-              auth in
-              connection(endpoint, selected, auth)
-            }
-          } else {
-            connection(endpoint, nil, nil)
-          }
-        } else {
-          SettingsScreen(core: core, profiles: profiles, done: dismiss)
+      .entryPanel(shown: sheet == .connection, height: panelHeight, cancel: cancelConnection) {
+        if let editing {
+          connection(editing, nil, nil)
+        } else if let target {
+          AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: target.realm)) { auth in
+            connection(HostEndpoint(target), target, auth)
+          }.id(target.id)
         }
       }
   }
-  private func show(_ destination: Sheet) {
-    guard !closing, sheet != destination else { return }
-    if sheet != nil { dismiss() } else { sheet = destination }
-  }
-  private func dismiss() {
-    closing = true
-    sheet = nil
-  }
-  func connection(_ endpoint: HostEndpoint, _ profile: Profile?, _ auth: SignIn?) -> ConnectionSheet
-  {
+
+  private func connection(_ endpoint: HostEndpoint, _ profile: Profile?, _ auth: SignIn?) -> ConnectionSheet {
     ConnectionSheet(
-      host: endpoint.host, account: profile?.account ?? "", prompt: auth?.prompt,
-      status: auth?.status ?? "Connecting…", error: message,
-      submitAccount: { account in
-        askAccount = false
-        requestedConnection = true
-        save(account)
-      },
+      host: endpoint.address, account: profile?.account ?? "", prompt: auth?.prompt,
+      status: auth?.state == .connecting && profile != nil && draft == nil ? "Reconnecting…" : "Connecting…",
+      error: message, suggestedName: endpoint.account ?? "", state: auth?.state ?? .connecting,
+      offline: profile.map { saved in
+        profiles.value.history.contains { $0.profile == saved.id }
+      } == true ? { requestedConnection = false; sheet = nil } : nil,
+      edit: { if let profile { editUsername(profile) } },
+      retry: { if let profile { retry(profile) } },
+      submitAccount: { connect(endpoint, account: $0) },
       trust: { method in
         do {
           if method == .automatic || profile?.method == method {
             try auth?.trust()
           } else if let profile {
             try auth?.pinForNewMethod()
-            try profiles.update { prefs in
-              if let index = prefs.hosts.firstIndex(where: { $0.id == profile.id }) {
-                prefs.hosts[index].method = method
+            if draft != nil {
+              draft?.method = method
+            } else {
+              try profiles.update { prefs in
+                if let index = prefs.hosts.firstIndex(where: { $0.id == profile.id }) {
+                  prefs.hosts[index].method = method
+                }
               }
             }
           }
@@ -291,53 +252,75 @@ struct SceneScreen: View {
           } catch { message = error.localizedDescription }
         }
       },
-      cancel: {
-        askAccount = false
-        requestedConnection = false
-        dismiss()
-        selected = nil
-      })
+      cancel: cancelConnection)
   }
-  func demand() {
-    core.demand.show(phase == .background ? nil : selected?.id, in: scene)
+  private func demand() {
+    core.demand.show(phase == .background ? nil : target?.id, in: scene, draft: draft)
   }
-  func prepare() {
+  private func cancelConnection() {
+    sheet = nil
+    requestedConnection = false
+    editing = nil
+    draft = nil
+    selected = nil
+    message = ""
+    demand()
+  }
+  private func editUsername(_ profile: Profile) {
+    let endpoint = HostEndpoint(profile)
+    cancelConnection()
+    query = endpoint.address
+    editing = endpoint
+    sheet = .connection
+  }
+  private func prepare() {
     do {
-      let parsed = try HostEndpoint(query)
-      endpoint = parsed
-      let matches = profiles.value.hosts.filter { $0.host == parsed.host && $0.port == parsed.port }
-      if let user = parsed.account {
-        save(user)
-      } else if matches.count == 1, let existing = matches.first {
-        select(existing)
+      let endpoint = try HostEndpoint(query)
+      message = ""
+      if let account = endpoint.account {
+        connect(endpoint, account: account)
       } else {
-        selected = nil
-        askAccount = true
-        show(.connection)
+        let matches = profiles.value.hosts.filter(endpoint.matches)
+        editing = matches.count == 1 ? HostEndpoint(matches[0]) : endpoint
+        sheet = .connection
       }
     } catch { message = error.localizedDescription }
   }
-  func save(_ account: String) {
-    guard let endpoint, !account.isEmpty else { return }
-    let profile =
-      profiles.value.hosts.first {
-        $0.host == endpoint.host && $0.port == endpoint.port && $0.account == account
-      }
-      ?? Profile(host: endpoint.host, account: account, port: endpoint.port)
-    do {
-      try profiles.update { if !$0.hosts.contains(profile) { $0.hosts.append(profile) } }
-      select(profile)
-    } catch { message = error.localizedDescription }
+  private func connect(_ endpoint: HostEndpoint, account: String) {
+    guard HostEndpoint.validUsername(account) else { return }
+    editing = nil
+    message = ""
+    requestedConnection = true
+    sheet = .connection
+    initialRoute = nil
+    if let saved = profiles.value.hosts.first(where: { endpoint.matches($0) && $0.account == account }) {
+      select(saved)
+    } else {
+      selected = nil
+      draft = Profile(host: endpoint.host, account: account, port: endpoint.port)
+    }
   }
-  func select(_ profile: Profile) {
+  private func retry(_ profile: Profile) {
+    message = ""
+    do { try core.retry(profile.id) } catch { message = error.localizedDescription }
+  }
+  private func select(_ profile: Profile) {
     do {
       try profiles.update { $0.lastHost = profile.id }
-      endpoint = HostEndpoint(profile)
       message = ""
       initialRoute = nil
+      requestedConnection = true
       if case .failed = states.values[profile.id] { try core.retry(profile.id) }
       selected = profile
-    } catch { message = error.localizedDescription }
+      if states.values[profile.id] == .connected {
+        requestedConnection = false
+        if sheet == .connection { sheet = nil }
+      }
+    } catch {
+      requestedConnection = false
+      sheet = nil
+      message = error.localizedDescription
+    }
   }
 }
 
@@ -358,35 +341,32 @@ struct HostRow: View {
   let profile: Profile
   let state: HostState
   let lastVisit: Visit?
+  var edit: (() -> Void)? = nil
   let choose: () -> Void
   var body: some View {
     VStack(spacing: 0) {
-      Button {
-        choose()
-      } label: {
-        HStack(spacing: 14) {
-          StatusMark(state: state)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(profile.host).mobileFont(17, .semibold)
-            if case .failed(let reason) = state {
-              Text(reason).mobileFont(13)
-                .foregroundStyle(HouseColor.failure)
-            } else {
-              Text(
-                lastVisit.map {
-                  "On your tailnet · " + $0.title
-                } ?? "On your tailnet · " + state.label.lowercased()
-              ).secondaryText()
+      HStack(spacing: 6) {
+        Button(action: choose) {
+          HStack(spacing: 12) {
+            StatusMark(state: state)
+            VStack(alignment: .leading, spacing: 3) {
+              Text(HostEndpoint(profile).address).mobileFont(17, .semibold)
+                .lineLimit(1).truncationMode(.middle)
+              Text(profile.account + " · " + (lastVisit?.title ?? state.label))
+                .secondaryText().lineLimit(2)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if case .failed = state {
+              Text("Retry").mobileFont(15, .medium).foregroundStyle(MobileAccent.link)
+            } else if edit == nil {
+              Glyph("chevron.right").font(.caption).foregroundStyle(HouseColor.faint)
             }
-          }
-          Spacer()
-          if case .failed = state {
-            Text("Retry").foregroundStyle(MobileAccent.link)
-          } else {
-            Glyph("chevron.right").font(.caption).foregroundStyle(HouseColor.faint)
-          }
-        }.frame(minHeight: 68).contentShape(Rectangle())
-      }.buttonStyle(.plain)
+          }.frame(minHeight: 68).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        if let edit {
+          IconButton(label: "Edit username", symbol: "pencil", circle: false, action: edit)
+            .accessibilityValue(profile.account + "@" + HostEndpoint(profile).address)
+        }
+      }
       Hairline().padding(.leading, 26)
     }
   }

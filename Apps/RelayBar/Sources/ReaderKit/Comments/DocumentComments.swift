@@ -1,4 +1,3 @@
-import PreviewSupport
 import DocumentReview
 import AppKit
 import Combine
@@ -71,8 +70,7 @@ public final class DocumentComments: ObservableObject, Commenting {
   private var currentFeature: ObjectIdentifier?
   private var stamp: String?
   private var located: [String: CommentLineRange] = [:]
-  private var keys: [Int: String] = [:]
-  private var document: (id: UUID, mapper: CommentLineMapper, facts: CommentDocumentFacts)?
+  private var document: CommentSession?
   private var observations: Set<AnyCancellable> = []
   private var watch: Task<Void, Never>?
   private var reading: Task<Void, Never>?
@@ -180,7 +178,7 @@ public final class DocumentComments: ObservableObject, Commenting {
     revision += 1
     watch?.cancel(); watch = nil; reading?.cancel(); reading = nil
     state = .none; entries = []; selection = nil; draft = nil; chosen = nil; message = nil; stamp = nil
-    located = [:]; keys = [:]; document = nil; listRequested = false
+    located = [:]; document = nil; listRequested = false
     objectWillChange.send()
   }
 
@@ -217,11 +215,7 @@ public final class DocumentComments: ObservableObject, Commenting {
     reading = Task { [weak self] in
       guard let self else { return }
       if document?.id != id {
-        let aligned = await Task.detached {
-          let mapper = CommentLineMapper(text: String(decoding: page.data, as: UTF8.self), kind: page.kind)
-          let facts = CommentDocumentFacts(name: (target.path as NSString).lastPathComponent, sha256: ContentDigest.sha256Hex(page.data))
-          return (id, mapper, facts)
-        }.value
+        let aligned = await CommentSession(id: id, path: target.path, data: page.data, kind: page.kind, shown: page.view)
         guard !Task.isCancelled, revision == token, self.target == target, renderer.displayedDocument?.id == id else { return }
         document = aligned
         selection = nil
@@ -273,25 +267,19 @@ public final class DocumentComments: ObservableObject, Commenting {
   /// Finds each comment's passage on the page and marks the open ones.
   private func locate() async {
     let comments = state.comments
-    guard let mapper = document?.mapper, let id = document?.id else { entries = []; return }
-    keys = Dictionary(uniqueKeysWithValues: comments.enumerated().map { ($0.offset, $0.element.id) })
-    let shown = renderer.displayedDocument?.view ?? .rendered
-    let anchors = CommentPageReport.anchors(for: comments, shown: shown, mapper: mapper)
+    guard let document else { entries = []; return }
+    let token = revision
     if entries.map(\.comment) != comments {
       entries = comments.map { comment in Entry(comment: comment, placement: entries.first { $0.id == comment.id }?.placement ?? .pending) }
     }
-    let active = chosen.flatMap { id in keys.first { $0.value == id }?.key }
-    let reply = await renderer.callScript(
-      "if (!window.readerComments) return null; return { canMark: window.readerComments.canMark, results: window.readerComments.locate(anchors, active === null ? undefined : active) };",
-      arguments: ["anchors": anchors, "active": active.map { $0 as Any } ?? NSNull()])
-    guard document?.id == id, state.comments == comments else { return }
-    guard let reply = reply as? [String: Any], let results = reply["results"] as? [[String: Any]] else {
+    let result = await document.locate(comments, chosen: chosen, evaluate: renderer.callScript)
+    guard revision == token, self.document?.id == document.id, state.comments == comments else { return }
+    guard let result else {
       entries = comments.map { Entry(comment: $0, placement: .pending) }; return
     }
-    canMark = (reply["canMark"] as? Bool) ?? false
-    let parsed = CommentPageReport.locateResults(results, comments: comments, mapper: mapper)
-    located = parsed.located
-    entries = comments.map { Entry(comment: $0, placement: parsed.found.contains($0.id) ? .found : .changed) }
+    canMark = result.canMark
+    located = result.located
+    entries = comments.map { Entry(comment: $0, placement: result.changed.contains($0.id) ? .changed : .found) }
     await showDraft()
   }
 
@@ -337,8 +325,8 @@ public final class DocumentComments: ObservableObject, Commenting {
       draft = nil
       Task { await showDraft() }
     case "open":
-      guard let k = (body["k"] as? NSNumber)?.intValue, let id = keys[k] else { return }
-      choose(id, reveal: false)
+      guard let k = (body["k"] as? NSNumber)?.intValue, entries.indices.contains(k) else { return }
+      choose(entries[k].id, reveal: false)
       listRequested = true
     default: return
     }
@@ -349,7 +337,6 @@ public final class DocumentComments: ObservableObject, Commenting {
 
   // MARK: Changes
 
-  /// Opens the editor for the passage selected on the page.
   /// Opens the editor for the passage selected on the page. Text typed earlier for the same passage comes back; an
   /// editor already open for another passage keeps its text for later.
   public func beginAdding() {
@@ -375,8 +362,7 @@ public final class DocumentComments: ObservableObject, Commenting {
     guard let draft, let document else { return false }
     let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return false }
-    let comment = ReaderComment(body: text, quote: draft.quote, lines: document.mapper.lines(for: draft.place, quote: draft.quote.exact),
-                               view: renderer.displayedDocument?.view ?? .rendered, position: draft.position)
+    let comment = document.comment(text, quote: draft.quote, place: draft.place, position: draft.position)
     let saved = await change(.add(comment), adding: comment)
     // The passage now has its comment: the selection is gone, and the new mark shows in the chosen tint, then settles.
     if saved {
@@ -384,7 +370,7 @@ public final class DocumentComments: ObservableObject, Commenting {
       if self.draft?.id == draft.id { self.draft = nil }
       selection = nil
       await showDraft()
-      if let k = keys.first(where: { $0.value == comment.id })?.key {
+      if let k = entries.firstIndex(where: { $0.id == comment.id }) {
         _ = await renderer.callScript("return window.readerComments ? window.readerComments.flash(k, 1200) : false", arguments: ["k": k])
       }
       returnFocusToDocument()
@@ -438,7 +424,7 @@ public final class DocumentComments: ObservableObject, Commenting {
   /// Scrolls to a comment's passage and marks it as the one chosen.
   public func choose(_ id: String?, reveal: Bool = true) {
     chosen = id
-    let k = id.flatMap { id in keys.first { $0.value == id }?.key }
+    let k = id.flatMap { id in entries.firstIndex { $0.id == id } }
     Task {
       if reveal, let k { _ = await renderer.callScript("return window.readerComments ? window.readerComments.reveal(k) : false", arguments: ["k": k]) }
       else { _ = await renderer.callScript("return window.readerComments ? window.readerComments.setActive(k === null ? undefined : k) : false",

@@ -1,9 +1,24 @@
 enum HeadingTracking {
-  // Run in the reader's isolated client world against the current DOM geometry.
+  // Binary search the generated article using the current coordinates:
+  // text size, images and folding can change the geometry between two scrolls.
   static let script = """
-    const nodes = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6'));
-    const index = nodes.findLastIndex(e => e.getBoundingClientRect().top <= 1);
+    function firstAfter(items, edge, threshold) {
+      let lo = 0, hi = items.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (items[mid].getBoundingClientRect()[edge] <= threshold) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+    const nodes = document.querySelectorAll('h1,h2,h3,h4,h5,h6');
+    const index = firstAfter(nodes, 'top', 1) - 1;
     const node = nodes[index];
+    """
+  static let excerpt = """
+    const paragraphs = document.querySelectorAll('article p');
+    const first = paragraphs[firstAfter(paragraphs, 'bottom', 0)];
+    const paragraph = first && first.getBoundingClientRect().top < innerHeight ? first : null;
     """
 }
 
@@ -24,7 +39,7 @@ enum HeadingTracking {
     var typing: PageTyping? = nil
     var literal = false
     var onReady: (WKWebView) async -> Void = { _ in }
-    let html: String
+    let html: @MainActor () -> String
     let id: UUID
     let path: String
     let files: (any RemoteFiles)?
@@ -43,12 +58,8 @@ enum HeadingTracking {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
-      let config = WKWebViewConfiguration()
-      ReaderFind.install(in: config, typing: typing)
-      config.websiteDataStore = .nonPersistent()
-      config.defaultWebpagePreferences.allowsContentJavaScript = false
+      let config = ReaderPage.configuration(typing: typing, comments: comments, scripts: false)
       config.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "relay-document")
-      comments?.install(in: config)
       let view = ReviewWebView(frame: .zero, configuration: config)
       view.comments = comments
       view.navigationDelegate = context.coordinator
@@ -64,9 +75,10 @@ enum HeadingTracking {
       let coordinator = context.coordinator
       coordinator.parent = self
       coordinator.handler.files = files
-      coordinator.handler.html = pageHTML
-      view.pageZoom = UIFontMetrics(forTextStyle: .body).scaledValue(for: 16) / 16
+      let zoom = UIFontMetrics(forTextStyle: .body).scaledValue(for: 16) / 16
+      if view.pageZoom != zoom { view.pageZoom = zoom }
       if coordinator.loaded != id {
+        coordinator.handler.html = pageHTML
         coordinator.loaded = id
         coordinator.restored = false
         view.load(URLRequest(url: coordinator.mainURL))
@@ -85,7 +97,7 @@ enum HeadingTracking {
       return """
         <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="\(policy)">
-        """ + html
+        """ + html()
     }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
       var parent: MarkdownView
@@ -98,7 +110,7 @@ enum HeadingTracking {
       init(_ parent: MarkdownView) {
         self.parent = parent
         handler = MobileCore.DocumentSchemeHandler(
-          path: parent.path, html: parent.pageHTML, files: parent.files)
+          path: parent.path, html: "", files: parent.files)
       }
 
       func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
@@ -123,6 +135,7 @@ enum HeadingTracking {
       func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         web = webView
         let position = parent.position
+        let page = loaded
         Task {
           let result = try? await webView.callAsyncJavaScript(
             """
@@ -136,15 +149,16 @@ enum HeadingTracking {
               "absolute": position.absoluteOffset,
             ],
             in: nil, contentWorld: .defaultClient)
+          guard !Task.isCancelled, webView === web, loaded == page else { return }
           parent.headings = (result as? [[String: Any]] ?? []).compactMap { values in
             guard let text = values["text"] as? String, let level = values["level"] as? Int else {
               return nil
             }
             return OutlineHeading(text: text, level: level)
           }
-          guard !Task.isCancelled, webView === web else { return }
           parent.find?.attach(webView, literal: parent.literal)
           await parent.onReady(webView)
+          guard !Task.isCancelled, loaded == page else { return }
           restored = true
           reveal(webView)
           capture()
@@ -172,16 +186,15 @@ enum HeadingTracking {
         if !decelerate { capture() }
       }
       func capture() {
-        guard restored, let web else { return }
+        guard restored, let web, let page = loaded else { return }
         Task {
           let result = try? await web.callAsyncJavaScript(
             """
             \(HeadingTracking.script)
-            const paragraph = Array.from(document.querySelectorAll('article p')).find(e => {
-              const rect = e.getBoundingClientRect(); return rect.bottom > 0 && rect.top < innerHeight;
-            });
+            \(HeadingTracking.excerpt)
             return {index, progress: scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight), excerpt: paragraph?.textContent.slice(0, 200) ?? null, heading: node?.textContent ?? null, offset: node ? -node.getBoundingClientRect().top : 0, absolute: scrollY}
             """, in: nil, contentWorld: .defaultClient)
+          guard restored, page == loaded else { return }
           if let dict = result as? [String: Any], let absolute = dict["absolute"] as? Double {
             parent.track(max(0, dict["index"] as? Int ?? 0), dict["progress"] as? Double ?? 0)
             parent.save(

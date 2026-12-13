@@ -160,7 +160,7 @@ struct QuickOpenRowView: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: row.symbol).frame(width: 18)
+        LibraryIcon(row.symbol, size: 16, selected: selected).frame(width: 18)
         Text(marked(title: true)).lineLimit(1).layoutPriority(2)
         if let host = row.host {
           Text(host).font(.caption2.weight(.medium)).lineLimit(1)

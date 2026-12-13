@@ -194,7 +194,14 @@ struct RemoteSourceFeature: Feature {
     @Need(ReaderServices.RelaySession.self) var session
     @Offer(ReaderServices.MediaSource.self) var source
 
-    func run(_ context: FeatureContext) async throws { source.set(.remote(session)) }
+    @Offer(ReaderServices.Originals.self) var originals
+    @Offer(ReaderServices.RemoteTransfers.self) var transfers
+
+    func run(_ context: FeatureContext) async throws {
+        source.set(.remote(session))
+        originals.set(ReaderOriginalsFeature(context, session: session.files))
+        transfers.set(ReaderRemoteTransfersFeature(context, session: session.transfers))
+    }
 }
 
 // MARK: - The reader's features
@@ -248,7 +255,9 @@ public final class ReaderComposition: ObservableObject {
     /// RelayBar's contracts. Set before `start()`.
     var sessionFixture: FeatureNode?
     private var additionalFeatures: [FeatureNode]
+    #if DEBUG
     private var excluded: Set<String> = []
+    #endif
     private var started = false
     private var failureReports: AnyCancellable?
     private var hostFailureReports: AnyCancellable?
@@ -469,12 +478,11 @@ public final class ReaderComposition: ObservableObject {
             FeatureNode("access") { LocalAccessFeature(operations: library.accessOperations) }
             if let data = library.data {
                 FeatureNode("library.catalog") { CatalogFeature(data: data) }
-                FeatureNode("library.favorites") { FavoritesFeature(data: data) }
                 FeatureNode("library.scanning") { ScanningFeature(data: data) }
             }
-            FeatureNode("files.trash") { TrashFeature(operations: files.operations, history: files.history) }
-            FeatureNode("files.archive") { [kinds] in ArchiveFeature(operations: files.operations, kinds: kinds) }
-            FeatureNode("files.export") { ExportFeature(operations: files.operations) }
+            FeatureNode("files") { [kinds] in
+                LocalFileActions(operations: files.operations, history: files.history, kinds: kinds)
+            }
             FeatureNode("playback") { PlaybackFeature(controller: player) }
             FeatureNode("documents") { DocumentsFeature(owner: owner) }
             FeatureNode("search.documents") { DocumentTextFeature() }
@@ -500,7 +508,6 @@ public final class ReaderComposition: ObservableObject {
             mediaNodes(choices, plugins: plugins, kinds: kinds, parts: parts, at: .remoteRealm)
             if let operations = parts?.operations {
                 FeatureNode("metadata-helper") { HelperMetadataFeature(operations: operations) }
-                FeatureNode("originals") { OriginalsFeature() }
                 FeatureNode("library") { RemoteLibraryFeature() }
             }
             plugins.place(.site(MacReaderSites.Documents.self, ReaderDocumentsSite(place: .remoteRealm, document: parts?.document)),
@@ -508,7 +515,6 @@ public final class ReaderComposition: ObservableObject {
             if parts != nil {
                 FeatureNode("delete") { RemoteDeleteFeature() }
                 FeatureNode("archive") { RemoteArchiveFeature() }
-                FeatureNode("transfers") { RemoteTransfersFeature() }
             }
         }
         parts?.additionalFeatures ?? []
@@ -528,7 +534,11 @@ public final class ReaderComposition: ObservableObject {
         guard !closing else { throw CancellationError() }
         let document = document ?? preferences.store.value
         link.setHidden(sessionFixture == nil && !document.display.showsRemoteFolders)
+        #if DEBUG
         try mount.set(tree(document).excluding(excluded))
+        #else
+        try mount.set(tree(document))
+        #endif
     }
 
     /// Sets the reader's subtree again from the current state, for fixtures whose plugins' nodes changed.
@@ -607,6 +617,7 @@ public final class ReaderComposition: ObservableObject {
         return feature
     }
 
+    #if DEBUG
     /// Leaves the named features (full ids, such as `remote/thumbnails`) out of the tree.
     func setExcluded(_ ids: Set<String>) async throws {
         guard !closing else { throw CancellationError() }
@@ -621,6 +632,8 @@ public final class ReaderComposition: ObservableObject {
         if isExcluded { ids.insert(id) } else { ids.remove(id) }
         try await setExcluded(ids)
     }
+
+    #endif
 
     /// The feature's status while it is running, otherwise nil. `id` is relative to the reader's subtree.
     func active(_ id: String) -> FeatureStatus? { runtime.status(mount.id(id)).flatMap { $0.isActive ? $0 : nil } }

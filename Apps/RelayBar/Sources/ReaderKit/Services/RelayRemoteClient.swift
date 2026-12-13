@@ -9,6 +9,7 @@ import ReaderCore
 
 public struct RemoteAssetReference: Hashable, Sendable {
   public let source: HostSource
+  let lease: HostListingLease?
   public let listingID: UUID
   public let entry: HostEntry
   public internal(set) var companions: [HostEntry]
@@ -20,8 +21,9 @@ public struct RemoteAssetReference: Hashable, Sendable {
   public var originals: [String] = []
   /// Listed on a host with no Python 3: there are no host-made previews, so an image is shown from its original.
   public var limitedHost = false
-  public init(source: HostSource, listingID: UUID, entry: HostEntry,
+  public init(source: HostSource, listingID: UUID, entry: HostEntry, lease: HostListingLease? = nil,
               companions: [HostEntry] = [], archiveRoot: String? = nil, recordID: UUID? = nil) {
+    self.lease = lease
     self.source = source; self.listingID = listingID; self.entry = entry
     self.companions = companions
     self.archiveRoot = archiveRoot; self.recordID = recordID
@@ -121,7 +123,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   /// A host folder's files as the reader lists them, named under `listingID`: each image or video with its companions,
   /// newest first, and every file with the companions left out, as the folder's list shows it. One rule for a listing
   /// and for a search walk's folder.
-  static func photos(_ files: [HostEntry], source: HostSource, listingID: UUID, parent: String, rootID: UUID,
+  static func photos(_ files: [HostEntry], source: HostSource, listingID: UUID, lease: HostListingLease? = nil, parent: String, rootID: UUID,
                      limited: Bool, kinds: KindCatalog) -> (photos: [PhotoItem], files: [PhotoItem]) {
     let filesByPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
     var photos = files.compactMap { entry -> PhotoItem? in
@@ -138,7 +140,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     photos = AssetPairing.pair(photos, sidecars: companions).map { photo in
       var photo = photo
       photo.remote = RemoteAssetReference(source: source, listingID: listingID,
-        entry: filesByPath[photo.relativePath]!,
+        entry: filesByPath[photo.relativePath]!, lease: lease,
         companions: photo.companions.compactMap { filesByPath[$0.relativePath] })
       photo.remote?.limitedHost = limited
       return photo
@@ -148,7 +150,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     let allFiles = FileScanner.allFiles(photos: photos, extras: extraFiles, rootID: rootID, kinds: kinds).map { item in
       var item = item
       if item.remote == nil, let entry = filesByPath[item.relativePath] {
-        item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry)
+        item.remote = RemoteAssetReference(source: source, listingID: listingID, entry: entry, lease: lease)
         item.remote?.limitedHost = limited
       }
       return item
@@ -173,7 +175,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     // The reserved comments folder is never listed, whatever the helper returns.
     let listed = entries.filter { !ReaderReservedNames.isReserved($0.name) }
     let (photos, allFiles) = Self.photos(listed.filter { !$0.directory }, source: source, listingID: listingID,
-                                         parent: expectedParent, rootID: rootID, limited: limited, kinds: kinds)
+                                         lease: listing.lease, parent: expectedParent, rootID: rootID, limited: limited, kinds: kinds)
     let folders = listed.filter(\.directory).sorted {
       FolderListing.precedes(($0.name, true, $0.date?.timeIntervalSince1970),
                              ($1.name, true, $1.date?.timeIntervalSince1970))
@@ -320,15 +322,16 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
                                        _ body: @escaping @MainActor @Sendable (RemoteHost, UUID) async throws -> Value) async throws -> Value {
     guard let remote = photo.remote else { throw HostError("Remote asset unavailable.") }
     let path = (entry.path as NSString).deletingLastPathComponent
-    var resolved = remote.listingID
+    var resolved = remote
     if let latest = listings.latest(source: remote.source.id, path: path) {
       guard let current = latest.files.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
             (entry == current.entry || current.companions.contains(entry)) else {
         throw HostError("The remote file changed. Refresh the folder before downloading.")
       }
-      resolved = current.listingID
+      resolved = current
     }
-    let id = resolved
+    defer { withExtendedLifetime(resolved.lease) {} }
+    let id = resolved.listingID
     return try await call { try await body($0, id) }
   }
   public func preview(_ photo: PhotoItem, pixels: Int, priority: Int = 0) async throws -> HostPreview {
@@ -389,15 +392,16 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   public func mutate(_ photo: PhotoItem, _ change: HostChange, root: String) async throws -> UUID? {
     guard let remote = photo.remote else { throw HostError("Not a remote asset.") }
     let parent = (remote.entry.path as NSString).deletingLastPathComponent
-    var resolved = remote.listingID
+    var resolved = remote
     if change != .restore, let latest = listings.latest(source: remote.source.id, path: parent) {
       guard let current = latest.photos.first(where: { $0.remote?.entry.path == remote.entry.path })?.remote,
             current.entry == remote.entry, current.companions == remote.companions else {
         throw HostError("The remote asset changed. Refresh before changing it.")
       }
-      resolved = current.listingID
+      resolved = current
     }
-    let listingID = resolved
+    defer { withExtendedLifetime(resolved.lease) {} }
+    let listingID = resolved.listingID
     let root = remote.archiveRoot ?? root
     let record = try await call(change: true) {
       try await $0.change(change, sourceID: remote.source.id, root: root, listingID: listingID, name: remote.entry.name,
@@ -411,6 +415,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
     let batchSize = RemoteFileRules.maximumBatchAssets
     for start in stride(from: 0, to: photos.count, by: batchSize) {
       let chunk = Array(photos[start..<min(start + batchSize, photos.count)])
+      defer { withExtendedLifetime(chunk) {} }
       do {
         guard let source = chunk.first?.remote?.source,
               chunk.allSatisfy({ $0.remote?.source == source }) else { throw HostError("Choose assets from one remote host.") }
@@ -453,7 +458,7 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
         createdAt: nil, modifiedAt: nil, fileIdentifier: nil,
         companions: companions.map { AssetFile(url: Self.remoteURL(source: source.id, path: $0.path), relativePath: $0.path, size: $0.size, modifiedAt: nil, identifier: nil) },
         archiveID: record.id)
-      photo.remote = RemoteAssetReference(source: source, listingID: listingID, entry: media, companions: companions,
+      photo.remote = RemoteAssetReference(source: source, listingID: listingID, entry: media, lease: archive.lease, companions: companions,
         archiveRoot: root, recordID: record.id)
       photo.remote?.originals = record.originals
       return photo

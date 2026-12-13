@@ -277,7 +277,7 @@ final class MediaFeatureTests: XCTestCase {
         try await gate.waitFor("download")
         var drained = false
         let disable = Task {
-            try await features.exclude("remote/originals", true)
+            try await features.exclude("remote/source", true)
             drained = true
         }
         try await waitFor { !feature.isActive }

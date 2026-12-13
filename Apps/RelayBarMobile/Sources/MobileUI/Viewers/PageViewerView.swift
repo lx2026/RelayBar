@@ -32,7 +32,7 @@ struct PageViewerView: View {
             if let preview {
               ServiceWebView(web: preview.web).id(ObjectIdentifier(preview))
             } else {
-              ProgressView()
+              AfterLoadingWait { ProgressView() }
             }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(host.filesGeneration).task(id: [allowed, scripts, host.files != nil]) {
@@ -66,12 +66,12 @@ struct PageViewerView: View {
                   {
                     session.source = true
                   }
-                }, html: html, id: doc.id, path: host.path, files: host.files, position: doc.position,
+                }, html: { html }, id: doc.id, path: host.path, files: host.files, position: doc.position,
                 token: doc.token, blocks: doc.codeBlocks,
                 headings: $session.headings, jump: $session.jump, onLink: host.follow,
                 track: {
-                  session.currentHeading = $0
-                  session.progress = $1
+                  if session.currentHeading != $0 { session.currentHeading = $0 }
+                  if session.progress != $1 { session.progress = $1 }
                 }, onShown: chrome.ready, save: host.save
               ).id(host.filesGeneration)
             #else
@@ -94,14 +94,14 @@ struct PageViewerView: View {
         }
       } else {
         #if os(iOS)
-          let html = plainTextPage(doc.source, form: host.form)
           MarkdownView(
             find: host.find, comments: host.comments, typing: host.typing, literal: true, onReady: { web in
               await host.comments.pageReady(web, document: doc, literal: true)
               if let marks = host.marks {
                 _ = await host.find.mark(words: marks.words, line: marks.line, document: doc, in: web, literal: true)
               }
-            }, html: html, id: doc.id, path: host.path, files: nil, position: doc.position,
+            }, html: { plainTextPage(doc.source, form: host.form) }, id: doc.id, path: host.path,
+            files: nil, position: doc.position,
             token: "", blocks: [], headings: .constant([]), jump: .constant(nil), onShown: chrome.ready
           ) { position, excerpt in
             if doc.html == nil { host.save(position, excerpt) }

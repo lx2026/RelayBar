@@ -50,6 +50,7 @@
 		400000000000000000000048 /* PreviewSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 700000000000000000000008 /* PreviewSupport */; };
 		40000000000000000000004A /* HouseStyle in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000A /* HouseStyle */; };
 		40000000000000000000004B /* DocumentReview in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000D /* DocumentReview */; };
+		40000000000000000000004C /* ServerViewers in Frameworks */ = {isa = PBXBuildFile; productRef = 70000000000000000000000E /* ServerViewers */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -107,6 +108,7 @@
 				400000000000000000000048 /* PreviewSupport in Frameworks */,
 				40000000000000000000004A /* HouseStyle in Frameworks */,
 				40000000000000000000004B /* DocumentReview in Frameworks */,
+				40000000000000000000004C /* ServerViewers in Frameworks */,
 				4000000000000000000000A3 /* ReaderKit in Frameworks */,
 				4000000000000000000000A4 /* ReaderViews in Frameworks */,
 				40000000000000000000001D /* Sparkle in Frameworks */,
@@ -225,6 +227,7 @@
 				70000000000000000000000B /* ReaderKit */,
 				70000000000000000000000C /* ReaderViews */,
 				70000000000000000000000D /* DocumentReview */,
+				70000000000000000000000E /* ServerViewers */,
 			);
 			productName = RelayBar;
 			productReference = 300000000000000000000000 /* RelayBar.app */;
@@ -378,6 +381,7 @@
 		70000000000000000000000B /* ReaderKit */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = ReaderKit; };
 		70000000000000000000000C /* ReaderViews */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000006; productName = ReaderViews; };
 		70000000000000000000000D /* DocumentReview */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = DocumentReview; };
+		70000000000000000000000E /* ServerViewers */ = {isa = XCSwiftPackageProductDependency; package = 800000000000000000000005; productName = ServerViewers; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -427,7 +431,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 54;
+				CURRENT_PROJECT_VERSION = 63;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -452,7 +456,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 54;
+				CURRENT_PROJECT_VERSION = 63;
 				DEAD_CODE_STRIPPING = YES;
 				DEPLOYMENT_POSTPROCESSING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

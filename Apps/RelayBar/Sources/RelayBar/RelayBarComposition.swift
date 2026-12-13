@@ -1,5 +1,6 @@
 import AppKit
 import RemoteHostContracts
+import ServerViewers
 import Combine
 import Composition
 import CompositionUI
@@ -169,9 +170,11 @@ final class RelayBarComposition: ObservableObject {
     /// each at RelayBar's sites and the reader's tree at the reader's; their kinds make the reader's catalog, and the
     /// switchable ones are what the Plugins window lists.
     nonisolated static let plugins: [Plugin] = [
+        .vnc,
         .reconnectOnWake,
         .websiteLabels,
         .paperAppearance,
+        .keepAwake,
     ] + ReaderPlugins.mounted + [
         .readerHostSession,
     ]
@@ -187,6 +190,7 @@ final class RelayBarComposition: ObservableObject {
     @Published private(set) var readerWindowOpen = false
     private var readerEnding: Task<Void, Never>?
     let readerWindow: ReaderWindowController
+    let serverViewerWindow = ServerViewerWindow()
     /// The menu bar while the reader's window is open.
     private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
@@ -317,6 +321,7 @@ final class RelayBarComposition: ObservableObject {
     /// everything else, never waiting past the deadline. Whatever did not finish is reported.
     func stop() async {
         stopping = true
+        serverViewerWindow.window?.close()
         if let ending = endReader() { await ending.value }
         pluginsWindow?.close()
         pluginsWindow = nil

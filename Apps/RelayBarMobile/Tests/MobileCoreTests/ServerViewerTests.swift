@@ -1,0 +1,112 @@
+#if os(macOS)
+import Composition
+import Foundation
+import Network
+import OpenSSHTestServer
+import RelayTransport
+import Testing
+@testable import MobileCore
+@testable import MobileUI
+@testable import ServerViewers
+
+/// Send a tap while a second update is pending. An idle desktop sends no more pixels.
+/// A second channel must work after the first viewer exits.
+@Test(.timeLimit(.minutes(1))) func serverViewerOverSSH() async throws {
+  let fixture = try OpenSSHFixture()
+  defer { fixture.cleanup() }
+  try await fixture.start()
+  let session = SSHSession(fixture.configuration())
+  _ = try await session.resume()
+  do {
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+    let listener = try NWListener(using: parameters)
+    defer { listener.cancel() }
+    let welcome = Data("RFB 003.008\n".utf8) + Data([1, 1, 0, 0, 0, 0, 0, 1, 0, 1])
+      + Data(count: 20)
+    let layout = Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 255, 255, 254, 204, 1, 0, 0, 0])
+    let screen = Data([0, 0, 0, 7, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0])
+    let desktop = welcome + layout + screen + Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 12, 34, 56, 0])
+    let sockets = AsyncStream<NWConnection>.makeStream()
+    defer { sockets.continuation.finish() }
+    listener.newConnectionHandler = { socket in
+      socket.start(queue: .global())
+      socket.send(content: desktop, completion: .idempotent)
+      sockets.continuation.yield(socket)
+      DispatchQueue.global().asyncAfter(deadline: .now() + 5) { socket.cancel() }
+    }
+    let port = try await withCheckedThrowingContinuation { (ready: CheckedContinuation<UInt16, Error>) in
+      listener.stateUpdateHandler = { state in
+        switch state {
+        case .ready:
+          listener.stateUpdateHandler = nil
+          ready.resume(returning: listener.port!.rawValue)
+        case .failed(let error):
+          listener.stateUpdateHandler = nil
+          ready.resume(throwing: error)
+        default: break
+        }
+      }
+      listener.start(queue: .global())
+    }
+    #expect(MobileComposition.plugins.serverViewers.contains { $0.id == "vnc" })
+    let connection = ServerConnection.mobile(host: "fixture", opener: session)
+    var accepted = sockets.stream.makeAsyncIterator()
+    for _ in 0..<2 {
+      let pointer = await VNCPointer()
+      async let viewer: Void = connection.open(port) { stream in
+        try await pointer.run(stream, password: "") { image in
+          #expect(image.width == 1 && image.height == 1)
+          #expect(image.dataProvider?.data as Data? == Data([12, 34, 56, 0]))
+          await pointer.setSize(CGSize(width: image.width, height: image.height))
+        }
+      }
+      let socket = try #require(await accepted.next())
+      defer { socket.cancel() }
+      // Banner, authentication, shared flag, pixel format, encodings and three update requests (including layout discovery).
+      let handshake = await receive(socket, count: 88)
+      #expect(handshake.suffix(10) == Data([3, 1, 0, 0, 0, 0, 0, 1, 0, 1]))
+      let start = ContinuousClock.now
+      await MainActor.run {
+        pointer.setEnabled(true)
+        var touch = DesktopTouch.idle
+        touch.begin([.zero], pointer: pointer)
+        touch.end(in: CGSize(width: 1, height: 1), pointer: pointer)
+      }
+      let tap = await receive(socket, count: 12)
+      #expect(tap == Data([5, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0]))
+      print("Idle desktop tap through local SSH in \(start.duration(to: .now))")
+      // Key events and paste share the same writer as the touch. Neither waits for a new frame.
+      await MainActor.run {
+        pointer.keyboard.type("hi")
+        pointer.keyboard.paste("ok")
+      }
+      let input = await receive(socket, count: 74)
+      let key: (UInt8) -> Data = { Data([4, 1, 0, 0, 0, 0, 0, $0, 4, 0, 0, 0, 0, 0, 0, $0]) }
+      let text = key(104) + key(105) + Data([6, 0, 0, 0, 0, 0, 0, 2, 111, 107])
+      let paste = Data([4, 1, 0, 0, 0, 0, 255, 227]) + key(118) + Data([4, 0, 0, 0, 0, 0, 255, 227])
+      #expect(input == text + paste)
+      // Resize must reach the server while the reader is still waiting on an idle frame.
+      await MainActor.run {
+        pointer.resolution.choose(.fixed(VNCSize(1920, 1080)!))
+      }
+      let request = await receive(socket, count: 24)
+      #expect(request == Data([251, 0, 7, 128, 4, 56, 1, 0, 0, 0, 0, 7, 0, 0, 0, 0, 7, 128, 4, 56, 0, 0, 0, 0]))
+      await pointer.finish()
+      try await viewer
+    }
+    await session.suspend()
+  } catch {
+    await session.suspend()
+    throw error
+  }
+}
+
+private func receive(_ socket: NWConnection, count: Int) async -> Data {
+  await withCheckedContinuation { reply in
+    socket.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
+      reply.resume(returning: data ?? Data())
+    }
+  }
+}
+#endif

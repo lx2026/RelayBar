@@ -144,7 +144,7 @@
       let galleryHosts = [profile, idle, failed]
       let states: [UUID: HostState] = [
         profile.id: .connected, idle.id: .idle,
-        failed.id: .failed("Couldn’t reach archive. Check Tailscale is connected, then retry."),
+        failed.id: .failed("Couldn’t reach archive. Check the address and your network. If you use Tailscale, check both devices are connected."),
       ]
       let services = data.pinnedServices?[profile.id] ?? []
       var tabData = data
@@ -179,7 +179,11 @@
             workspace: workspace, fromHome: true, hosts: galleryHosts, states: states,
             query: query, hits: results ?? hits, searchStatus: status))
       }
+      let welcome = AnyView(HostsPage(
+        hosts: [], history: [], states: [:], query: .constant(""), connect: {}, settings: {}, choose: { _ in }))
       let screens: [(String, AnyView)] = [
+        ("FirstHost", welcome), ("DuoFirstHost", welcome), ("PadFirstHost", welcome),
+        ("WideFirstHost", welcome),
         (
           "Settings",
           AnyView(
@@ -404,7 +408,8 @@
           }
           let shot = try await snapshot(study, files: demo, scheme: scheme, selector: "h1",
                                         height: pad ? 850 : 600, width: pad ? 960 : 390, comments: review) { web in
-            await review.attach(web, document: study, literal: false, files: demo)
+            review.connect(demo)
+            await review.pageReady(web, document: study, literal: false)
             find.attach(web, literal: false)
             find.query = query
             let deadline = ContinuousClock.now + .seconds(4)
@@ -422,7 +427,8 @@
           let marks = ReaderFind()
           let marked = try await snapshot(study, files: demo, scheme: scheme, selector: "h1",
                                           height: pad ? 850 : 600, width: pad ? 960 : 390, comments: review) { web in
-            await review.attach(web, document: study, literal: false, files: demo)
+            review.connect(demo)
+            await review.pageReady(web, document: study, literal: false)
             marks.attach(web, literal: false)
             guard await marks.mark(words: bodyResult.words, line: bodyResult.line, document: study, in: web, literal: false) else {
               throw CompositionError("Missing gallery text highlight.")
@@ -613,7 +619,7 @@
             ))
         }
         for (name, view) in variants
-        where ["Home", "LongFolder", "GoCompletion", "Folder", "Browser", "Offer", "Tabs", "Go", "Plugins", "PadPlugins"]
+        where ["FirstHost", "DuoFirstHost", "Home", "LongFolder", "GoCompletion", "Folder", "Browser", "Offer", "Tabs", "Go", "Plugins", "PadPlugins"]
           .contains(name)
         {
           for (suffix, size) in [
@@ -632,12 +638,15 @@
         for (name, view) in variants where only.isEmpty || only.contains(name) {
           let pad = name.hasPrefix("Pad")
           // An iPad in split view: half and two thirds of the 13-inch screen's landscape width.
-          let width = name == "PadPluginsSplitHalf" ? 678 : name == "PadPluginsSplitTwoThirds" ? 900 : pad ? 1376 : 390
-          let height = pad ? 1032 : 844
+          let cover = name.hasPrefix("DuoFirstHost")
+          let wide = name == "WideFirstHost"
+          let width = cover ? 382 : wide ? 916 : name == "PadPluginsSplitHalf" ? 678
+            : name == "PadPluginsSplitTwoThirds" ? 900 : pad ? 1376 : 390
+          let height = cover ? 678 : wide ? 669 : pad ? 1032 : 844
           let sheet = name == "Offer" || name == "FirstConnection"
-          let content = view.padding(.bottom, pad || sheet ? 0 : 30).background(
+          let content = view.padding(.bottom, pad || sheet || cover ? 0 : 30).background(
             name == "FirstConnection" ? HouseColor.panel : HouseColor.paper
-          ).padding(.top, pad ? 24 : 62).frame(width: CGFloat(width), height: CGFloat(height))
+          ).padding(.top, cover ? 0 : pad || wide ? 24 : 62).frame(width: CGFloat(width), height: CGFloat(height))
             .background(HouseColor.paper).foregroundStyle(HouseColor.ink).buttonStyle(.plain)
             .textFieldStyle(.plain)
             .tint(MobileAccent.link).environment(\.colorScheme, scheme).environment(
@@ -767,11 +776,7 @@
       guard let html = doc.html else { throw CompositionError("Missing Markdown page.") }
       let handler = DocumentSchemeHandler(
         path: doc.path, html: "<!doctype html><meta charset=utf-8>" + html, files: files)
-      let config = WKWebViewConfiguration()
-      ReaderFind.install(in: config)
-      comments?.install(in: config)
-      config.websiteDataStore = .nonPersistent()
-      config.defaultWebpagePreferences.allowsContentJavaScript = false
+      let config = ReaderPage.configuration(comments: comments, scripts: false)
       config.setURLSchemeHandler(handler, forURLScheme: "relay-document")
       let size = NSSize(width: width, height: height)
       let window = QuietWindow(size: size)

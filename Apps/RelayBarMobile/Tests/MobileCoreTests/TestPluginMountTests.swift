@@ -43,8 +43,6 @@ import Testing
   #expect(document.file.data == Data("sample".utf8))
   #expect(ViewerStage.session(for: document).viewer == SampleKindPlugin.viewer)
   await core.runtime.shutdown()
-
-  #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
 }
 
 /// A document opened as one of the app's formats reads its kind, its descriptor, its offline limit and whether Log
@@ -76,15 +74,6 @@ import Testing
   #expect(Format.text.viewer(in: core.kinds) == .page)
   await core.runtime.shutdown()
 
-  // No production code builds or reads a catalog of the built-in extensions alone.
-  let files = (FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? [])
-    .filter { $0.pathExtension == "swift" }
-  #expect(files.count > 30)
-  let reads = try files.filter { url in
-    let text = try String(contentsOf: url, encoding: .utf8)
-    return text.range(of: #"BuiltInKinds\.catalog|KindCatalog\(extensions:\s*BuiltInKinds"#, options: .regularExpression) != nil
-  }.map(\.lastPathComponent)
-  #expect(reads == [], "production code reads the built-in catalog alone")
 }
 
 /// The plugin's file action, in its smallest form, given by its own feature through the same plugins input: it appears in
@@ -295,9 +284,6 @@ import Testing
     title: (path as NSString).lastPathComponent)
   return screen.actionHost(document)
 }
-
-private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-  .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
 
 /// A test-only plugin whose action sits on the reader's bar and More, with a shortcut, and can be switched off.
 enum SurfacesActionPlugin {

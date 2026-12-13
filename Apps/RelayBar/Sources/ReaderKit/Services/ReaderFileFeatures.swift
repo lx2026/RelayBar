@@ -249,38 +249,19 @@ final class ReaderExportFeature {
     }
 }
 
-// Local Trash with Undo, Archive and Restore, and export. Each owns its workers and joins a
-// submitted filesystem transaction before it finishes unloading.
-
-struct TrashFeature: Feature {
+/// One local access lifetime. Each operation keeps its own workers and cancellation.
+struct LocalFileActions: Feature {
     @Constant var operations: ReaderLocalFileOperations
     @Constant var history: TrashHistory
-    @Need(ReaderServices.LocalAccess.self) var access
-    @Offer(ReaderServices.Trash.self) var trash
-
-    func run(_ context: FeatureContext) async throws {
-        trash.set(ReaderTrashFeature(context, operations: operations, history: history, access: access))
-    }
-}
-
-struct ArchiveFeature: Feature {
-    @Constant var operations: ReaderLocalFileOperations
-    /// The catalog of the reader's plugins: an archived file is listed as its kind.
     @Constant var kinds: KindCatalog
     @Need(ReaderServices.LocalAccess.self) var access
+    @Offer(ReaderServices.Trash.self) var trash
     @Offer(ReaderServices.Archive.self) var archive
-
-    func run(_ context: FeatureContext) async throws {
-        archive.set(ReaderArchiveFeature(context, operations: operations, kinds: kinds, access: access))
-    }
-}
-
-struct ExportFeature: Feature {
-    @Constant var operations: ReaderLocalFileOperations
-    @Need(ReaderServices.LocalAccess.self) var access
     @Offer(ReaderServices.Export.self) var export
 
     func run(_ context: FeatureContext) async throws {
+        trash.set(ReaderTrashFeature(context, operations: operations, history: history, access: access))
+        archive.set(ReaderArchiveFeature(context, operations: operations, kinds: kinds, access: access))
         export.set(ReaderExportFeature(context, operations: operations, access: access))
     }
 }

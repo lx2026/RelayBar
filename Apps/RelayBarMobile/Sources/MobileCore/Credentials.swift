@@ -109,13 +109,20 @@ package actor EnclaveKeys: KeyProvider {
   }
 }
 
+@MainActor final class LoginDraft {
+  var profile: Profile
+  var identity: Identity?
+  init(_ profile: Profile) { self.profile = profile }
+}
+
 @MainActor package final class SignIn: ObservableObject {
   package enum Prompt: Equatable {
     case trust(Identity)
     case password
   }
   @Published package private(set) var prompt: Prompt?
-  @Published package private(set) var status = "Connecting…"
+  @Published package private(set) var state = HostState.connecting
+  private(set) var draft: LoginDraft?
   private let profiles: () -> [Profile]
   private(set) var failureReason: String?
   private let profile: Profile
@@ -147,16 +154,46 @@ package actor EnclaveKeys: KeyProvider {
   private let savedPassword: (String) throws -> Data?
   init(
     _ profile: Profile, _ pins: PreferenceStore<[String: Identity]>,
-    profiles: @escaping () -> [Profile] = { [] },
+    profiles: @escaping () -> [Profile] = { [] }, draft: LoginDraft? = nil,
     savedPassword: @escaping (String) throws -> Data? = Keychain.read
   ) {
+    self.draft = draft
     self.profiles = profiles
     self.savedPassword = savedPassword
     self.profile = profile
     self.pins = pins
   }
 
-  var pinned: Identity? { pins.value[profile.id.uuidString] }
+  var pinned: Identity? { draft?.identity ?? pins.value[profile.id.uuidString] }
+  private func pin(_ identity: Identity) throws {
+    if let draft { draft.identity = identity }
+    else { try pins.update { $0[profile.id.uuidString] = identity } }
+  }
+
+  /// Only successful SSH authentication creates a profile. Recheck for another
+  /// window that completed sign-in while this one was waiting for a password.
+  func saveIfNew(in preferences: PreferenceStore<Preferences>) throws {
+    guard let draft else { return }
+    guard let identity = draft.identity, decision(identity) == true else {
+      throw CompositionError(failureReason ?? "The host key could not be verified.")
+    }
+    let endpoint = HostEndpoint(profile)
+    if preferences.value.hosts.contains(where: { endpoint.matches($0) && $0.account == profile.account }) {
+      throw CompositionError("This account is already saved. Open it from Hosts.")
+    }
+    try pins.update { $0[profile.id.uuidString] = identity }
+    do {
+      try preferences.update {
+        $0.hosts.append(profile)
+        $0.lastHost = profile.id
+      }
+    } catch {
+      try? pins.update { $0[profile.id.uuidString] = nil }
+      throw error
+    }
+    self.draft = nil
+  }
+
   // Recheck on approval too. Another scene may have pinned this endpoint while the sheet was open.
   private func decision(_ identity: Identity) -> Bool? {
     let host = profile.host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -175,7 +212,7 @@ package actor EnclaveKeys: KeyProvider {
       return pinned == identity
     }
     guard !peers.isEmpty else { return nil }
-    do { try pins.update { $0[profile.id.uuidString] = identity } } catch {
+    do { try pin(identity) } catch {
       failureReason = "Could not save the verified host key."
       return false
     }
@@ -198,13 +235,13 @@ package actor EnclaveKeys: KeyProvider {
       advance()
       throw CompositionError(failureReason ?? "Host key conflict.")
     }
-    try pins.update { $0[profile.id.uuidString] = identity }
+    try pin(identity)
   }
 
   package func trust() throws {
     guard case .trust(let identity, let answer) = queue.first else { return }
     guard decision(identity) != false else { advance(); return }
-    try pins.update { $0[profile.id.uuidString] = identity }
+    try pin(identity)
     queue.removeFirst()
     answer.resume(returning: true)
     advance()
@@ -251,10 +288,10 @@ package actor EnclaveKeys: KeyProvider {
 
   func connected() {
     usedSavedPassword = false
-    status = "Connected"
+    state = .connected
     if let passwordToSave {
       do { try Keychain.save(Data(passwordToSave.utf8), as: profile.id.uuidString) } catch {
-        status = "Connected. Could not save the password."
+        passwordSaveFailed = true
       }
     }
     passwordToSave = nil
@@ -263,10 +300,11 @@ package actor EnclaveKeys: KeyProvider {
   func failed(_ message: String, passwordRefused: Bool) {
     if passwordRefused && usedSavedPassword { try? Keychain.remove(profile.id.uuidString) }
     cancel()
-    status = message
+    state = .failed(message)
   }
 
-  func update(_ status: String) { self.status = status }
+  package private(set) var passwordSaveFailed = false
+  func reconnecting() { state = .connecting }
   func cancel() {
     passwordToSave = nil
     closed = true

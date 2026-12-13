@@ -643,6 +643,10 @@ struct LoadedImageView: View {
       if let image, !failed {
         Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
           .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+          // Cross-fade the entire canvas. A portrait replacing a landscape
+          // also needs to cover the margins of the old picture.
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+          .background(ReaderPalette.paper)
           .opacity(!current && swap.phase == .waiting ? 0 : arrived ? 1 : 0)
       } else if failed && current {
         WorkspaceMessage(symbol: "photo.badge.exclamationmark", title: "Can’t display this image",
@@ -671,7 +675,8 @@ struct LoadedImageView: View {
     .task(id: "\(photo.contentID)|\(maxPixelSize / 64)|\(retry)|\(previews.settingsID(for: photo))") {
       if loadedID != photo.contentID { failed = false }
       swap.show(photo.contentID, ready: loadedID == photo.contentID)
-      try? await Task.sleep(for: .milliseconds(50))
+      // Coalesce requests for sharper copies during live resizing. Opening a file need not wait.
+      if loadedID == photo.contentID { try? await Task.sleep(for: .milliseconds(50)) }
       guard !Task.isCancelled else { return }
       let old = previewSession; previewSession = nil; old?.invalidate(); await old?.close()
       do {

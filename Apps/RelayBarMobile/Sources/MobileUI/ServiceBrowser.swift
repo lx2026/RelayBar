@@ -358,8 +358,28 @@ import WebKit
 #if os(iOS)
   struct ServiceWebView: UIViewRepresentable {
     let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    // NavigationStack can build a destination offscreen while another layout
+    // is showing the same site. Only a mounted container may claim the live view.
+    final class Host: UIView {
+      var page: WKWebView?
+
+      override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, let page, page.superview !== self else { return }
+        page.frame = bounds
+        page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(page)
+      }
+    }
+
+    func makeUIView(context: Context) -> Host {
+      let host = Host()
+      host.page = web
+      return host
+    }
+
+    func updateUIView(_ view: Host, context: Context) {}
   }
 #else
   struct ServiceWebView: NSViewRepresentable {
@@ -422,9 +442,11 @@ struct ServicePage: View {
       } else if let web = browser.web {
         ServiceWebView(web: web).id(ObjectIdentifier(web))
       } else {
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        AfterLoadingWait { ProgressView() }.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-    }.overlay(alignment: .bottom) {
+    }
+    .animation(Motion.movement(), value: finding)
+    .mobileBottomBar {
       if !pad {
         ServiceBar(
           host: profile.host, port: address.port,
@@ -470,7 +492,7 @@ struct ServicePage: View {
               } catch { browser.reason = error.localizedDescription }
             }
           }
-        }.serviceFade()
+        }
       }
     }
     .task(

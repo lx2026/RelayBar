@@ -114,22 +114,6 @@ struct CommentField: NSViewRepresentable {
   }
 }
 
-/// The quoted passage, as the list and the editor show it.
-struct CommentQuoteView: View {
-  let text: String
-  var lines = 3
-  var body: some View {
-    Text(text)
-      .font(.system(size: 12)).italic()
-      .foregroundStyle(ReaderPalette.muted)
-      .lineLimit(lines).truncationMode(.tail)
-      .padding(.leading, 8)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1).fill(ReaderPalette.amber.opacity(0.7)).frame(width: 2) }
-      .accessibilityLabel("Passage: \(text)")
-  }
-}
-
 /// The editor a new comment is written in: a small card beside its passage, with the quote on one line and a field
 /// that grows from two lines to eight. What is typed stays with the passage until Cancel or Save.
 struct CommentEditor: View {
@@ -138,7 +122,7 @@ struct CommentEditor: View {
   var body: some View {
     let text = Binding(get: { comments.draft?.text ?? "" }, set: { value in if comments.draft?.text != value { comments.draft?.text = value } })
     VStack(alignment: .leading, spacing: 8) {
-      CommentQuoteView(text: comments.draft?.quote.exact ?? "", lines: 1)
+      CommentPassage(text: comments.draft?.quote.exact ?? "", lines: 1, compact: true)
       CommentEditorBox(text: text, comments: comments, save: save, cancel: comments.cancelDraft, lines: 2...8)
       if let message = comments.message {
         Text(message).font(.system(size: 11)).foregroundStyle(ReaderPalette.red).fixedSize(horizontal: false, vertical: true)
@@ -323,7 +307,7 @@ struct CommentRow: View {
   var body: some View {
     let comment = entry.comment
     VStack(alignment: .leading, spacing: 6) {
-      CommentQuoteView(text: comment.quote.exact, lines: 2)
+      CommentPassage(text: comment.quote.exact, lines: 2, compact: true)
       if editing {
         CommentEditorBox(text: $text, comments: comments, save: save, cancel: { editing = false; comments.returnFocusToDocument() })
         HStack {
@@ -357,16 +341,7 @@ struct CommentRow: View {
           .disabled(comments.saving)
         }
       }
-      ForEach(Array(comment.replies.enumerated()), id: \.offset) { _, reply in
-        VStack(alignment: .leading, spacing: 2) {
-          Text(CommentPageReport.replyHeader(for: reply, formatDate: Self.time))
-            .font(.system(size: 11, weight: .medium)).foregroundStyle(ReaderPalette.muted)
-          Text(String(reply.body.prefix(CommentsFile.maximumBody))).font(.system(size: 12)).foregroundStyle(ReaderPalette.ink)
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-        }
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) { Rectangle().fill(ReaderPalette.line).frame(width: 1) }
-      }
+      CommentReplies(comment.replies, compact: true, formatDate: Self.time)
     }
     .padding(.horizontal, 16).padding(.vertical, 12)
     .background(comments.chosen == comment.id ? ReaderPalette.fill : .clear)

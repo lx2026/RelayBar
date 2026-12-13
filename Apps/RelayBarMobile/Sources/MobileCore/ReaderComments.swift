@@ -1,6 +1,6 @@
-import PreviewSupport
 import Combine
 import DocumentReview
+import HouseStyle
 import ReaderCore
 import WebKit
 
@@ -29,12 +29,9 @@ extension ReadDocument {
   private weak var web: WKWebView?
   private var url: URL?
   private var page: (document: ReadDocument, literal: Bool)?
-  private var reattach: Task<Void, Never>?
-  private var mapper: CommentLineMapper?
-  private var files: (any ReviewFiles)?
-  private var path = ""
-  private var facts = CommentDocumentFacts(name: "")
-  private var source = false
+  private(set) var reattach: Task<Void, Never>?
+  private var session: CommentSession?
+  private var path: String { page?.document.path ?? "" }
   private var revision = 0
   @Published package private(set) var located: [String: CommentLineRange] = [:]
   /// Where the host keeps comments while its files are reachable: the Comments button shows then.
@@ -49,27 +46,17 @@ extension ReadDocument {
     }
   }
 
-  /// The host's files, or nil while they cannot be reached; `changed` drops the page when the host connection changed.
-  /// Re-attaches the already-loaded page when access arrives after `pageReady` or changes identity.
+  /// A different service invalidates pending page work, even if the reader stays on the same document.
   package func connect(_ files: (any ReviewFiles)?, changed: Bool = false) {
-    if Self.same(connected, files) && !changed { return }
-    if files == nil {
-      if connected != nil || self.files != nil { disconnect() }
-      if connected != nil { connected = nil }
-      return
-    }
-    if changed { disconnect() }
+    guard changed || !Self.same(connected, files) else { return }
+    if connected != nil { disconnect() }
     connected = files
-    if let files, let web, let page {
-      reattach?.cancel()
-      reattach = Task { [weak self, weak web] in
-        guard let self, let web else { return }
-        await self.attach(web, document: page.document, literal: page.literal, files: files)
-      }
+    guard files != nil, let web, let page else { return }
+    let token = revision
+    reattach = Task { [weak self, weak web] in
+      guard let self, let web, !Task.isCancelled, token == revision else { return }
+      await pageReady(web, document: page.document, literal: page.literal)
     }
-  }
-  package func pageReady(_ web: WKWebView, document: ReadDocument, literal: Bool) async {
-    await attach(web, document: document, literal: literal, files: connected)
   }
 
   package func show(_ file: ViewerFile?) {
@@ -89,39 +76,36 @@ extension ReadDocument {
   package func canComment(_ context: FileActionContext) -> Bool { true }
   package func comment(_ context: FileActionContext) { begin() }
 
-  package func install(in config: WKWebViewConfiguration) {
-    config.userContentController.add(self, contentWorld: .defaultClient, name: CommentsScript.message)
-    config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
-                                                            forMainFrameOnly: true, in: .defaultClient))
-  }
-
-  package func attach(_ web: WKWebView, document: ReadDocument, literal: Bool, files: (any ReviewFiles)?) async {
+  package func pageReady(_ web: WKWebView, document: ReadDocument, literal: Bool) async {
     revision += 1
     let token = revision
     selection = nil
     draft = nil
-    mapper = nil
+    if page?.document.id != document.id {
+      entries = []
+      chosen = nil
+      issue = nil
+      unreadable = false
+    }
+    session = nil
     self.web = web
     url = web.url
     page = (document, literal)
-    self.files = files
-    path = document.path
-    source = literal && document.html != nil
-    guard files != nil else { entries = []; changed = []; return }
-    let prepared = await Task.detached {
-      let kind: CommentPageKind = literal ? .text : document.positionedSource.map { .markdown(positioned: $0) } ?? .html
-      let digest = ContentDigest.sha256Hex(document.file.data)
-      return (CommentLineMapper(text: document.source, kind: kind), CommentDocumentFacts(
-        name: (document.path as NSString).lastPathComponent, sha256: digest,
-        modified: document.file.stamp.modified.map { Date(timeIntervalSince1970: Double($0)) }))
-    }.value
-    guard token == revision else { return }
-    (mapper, facts) = prepared
+    located = [:]
+    changed = []
+    guard connected != nil else { return }
+    let kind: CommentPageKind = literal ? .text : document.positionedSource.map { .markdown(positioned: $0) } ?? .html
+    let prepared = await CommentSession(id: document.id, path: document.path, data: document.file.data,
+      source: document.source, kind: kind, shown: literal && document.html != nil ? .source : .rendered,
+      modified: document.file.stamp.modified.map { Date(timeIntervalSince1970: Double($0)) })
+    guard token == revision, !Task.isCancelled else { return }
+    session = prepared
     await refresh()
   }
 
   package func refresh() async {
-    guard let files, mapper != nil, !saving else { return }
+    guard let files = connected, session != nil, !saving else { return }
+    revision += 1
     let token = revision
     do {
       let file = try await files.comments(for: path)
@@ -139,20 +123,18 @@ extension ReadDocument {
   }
 
   private func locate() async {
-    guard let web, let mapper else { return }
+    guard let web, let session else { return }
     let token = revision, comments = entries
-    let shown: CommentView = source ? .source : .rendered
-    let anchors = CommentPageReport.anchors(for: comments, shown: shown, mapper: mapper)
-    let reply = try? await web.callAsyncJavaScript("return window.readerComments.locate(anchors)",
-      arguments: ["anchors": anchors], in: nil, contentWorld: .defaultClient)
-    guard token == revision, comments == entries, let results = reply as? [[String: Any]] else { return }
-    let parsed = CommentPageReport.locateResults(results, comments: comments, mapper: mapper)
-    changed = Set(comments.map(\.id)).subtracting(parsed.found)
-    located = parsed.located
+    let result = await session.locate(comments, chosen: chosen) { script, arguments in
+      try? await web.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .defaultClient)
+    }
+    guard token == revision, comments == entries, let result else { return }
+    changed = result.changed
+    located = result.located
   }
 
   package func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-    guard files != nil, message.world == .defaultClient, message.name == CommentsScript.message,
+    guard connected != nil, session != nil, message.world == .defaultClient, message.name == CommentsScript.message,
           message.webView === web, message.frameInfo.isMainFrame, let url, message.frameInfo.request.url == url,
           let body = message.body as? [String: Any] else { return }
     receive(body)
@@ -169,13 +151,16 @@ extension ReadDocument {
     }
   }
 
-  package func disconnect() {
+  private func disconnect() {
     reattach?.cancel()
     reattach = nil
     revision += 1
     let token = revision
-    files = nil
-    mapper = nil
+    issue = nil
+    unreadable = false
+    located = [:]
+    chosen = nil
+    session = nil
     draft = nil
     selection = nil
     entries = []
@@ -197,20 +182,29 @@ extension ReadDocument {
     else { draft = selection }
   }
   package func add(_ body: String) async -> Bool {
-    guard let draft else { return false }
-    let item = ReaderComment(body: body, quote: draft.quote, lines: mapper?.lines(for: draft.place, quote: draft.quote.exact),
-                            view: source ? .source : .rendered, position: draft.position)
+    guard let draft, let session else { return false }
+    let item = session.comment(body, quote: draft.quote, place: draft.place, position: draft.position)
     return await save(.add(item))
   }
 
   @discardableResult package func save(_ change: CommentChange) async -> Bool {
-    guard let files, !saving, !unreadable else { return false }
+    guard let files = connected, let session, !saving, !unreadable else { return false }
     saving = true
     revision += 1
     let token = revision
-    defer { saving = false }
+    defer {
+      saving = false
+      if token != revision, self.session != nil {
+        // The new page could not refresh while this write was pending.
+        let current = revision
+        Task { [weak self] in
+          guard let self, current == revision else { return }
+          await refresh()
+        }
+      }
+    }
     do {
-      let file = try await files.apply(change, for: path, facts: facts, lines: located)
+      let file = try await files.apply(change, for: path, facts: session.facts, lines: located)
       guard revision == token else { return true }
       entries = file.comments
       draft = nil
@@ -235,6 +229,20 @@ import UIKit
 /// The reader's web view: its selection menu carries Comment while comments are active on the host.
 package final class ReviewWebView: WKWebView {
   package weak var comments: ReaderComments?
+  private var motion: AnyCancellable?
+
+  package override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window != nil else { motion = nil; return }
+    motion = NotificationCenter.default.publisher(for: Motion.didChangeNotification)
+      .sink { [weak self] _ in self?.applyPageMotion() }
+    if url != nil { applyPageMotion() }
+  }
+
+  private func applyPageMotion() {
+    evaluateJavaScript(Motion.pageScript, in: nil, in: .defaultClient) { _ in }
+  }
+
   package override func buildMenu(with builder: any UIMenuBuilder) {
     super.buildMenu(with: builder)
     guard let comments, comments.canContextComment else { return }

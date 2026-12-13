@@ -229,11 +229,7 @@ private struct FakeConnection: HostConnection {
     do {
       await core.runtime.settled()
       let prefs = core.profiles
-      try prefs.update {
-        $0.hosts.append(profile)
-        $0.lastHost = profile.id
-      }
-      core.demand.show(profile.id, in: scene)
+      core.demand.show(profile.id, in: scene, draft: profile)
       let auth = try await waitFor {
         core.runtime.service(AuthenticationPort.self, realm: profile.realm)
       }
@@ -244,9 +240,13 @@ private struct FakeConnection: HostConnection {
         return nil
       }
       #expect(failure == KeychainReadError.locked.localizedDescription)
+      #expect(prefs.value.hosts.isEmpty && prefs.value.lastHost == nil)
+      #expect(core.trust.value.isEmpty)
       await keys.unlock()
       try core.retry(profile.id)
       let reader = try await waitFor { core.runtime.service(Readers.self, realm: profile.realm) }
+      #expect(prefs.value.hosts == [profile] && prefs.value.lastHost == profile.id)
+      #expect(core.trust.value[profile.id.uuidString] != nil)
       let files = try #require(core.runtime.service(Files.self, realm: profile.realm))
       try await verifyReviewFiles(files, url: url)
       #expect(

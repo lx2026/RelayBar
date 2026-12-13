@@ -138,6 +138,79 @@ final class MotionFrameTests: XCTestCase {
     }
   }
 
+  func testLibraryIconsKeepTheirDetailOnSelectionAndUsePluginSymbols() throws {
+    let names = ["folder", "doc", "doc.text", "doc.richtext", "chevron.left.forwardslash.chevron.right",
+                 "photo", "film", "server.rack", "globe", "display", "house", "safari"]
+    let sheet = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 72 * names.count, pixelsHigh: 216,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: sheet)
+    // NSImage caches its TIFF export. Draw the same instance again as an open row would.
+    let original = HousePalette.form
+    defer { HousePalette.apply(original) }
+    let folder = try XCTUnwrap(LibraryIcon.image("folder"))
+    let appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+    func redraw(_ form: HouseForm) throws -> Data {
+      HousePalette.apply(form)
+      let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      NSGraphicsContext.current = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+      appearance.performAsCurrentDrawingAppearance {
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: bitmap.size).fill()
+        folder.draw(in: NSRect(origin: .zero, size: bitmap.size))
+      }
+      return Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+    }
+    let paper = try redraw(.paper)
+    XCTAssertNotEqual(paper, try redraw(.standard))
+    XCTAssertEqual(paper, try redraw(.paper))
+
+    for (index, name) in names.enumerated() {
+      let image = try XCTUnwrap(LibraryIcon.image(name))
+      let selected = try XCTUnwrap(LibraryIcon.image(name, selected: true))
+      XCTAssertTrue(image === LibraryIcon.image(name))
+      XCTAssertTrue(selected === LibraryIcon.image(name, selected: true))
+      XCTAssertNotEqual(image.tiffRepresentation, selected.tiffRepresentation, name)
+      for row in 0..<3 {
+        let area = NSRect(x: index * 72, y: row * 72, width: 72, height: 72)
+        let appearance = try XCTUnwrap(NSAppearance(named: row == 1 ? .darkAqua : .aqua))
+        let inset: CGFloat = row == 2 ? 8 : 20
+        let mark = try XCTUnwrap(LibraryIcon.image(name, size: row == 2 ? 28 : 16, selected: row == 0))
+        appearance.performAsCurrentDrawingAppearance {
+          (row == 0 ? NSColor.selectedContentBackgroundColor : HousePalette.paper.nsColor).setFill()
+          area.fill()
+          mark.draw(in: area.insetBy(dx: inset, dy: inset))
+        }
+        // Both sizes of the mark must keep its contrast at 16 pt in the sidebar and 28 pt in a mobile row.
+        let x = Int(area.midX), y = sheet.pixelsHigh - Int(area.midY)
+        let radius = Int(36 - inset)
+        let samples = stride(from: -radius, through: radius, by: 1)
+        let tones = try samples.flatMap { dy in
+          try samples.map { dx in
+            try XCTUnwrap(sheet.colorAt(x: x + dx, y: y + dy)?.usingColorSpace(.genericGray)).whiteComponent
+          }
+        }
+        let range = try XCTUnwrap(tones.max()) - XCTUnwrap(tones.min())
+        XCTAssertGreaterThan(range, 0.25, "\(name) row \(row)")
+      }
+    }
+    XCTAssertTrue(LibraryIcon.image("network") === LibraryIcon.image("globe"))
+    XCTAssertTrue(LibraryIcon.image("play.rectangle") === LibraryIcon.image("film"))
+    let fallback = try XCTUnwrap(NSImage(systemSymbolName: "music.note", accessibilityDescription: nil))
+    XCTAssertEqual(try XCTUnwrap(LibraryIcon.image("music.note")).tiffRepresentation, fallback.tiffRepresentation)
+    if let path = ProcessInfo.processInfo.environment["MOTION_FRAMES_DIR"], !path.isEmpty {
+      let directory = URL(filePath: path, directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try sheet.representation(using: .png, properties: [:])?.write(to: directory.appending(path: "artwork.png"))
+    }
+  }
+
   func testRecordTheReadersMotion() async throws {
     guard let path = ProcessInfo.processInfo.environment["MOTION_FRAMES_DIR"], !path.isEmpty else {
       throw XCTSkip("Set MOTION_FRAMES_DIR to record the reader's motion.")
@@ -251,6 +324,7 @@ final class MotionFrameTests: XCTestCase {
       }
     }
 
+    let imagesOnly = ProcessInfo.processInfo.environment["MOTION_IMAGES_ONLY"] == "1"
     for (setting, settingName) in [(Motion.Setting.full, "full"), (.reduced, "reduced")] {
       Motion.setting = setting
       for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -259,6 +333,7 @@ final class MotionFrameTests: XCTestCase {
         store.showFile(try photo("Harbour.png"))
         try await settle()
         try await record("image-\(tag)") { store.showFile(try! photo("Cliff.png")) }
+        if imagesOnly { continue }
         try await settle()
         let first = try photo("First.md")
         try await record("kind-\(tag)", span: .milliseconds(900),

@@ -76,10 +76,36 @@ final class StoreObservationTests: XCTestCase {
     XCTAssertEqual(scanCount.value, beforeScan, "search keystroke must not redraw scan status")
   }
 
+  func testIncrementalScanExtendsAnAlreadyUsedIndex() async throws {
+    let store = LibraryStore()
+    let root = UUID()
+    let batches = (0..<200).map { batch in
+      (0..<100).map { item in searchItem("folder-\(batch)/file-\(item).md", rootID: root) }
+    }
+    let selected = batches[0][0]
+    store.photos = [selected]
+    store.selectionID = selected.id
+    let started = ContinuousClock.now
+    for batch in batches.dropFirst() {
+      store.appendScanFiles(batch, scopeStable: true)
+      let last = try XCTUnwrap(batch.last)
+      XCTAssertEqual(store.libraryPhoto(last.id), last)
+      XCTAssertEqual(store.selectedPhoto, selected)
+    }
+    print("Incremental scan, 199 batches of 100 with warm lookup:", started.duration(to: .now))
+    XCTAssertEqual(store.photos.count, 19_901)
+    store.photos = []
+    store.appendScanFiles(batches[0], scopeStable: true)
+    XCTAssertEqual(store.selectedPhoto, selected, "A selected file may reappear in a later batch")
+    await store.shutdown()
+  }
+
   func testScanBatchDoesNotRedrawViewerOrSearchOrStrip() async throws {
     let root = try makeSearchLibrary(self, ["alpha.md": "# Alpha", "beta.md": "# Beta"])
     let (store, _) = try await openSearchStore(self, root)
 
+    let selected = try XCTUnwrap(store.photos.first)
+    store.selectionID = selected.id
     let scanCount = Counter(), viewerCount = Counter(), searchCount = Counter(), stripCount = Counter()
     let (_, host) = mount(HStack {
       ProbeView(counter: scanCount) { _ = store.libraryScan; _ = store.scannedFolderCount }
@@ -94,6 +120,7 @@ final class StoreObservationTests: XCTestCase {
     let beforeSearch = searchCount.value
     let beforeStrip = stripCount.value
 
+    store.appendScanFiles([searchItem("other/extra.md", rootID: selected.rootID)], scopeStable: true)
     store.scannedFolderCount += 1
     var nextScan = store.libraryScan
     nextScan.folders += 5
@@ -109,6 +136,23 @@ final class StoreObservationTests: XCTestCase {
     XCTAssertEqual(viewerCount.value, beforeViewer, "scan batch must not redraw viewer")
     XCTAssertEqual(searchCount.value, beforeSearch, "scan batch must not redraw search field")
     XCTAssertEqual(stripCount.value, beforeStrip, "scan batch must not redraw operation strip")
+    XCTAssertEqual(store.selectedPhoto, selected)
+
+    var replacement = selected
+    replacement.companionOwnerID = "new-owner"
+    store.photos = [replacement]
+    try await waitUntil(failing: "viewer missed a changed selection") {
+      host.layoutSubtreeIfNeeded()
+      return viewerCount.value > beforeViewer
+    }
+    XCTAssertEqual(store.selectedPhoto, replacement)
+    let replaced = viewerCount.value
+    store.photos = []
+    try await waitUntil(failing: "viewer missed the removal") {
+      host.layoutSubtreeIfNeeded()
+      return viewerCount.value > replaced
+    }
+    XCTAssertNil(store.selectedPhoto)
   }
 
   func testTransferAndOperationTicksOnlyRedrawOperationStrip() async throws {

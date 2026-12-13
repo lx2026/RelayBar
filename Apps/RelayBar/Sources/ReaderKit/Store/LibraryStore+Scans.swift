@@ -534,21 +534,11 @@ extension LibraryStore {
       if !scopeStable { scopeChanged(); search.filesChanged() }
       return
     }
-    var indexes = photoIndexCache
-    photoIndexCache = nil
     let previous = listedCache.map { scopeStable ? $0 : listed($0, alreadySorted: true) }
     let retainsScope = previous?.count == listedCache?.count
     let oldCounts = retainsScope ? kindCountsCache : nil
     let oldFileCount = retainsScope ? folderFileCountCache : nil
-    let start = photos.count
-    photos.append(contentsOf: added)
-    if indexes != nil {
-      for (i, photo) in added.enumerated() {
-        if indexes!.byID[photo.id] == nil { indexes!.byID[photo.id] = start + i }
-        indexes!.byFolder[photo.folderRelativePath, default: []].append(start + i)
-      }
-      photoIndexCache = indexes
-    }
+    appendLocalFiles(added)
     guard let previous else { return }
     let delta = listed(added)
     if let oldFileCount {

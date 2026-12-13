@@ -50,7 +50,7 @@ final class LibraryFeatureTests: XCTestCase {
         await store.shutdown()
     }
 
-    func testFavoriteWithdrawalPreservesRecordsAndDoesNotRestartCatalogOrScanner() async throws {
+    func testStoppedCatalogRejectsFavoriteWritesAndKeepsSavedRecords() async throws {
         let root = try folder(), model = try container(), defaults = defaults()
         let store = LibraryStore(defaults: defaults)
         await store.start(modelContext: model.mainContext)
@@ -58,32 +58,30 @@ final class LibraryFeatureTests: XCTestCase {
         let photo = try XCTUnwrap(store.selectedPhoto), feature = try XCTUnwrap(store.previews.library.favorites)
         store.toggleFavorite()
         XCTAssertTrue(store.isFavorite(photo))
-        let catalog = store.previews.active("library.catalog")?.generation
-        let scanner = store.previews.active("library.scanning")?.generation
-        try await store.previews.exclude("library.favorites", true)
+        await store.shutdown()
         XCTAssertFalse(store.canFavorite)
         store.toggleFavorite()
         do { try feature.set([photo], favorite: false); XCTFail("Retired favorite service wrote the catalog") } catch {}
         let saved = try model.mainContext.fetch(FetchDescriptor<FavoriteRecord>())
         XCTAssertEqual(saved.count, 1); XCTAssertTrue(saved[0].isFavorite)
-        XCTAssertEqual(store.previews.active("library.catalog")?.generation, catalog)
-        XCTAssertEqual(store.previews.active("library.scanning")?.generation, scanner)
-        try await store.previews.exclude("library.favorites", false)
-        XCTAssertTrue(store.canFavorite)
-        XCTAssertTrue(store.isFavorite(photo))
-        store.toggleFavorite()
+        let reopened = LibraryStore(defaults: defaults)
+        await reopened.start(modelContext: model.mainContext)
+        await reopened.openRoot(root)
+        XCTAssertTrue(reopened.canFavorite)
+        XCTAssertTrue(reopened.isFavorite(photo))
+        reopened.toggleFavorite()
         XCTAssertFalse(saved[0].isFavorite)
-        store.removeRecent(photo.rootID)
-        XCTAssertTrue(store.recentFolders.isEmpty)
+        reopened.removeRecent(photo.rootID)
+        XCTAssertTrue(reopened.recentFolders.isEmpty)
         XCTAssertEqual(try model.mainContext.fetch(FetchDescriptor<LibraryRootRecord>()).count, 1)
-        await store.shutdown()
+        await reopened.shutdown()
     }
 
     func testScannerWithdrawalRejectsWarmReadsAndReenableRestoresWatching() async throws {
         let root = try folder(), model = try container(), store = LibraryStore(defaults: defaults())
         await store.start(modelContext: model.mainContext)
         await store.openRoot(root)
-        let old = try XCTUnwrap(store.localFolders), favorite = store.previews.active("library.favorites")?.generation
+        let old = try XCTUnwrap(store.localFolders), catalog = store.previews.active("library.catalog")?.generation
         XCTAssertFalse(old.results.isEmpty)
         try await store.previews.exclude("library.scanning", true)
         XCTAssertTrue(old.isStopped)
@@ -96,7 +94,7 @@ final class LibraryFeatureTests: XCTestCase {
         try await waitFor { current.results[""] != nil }
         try Data("new asset".utf8).write(to: root.appendingPathComponent("b.jpg"))
         try await waitFor { store.photos.contains { $0.name == "b.jpg" } }
-        XCTAssertEqual(store.previews.active("library.favorites")?.generation, favorite)
+        XCTAssertEqual(store.previews.active("library.catalog")?.generation, catalog)
         await store.shutdown()
         XCTAssertTrue(current.isStopped)
     }
@@ -166,7 +164,7 @@ final class LibraryFeatureTests: XCTestCase {
         try await store.previews.exclude("library.catalog", true)
         XCTAssertFalse(store.canOpenLocalFolder)
         XCTAssertFalse(store.previews.library.canScan)
-        XCTAssertTrue(store.previews.library.canFavorite)
+        XCTAssertFalse(store.previews.library.canFavorite)
         do { _ = try catalog.open(second); XCTFail("Retired catalog created a bookmark") } catch {}
         XCTAssertEqual(try model.mainContext.fetch(FetchDescriptor<LibraryRootRecord>()).count, 1)
         XCTAssertEqual(records[0].bookmarkData, bookmark)

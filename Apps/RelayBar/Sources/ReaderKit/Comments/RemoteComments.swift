@@ -12,6 +12,9 @@ import Foundation
 }
 
 @MainActor final class ReaderRemoteComments: DocumentCommentServing {
+  private struct Conflict: LocalizedError {
+    var errorDescription: String? { "Comments changed again on the host. Review them and retry." }
+  }
   private let context: FeatureContext
   private let session: any RemoteReviewing
   var isActive: Bool { context.isActive }
@@ -40,19 +43,17 @@ import Foundation
              lines: [String: CommentLineRange]) async throws -> CommentsSnapshot {
     guard let library = target.remote else { throw CancellationError() }
     return try await context.perform { [self] in
-      for _ in 0..<2 {
-        let before = try await readFile(target)
+      try await CommentsFile.saving(change, document: document, lines: lines) {
+        let before = try await self.readFile(target)
         guard before.state != .unreadable else { throw CommentsError.unreadable }
-        let (file, encoded) = try CommentsFile.mutated(from: before.state.file, applying: change,
-                                                       document: document, lines: lines)
-        let text = String(decoding: encoded, as: UTF8.self)
-        try Task.checkCancellation()
-        let saved = try await session.comments(library, path: target.path, text: text, expected: before.stamp ?? "none")
-        if saved.conflict == true { continue }
+        return (before.state.file, before.stamp ?? "none")
+      } write: { data, version, file in
+        let saved = try await self.session.comments(library, path: target.path,
+          text: String(decoding: data, as: UTF8.self), expected: version)
+        if saved.conflict == true { throw Conflict() }
         guard let stamp = saved.fingerprint else { throw HostError("The host did not confirm the comment save.") }
         return CommentsSnapshot(state: .readable(file), stamp: stamp)
-      }
-      throw HostError("Comments changed again on the host. Review them and retry.")
+      } conflict: { $0 is Conflict }
     }
   }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct RelayBarRootView: View {
     @EnvironmentObject private var store: TunnelStore
+    @Environment(KeepAwake.self) private var awake: KeepAwake?
     @State private var screen: Screen = .list
     private let onRemoteFiles: () -> Void
     private let onSettings: () -> Void
@@ -12,6 +13,7 @@ struct RelayBarRootView: View {
 
     private enum Screen {
         case list
+        case awake
         case editor(Tunnel?)
         var isList: Bool { if case .list = self { true } else { false } }
     }
@@ -27,13 +29,19 @@ struct RelayBarRootView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             switch screen {
+            case .awake:
+                if let awake {
+                    KeepAwakePanel(session: awake, back: { screen = .list })
+                        .transition(.opacity)
+                }
             case .list:
                 TunnelListView(
                     serviceLabels: serviceLabels,
                     onAdd: { screen = .editor(nil) },
                     onEdit: { screen = .editor($0) },
+                    onAwake: { screen = .awake },
                     onRemoteFiles: onRemoteFiles,
                     onSettings: onSettings
                 )
@@ -57,6 +65,7 @@ struct RelayBarRootView: View {
         }
         // The list gives way to the editor, and back, with a short cross-fade (Task 119).
         .animation(Motion.fade(Motion.state), value: screen.isList)
+        .onChange(of: awake == nil) { if awake == nil, case .awake = screen { screen = .list } }
         .frame(width: RelayBarPopoverLayout.width, height: RelayBarPopoverLayout.height)
         .foregroundStyle(HouseColor.ink)
         .background(HouseColor.paper)
@@ -201,9 +210,11 @@ extension EnvironmentValues {
 
 private struct TunnelListView: View {
     @EnvironmentObject private var store: TunnelStore
+    @Environment(KeepAwake.self) private var awake: KeepAwake?
     let serviceLabels: [UUID: ServiceLabel]
     let onAdd: () -> Void
     let onEdit: (Tunnel) -> Void
+    let onAwake: () -> Void
     let onRemoteFiles: () -> Void
     let onSettings: () -> Void
 
@@ -323,6 +334,8 @@ private struct TunnelListView: View {
                     .font(.system(size: 13, weight: .semibold))
                 if let activity = summary.activity {
                     Text(activity)
+                        .contentTransition(.opacity)
+                        .animation(Motion.fade(Motion.state), value: activity)
                         .font(.system(size: 12))
                         .foregroundStyle(HouseColor.muted)
                 }
@@ -407,15 +420,17 @@ private struct TunnelListView: View {
         HStack(spacing: 0) {
             Button(action: onRemoteFiles) {
                 HStack(spacing: 7) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 13))
-                        .frame(width: 16, height: 16)
+                    LibraryIcon("folder", size: 16)
                     Text("Remote Files…")
                 }
             }
             .buttonStyle(PopoverTextButtonStyle())
             .help(RelayBarPopoverLayout.remoteFilesHelp)
             .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
+
+            ServerViewerShortcut(store: store)
+
+            if let awake { KeepAwakeShortcut(session: awake, open: onAwake) }
 
             Spacer(minLength: 0)
 
@@ -427,6 +442,7 @@ private struct TunnelListView: View {
 }
 
 private struct TunnelRow: View {
+    @Environment(\.serverViewerMenu) private var serverViewers
     let tunnel: Tunnel
     let phase: TunnelPhase
     let runtimePorts: [UUID: Int]
@@ -485,6 +501,7 @@ private struct TunnelRow: View {
             RoundedRectangle(cornerRadius: RelayBarPopoverLayout.rowCornerRadius, style: .continuous)
                 .fill(isHighlighted || isNamingNewGroup
                     ? HouseColor.fill : .clear)
+                .animation(Motion.fade(Motion.state), value: isHighlighted)
         )
         .onHover { isHovered = $0 }
         .clearingHoverWhenWindowResignsKey($isHovered)
@@ -509,6 +526,7 @@ private struct TunnelRow: View {
                 actions
                     .offset(x: Self.actionTrailingOverlap)
                     .opacity(isRevealed ? 1 : 0.001)
+                    .animation(Motion.fade(Motion.state), value: isRevealed)
             }
 
             TunnelSwitch(name: tunnel.displayName, isActive: isActive, onToggle: onToggle)
@@ -537,6 +555,8 @@ private struct TunnelRow: View {
             Text(" · " + detail.text)
                 .font(.system(size: 11))
                 .foregroundStyle(color(for: detail.tone))
+                .contentTransition(.opacity)
+                .animation(Motion.fade(Motion.state), value: detail.text)
                 .truncationMode(.tail)
                 .help(detail.help)
                 .accessibilityLabel(detail.spokenText)
@@ -575,40 +595,12 @@ private struct TunnelRow: View {
 
     @ViewBuilder
     private var rowMenu: some View {
-        ForEach(Array(tunnel.rules.enumerated()), id: \.element.id) { index, rule in
-            Menu(ruleMenuTitle(rule, index: index)) {
-                if rule.localBrowserURL != nil {
-                    Button("Open Website", systemImage: "safari") {
-                        onOpenRule(rule.id)
-                    }
-                }
-
-                if let endpoint = rule.copyableListenEndpoint(
-                    runtimePort: runtimePorts[rule.id]
-                ) {
-                    Button("Copy \(copyLabel(for: rule))", systemImage: "doc.on.doc") {
-                        copy(endpoint)
-                    }
-                } else if rule.listen.tcp?.port == 0 {
-                    Button("Allocated port available while running") {}
-                        .disabled(true)
-                }
-
-                if
-                    rule.kind == .remoteDynamic,
-                    let policy = tunnel.reverseSOCKSPolicy
-                {
-                    Button("Destinations: \(policy.displayText)") {}
-                        .disabled(true)
-                }
-
-                // Offered from the rule's shape alone. Probing the
-                // filesystem here would put a stat in a body that
-                // re-evaluates on every phase change.
-                if let path = rule.createdLocalSocketPath {
-                    Button("Reveal Local Socket", systemImage: "finder") {
-                        revealSocket(at: path)
-                    }
+        if tunnel.rules.count == 1, let rule = tunnel.rules.first {
+            ruleActions(rule)
+        } else {
+            ForEach(tunnel.rules) { rule in
+                Menu(rule.menuTitle(runtimePort: runtimePorts[rule.id], name: serviceLabels[rule.id]?.name)) {
+                    ruleActions(rule)
                 }
             }
         }
@@ -683,10 +675,49 @@ private struct TunnelRow: View {
         return serviceLabels[rule.id]
     }
 
-    private func ruleMenuTitle(_ rule: ForwardingRule, index: Int) -> String {
-        let title = "Rule \(index + 1) · \(rule.kind.label)"
-        guard let name = serviceLabels[rule.id]?.name else { return title }
-        return "\(title) · \(name)"
+    @ViewBuilder
+    private func ruleActions(_ rule: ForwardingRule) -> some View {
+        if rule.localBrowserURL != nil {
+            Button("Open in Browser", systemImage: "safari") {
+                onOpenRule(rule.id)
+            }
+        }
+
+        if rule.viewerEndpoint != nil {
+            ForEach(serverViewers.viewers) { viewer in
+                Button("Open " + viewer.title, systemImage: viewer.symbol) {
+                    serverViewers.open(viewer, tunnel, rule)
+                }.disabled(phase != .running)
+            }
+        }
+
+        if let endpoint = rule.copyableListenEndpoint(
+            runtimePort: runtimePorts[rule.id]
+        ) {
+            Button("Copy \(copyLabel(for: rule))", systemImage: "doc.on.doc") {
+                copy(endpoint)
+            }
+        } else if rule.listen.tcp?.port == 0 {
+            Button("Allocated port available while running") {}
+                .disabled(true)
+        }
+
+        if
+            rule.kind == .remoteDynamic,
+            let policy = tunnel.reverseSOCKSPolicy
+        {
+            Button("Destinations: \(policy.displayText)") {}
+                .disabled(true)
+        }
+
+        // Offered from the rule's shape alone. Probing the
+        // filesystem here would put a stat in a body that
+        // re-evaluates on every phase change.
+        if let path = rule.createdLocalSocketPath {
+            Button("Reveal Local Socket", systemImage: "finder") {
+                revealSocket(at: path)
+            }
+        }
     }
 
     private func isCurrentGroup(_ group: String) -> Bool {
@@ -712,7 +743,8 @@ private struct TunnelRow: View {
         case .unix:
             return "Socket Path"
         case .tcp:
-            return rule.kind.isDynamic ? "SOCKS Endpoint" : "Listen Endpoint"
+            if rule.kind.isDynamic { return "SOCKS Address" }
+            return rule.kind.listensRemotely ? "Remote Address" : "Local Address"
         }
     }
 
@@ -773,30 +805,6 @@ private struct TunnelStatusGlyph: View {
     }
 }
 
-/// An open ring that turns while the tunnel connects; still under Reduce Motion (`Motion.reducesMotion`).
-private struct ProgressArc: View {
-    let color: Color
-    @State private var isTurning = false
-
-    var body: some View {
-        Circle()
-            .inset(by: 1)
-            .trim(from: 0, to: 0.75)
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            // The gap faces the trailing side at rest.
-            .rotationEffect(.degrees(45 + (isTurning ? 360 : 0)))
-            .animation(
-                isTurning ? .linear(duration: 1).repeatForever(autoreverses: false) : nil,
-                value: isTurning
-            )
-            .frame(width: 10, height: 10)
-            .onAppear { isTurning = !Motion.reducesMotion }
-            .onReceive(NotificationCenter.default.publisher(for: Motion.didChangeNotification)) { _ in
-                isTurning = !Motion.reducesMotion
-            }
-    }
-}
-
 private struct TunnelGroupHeader: View {
     let name: String
     let availableGroups: [String]
@@ -849,6 +857,7 @@ private struct TunnelGroupHeader: View {
                     }
                     .popoverIconMenu(style: .row(tint: HouseColor.muted))
                     .opacity(isHovered || isMenuFocused ? 1 : 0.001)
+                    .animation(Motion.fade(Motion.state), value: isHovered || isMenuFocused)
                     .focused($isMenuFocused)
                     .accessibilityLabel("\(name) group actions")
 

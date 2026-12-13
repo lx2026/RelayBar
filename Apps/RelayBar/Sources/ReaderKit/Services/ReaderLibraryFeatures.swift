@@ -354,17 +354,12 @@ struct CatalogFeature: Feature {
     @Constant var data: ReaderLibraryData
     @Need(ReaderServices.LocalAccess.self) var access
     @Offer(ReaderServices.Catalog.self) var catalog
+    @Offer(ReaderServices.Favorites.self) var favorites
 
     func run(_ context: FeatureContext) async throws {
         catalog.set(ReaderCatalogFeature(context, data: data, access: access))
+        favorites.set(ReaderFavoritesFeature(context, data: data))
     }
-}
-
-struct FavoritesFeature: Feature {
-    @Constant var data: ReaderLibraryData
-    @Offer(ReaderServices.Favorites.self) var favorites
-
-    func run(_ context: FeatureContext) async throws { favorites.set(ReaderFavoritesFeature(context, data: data)) }
 }
 
 struct ScanningFeature: Feature {

@@ -73,6 +73,13 @@ import Foundation
         phase = .shown
     }
 
+    /// Resolve this before SwiftUI diffs the layers. During A → B → C, A is
+    /// still the last drawn page until either replacement reports ready.
+    public func predecessor(for next: ID) -> ID? {
+        guard phase != .waiting, shown != next else { return nil }
+        return shown
+    }
+
     /// Whether the old content is still on show in place of the wanted one.
     public var isHolding: Bool { phase == .holding && shown != nil }
 }
@@ -99,7 +106,6 @@ public struct HeldSwap<ID: Hashable, Content: View>: View {
     let content: (ID) -> Content
     @StateObject private var swap = ContentSwap<ID>()
     @State private var outgoing: ID?
-    @State private var leaving: Task<Void, Never>?
 
     /// `drawsWhileHeld` names the pages that must be drawn while they are still held under the page before, as a PDF,
     /// whose view draws its pages only once they are rendered: such a page is held at `heldOpacity`, too faint to see,
@@ -121,32 +127,32 @@ public struct HeldSwap<ID: Hashable, Content: View>: View {
     }
 
     public var body: some View {
-        let layers = [outgoing, id].compactMap { $0 }.reduce(into: [ID]()) { if !$0.contains($1) { $0.append($1) } }
+        let changing = id != swap.wanted
+        let prior = changing ? (waits(id) ? swap.predecessor(for: id) : nil) : outgoing
+        let holding = prior != nil && (changing || swap.isHolding)
+        let layers = [prior, id].compactMap { $0 }
         ZStack {
             ForEach(layers, id: \.self) { layer in
                 let isNew = layer == id
                 content(layer)
                     // The new page fades in over the page before, which stays whole beneath it until it goes.
-                    .opacity(Self.layerOpacity(isNew: isNew, holding: swap.isHolding && outgoing != nil,
+                    .opacity(Self.layerOpacity(isNew: isNew, holding: holding,
                                                waiting: swap.phase == .waiting, drawsWhileHeld: drawsWhileHeld(layer)))
-                    .allowsHitTesting(isNew)
-                    .accessibilityHidden(!isNew)
+                    .allowsHitTesting(isNew && !holding)
+                    .accessibilityHidden(!isNew || holding)
                     .environment(\.contentSwap, ContentSwapSlot { if isNew { swap.ready(layer) } })
             }
         }
         .animation(Motion.fade(Motion.content, .arrive), value: swap.phase)
         .onAppear { swap.show(id, ready: true) }
-        .onChange(of: id) { old, new in
-            leaving?.cancel()
-            outgoing = swap.phase == .shown && swap.shown == old && waits(new) ? old : nil
-            swap.show(new, ready: !waits(new))
+        .onChange(of: id) { _, new in
+            outgoing = prior
+            swap.show(new, ready: !waits(new) || (swap.shown == new && swap.isHolding))
         }
-        .onChange(of: swap.phase) { _, phase in
-            guard phase != .holding, outgoing != nil else { return }
-            leaving = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(Motion.content))
-                if !Task.isCancelled { outgoing = nil }
-            }
+        .task(id: swap.phase) {
+            guard swap.phase != .holding, let outgoing else { return }
+            if !Motion.isOff { try? await Task.sleep(for: .seconds(Motion.content)) }
+            if !Task.isCancelled && self.outgoing == outgoing { self.outgoing = nil }
         }
     }
 }

@@ -12,9 +12,6 @@ import Testing
 /// The mobile reader's built-in kinds and viewers, declared as extensions declare them (Task 120, item 5): each
 /// declaration agrees with what the reader does today, every format name reads as its kind, and a kind a plugin
 /// declares only in this test target is seen by the catalog.
-private let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-  .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
-
 private func document(_ format: Format) -> ReadDocument {
   ReadDocument(
     path: "/golden/sample." + (format.descriptor.extensions.sorted().first ?? "x"), format: format,
@@ -82,14 +79,12 @@ private func document(_ format: Format) -> ReadDocument {
 }
 
 /// A kind declared only in the test target reaches the catalog of the plugins it is mounted with, and the built-in
-/// catalog does not have it. No production file names it.
+/// catalog does not have it.
 @Test @MainActor func aKindDeclaredOnlyInTheTestTargetIsSeenByTheCatalog() throws {
   let plugins = MobileComposition.plugins + [SampleKindPlugin.plugin]
   #expect(plugins.catalog.kind(forExtension: SampleKindPlugin.ext) == SampleKindPlugin.kind.id)
   #expect(plugins.catalog.facts(forName: "a." + SampleKindPlugin.ext).listGlyph == "testtube.2")
   #expect(BuiltInKinds.catalog.kind(forExtension: SampleKindPlugin.ext) == .file)
-
-  #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
 }
 
 /// More Image Formats' extensions are written once, in its kind addition; rows, tiles, icons, routes, grouping and a

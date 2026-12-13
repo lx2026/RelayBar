@@ -982,11 +982,8 @@ struct NativeContactSheet: NSViewRepresentable {
 
   private func drawFolder() {
     let size = (66 * scale).rounded()
-    guard let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder")?
-      .withSymbolConfiguration(.init(pointSize: size, weight: .ultraLight).applying(.init(paletteColors: [ReaderColors.faint]))) else { return }
-    let ratio = symbol.size.width / max(1, symbol.size.height)
-    let rect = NSRect(x: well.midX - size / 2, y: well.midY - size / ratio / 2, width: size, height: size / ratio)
-    symbol.draw(in: rect)
+    let rect = NSRect(x: well.midX - size / 2, y: well.midY - size / 2, width: size, height: size)
+    LibraryIcon.image("folder", size: size)?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
 
   private func drawPage(_ page: Page) {

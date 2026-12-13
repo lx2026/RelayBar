@@ -7,17 +7,8 @@ import ReaderCore
 /// The text of Markdown and plain-text files on this Mac, for library search. Core: no plugin switches it off. Each
 /// read is owned work of the feature that gave the source, so it is joined before that feature finishes unloading.
 enum ReaderDocumentText {
-  /// Markdown, and plain text; HTML, JSON, CSV and code match by name only.
-  static let extensions = SearchTextMatch.extensions
-  /// The largest file whose text is searched.
-  static let maximumBytes = Int64(PreviewLimits.companionBytes)
-  /// The files `reads` can accept: those of its extensions.
-  static let asks = SearchFileFilter.extensions(extensions)
-
-  static func reads(_ file: SearchFile) -> Bool {
-    !file.file.isOnHost && !file.isArchived && !file.isCompanion && file.file.size <= maximumBytes
-      && extensions.contains((file.file.name as NSString).pathExtension.lowercased())
-  }
+  static let asks = DocumentTextSource.asks
+  static func reads(_ file: SearchFile) -> Bool { DocumentTextSource.reads(file, onHost: false) }
 
   /// The source: each file read whole as UTF-8, or no text when it is larger than 2 MiB, holds a zero byte or is not
   /// UTF-8. A read throws when the file changed since it was listed or cannot be read.
@@ -25,10 +16,10 @@ enum ReaderDocumentText {
     SearchTextSourceContribution(
       id: "documents", order: 0, reads: { reads($0) }, asks: asks,
       read: { file, access in
-        try await work.run(roots: []) { try await access.text(of: file.file).map { SearchTextResult(text: $0) } }
+        try await work.run(roots: []) { try await DocumentTextSource.text(file, using: access) }
       },
       batch: { access in
-        { files in try await work.readSearchBatch(files) { file in try await access.text(of: file.file).map { SearchTextResult(text: $0) } } }
+        { files in try await work.readSearchBatch(files) { file in try await DocumentTextSource.text(file, using: access) } }
       })
   }
 }

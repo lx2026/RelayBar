@@ -23,15 +23,27 @@ enum MobileAccent {
   #endif
 }
 extension View {
+  /// Use the system scroll-edge treatment where the address bar floats over the page.
+  func mobileBottomBar<Bar: View>(@ViewBuilder content: () -> Bar) -> some View {
+    #if os(iOS)
+      safeAreaBar(edge: .bottom, spacing: 0, content: content)
+    #else
+      safeAreaInset(edge: .bottom, spacing: 0, content: content)
+    #endif
+  }
+
+  func mobileGlassSurface(in shape: some Shape, interactive: Bool = false) -> some View {
+    modifier(MobileGlassSurface(shape: shape, interactive: interactive))
+  }
+
   func mobileControlTarget() -> some View {
     frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
   }
 
   func card(_ radius: CGFloat = 16) -> some View {
-    background(HouseColor.card, in: RoundedRectangle(cornerRadius: radius))
-      .overlay {
-        RoundedRectangle(cornerRadius: radius).strokeBorder(HouseColor.line, lineWidth: 1)
-      }
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    return background(HouseColor.card, in: shape)
+      .overlay { shape.strokeBorder(HouseColor.line, lineWidth: 0.5).allowsHitTesting(false) }
   }
   func secondaryText() -> some View { mobileFont(13).foregroundStyle(HouseColor.muted) }
   func mobileField() -> some View {
@@ -49,6 +61,44 @@ extension View {
     #endif
   }
 }
+
+/// Related controls share one glass rendering pass. Leave the reading surface and file cards opaque.
+struct MobileGlassGroup<Content: View>: View {
+  var spacing: CGFloat = 4
+  @ViewBuilder var content: Content
+  var body: some View {
+    #if os(iOS)
+      GlassEffectContainer(spacing: spacing) { content }
+    #else
+      content
+    #endif
+  }
+}
+
+private struct MobileGlassSurface<S: Shape>: ViewModifier {
+  let shape: S
+  let interactive: Bool
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Environment(\.renderingGallery) private var snapshot
+
+  func body(content: Content) -> some View {
+    #if os(iOS)
+      if !snapshot && !opaque {
+        content.glassEffect(.regular.interactive(interactive && !Motion.reducesMotion), in: shape)
+      } else {
+        solid(content)
+      }
+    #else
+      solid(content)
+    #endif
+  }
+
+  private func solid(_ content: Content) -> some View {
+    content.background(HouseColor.card, in: shape)
+      .overlay { shape.stroke(HouseColor.line).allowsHitTesting(false) }
+  }
+}
+
 struct Glyph: View {
   let name: String
   init(_ name: String) { self.name = name }
@@ -60,12 +110,12 @@ struct IconButton: View {
   var circle = true
   let action: () -> Void
   var body: some View {
-    Button(action: action) {
-      Glyph(symbol).frame(width: 44, height: 44).background(
-        circle ? HouseColor.fill : .clear, in: Circle())
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain).accessibilityLabel(label)
+    let button = Button(action: action) {
+      Glyph(symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+        .contentTransition(.opacity).animation(Motion.fade(Motion.state), value: symbol)
+    }.buttonStyle(.plain).accessibilityLabel(label)
+    if circle { button.mobileGlassSurface(in: Circle(), interactive: true) }
+    else { button }
   }
 }
 struct MainButton: View {
@@ -85,12 +135,12 @@ struct StatusMark: View {
       switch state {
       case .connected: Circle().fill(HouseColor.running)
       case .connecting:
-        Circle().trim(from: 0.08, to: 0.83).stroke(
-          HouseColor.retrying, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        ProgressArc(color: HouseColor.retrying)
       case .failed: Glyph("exclamationmark.triangle.fill").foregroundStyle(HouseColor.failure)
       case .idle: Circle().strokeBorder(HouseColor.faint, lineWidth: 1.6)
       }
     }.frame(width: 12, height: 12).accessibilityLabel(state.label)
+      .animation(Motion.fade(Motion.state), value: state)
   }
 }
 struct LocationBar: View {
@@ -101,36 +151,35 @@ struct LocationBar: View {
   var back: (() -> Void)?
   let go: () -> Void
   var body: some View {
-    HStack(spacing: 8) {
-      if let back {
-        Button(action: back) { Glyph("chevron.left").frame(width: 46, height: 46).card(23) }
-          .accessibilityLabel("Back")
+    MobileGlassGroup {
+      HStack(spacing: 8) {
+        if let back { IconButton(label: "Back", symbol: "chevron.left", action: back) }
+        Button(action: go) {
+          HStack(spacing: 10) {
+            StatusMark(state: state)
+            let address = Text(host).mobileFont(15, .semibold).truncationMode(.middle)
+            let path = Text(state == .connected ? location : state.label)
+              .mobileFont(15).truncationMode(.head)
+              .foregroundStyle(state == .connected ? HouseColor.ink : HouseColor.warning)
+            ViewThatFits(in: .horizontal) {
+              if !typeSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                  address
+                  Divider().frame(height: 18)
+                  path
+                }.fixedSize(horizontal: true, vertical: false)
+              }
+              VStack(alignment: .leading, spacing: 1) {
+                address
+                path
+              }.padding(.vertical, 6)
+            }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .padding(.horizontal, 16).frame(minHeight: 46).contentShape(Capsule())
+        }.buttonStyle(.plain).mobileGlassSurface(in: Capsule(), interactive: true)
+          .accessibilityLabel("Open Location, \(host), \(location), \(state.label)")
       }
-      Button(action: go) {
-        HStack(spacing: 8) {
-          StatusMark(state: state)
-          Text(host).mobileFont(15, .semibold)
-            .frame(maxWidth: typeSize.isAccessibilitySize ? 108 : nil, alignment: .leading)
-            .layoutPriority(1)
-          Rectangle().fill(HouseColor.line).frame(width: 1, height: 18)
-          Text(state == .connected ? location : state.label).truncationMode(.head).mobileFont(15)
-            .frame(
-              maxWidth: .infinity, alignment: .leading
-            )
-            .foregroundStyle(state == .connected ? HouseColor.ink : HouseColor.warning)
-        }.lineLimit(1).padding(.horizontal, 14).frame(minHeight: 46).card(23)
-      }.accessibilityLabel("Open Location, \(host), \(location), \(state.label)")
-    }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).buttonStyle(.plain).shadow(
-      color: HouseColor.ink.opacity(0.10), radius: 10, y: 6
-    )
-    .padding(.horizontal, 14).padding(.vertical, 4)
-    .background(alignment: .bottom) {
-      LinearGradient(
-        colors: [HouseColor.paper.opacity(0), HouseColor.paper, HouseColor.paper],
-        startPoint: .top, endPoint: .bottom
-      )
-      .frame(height: 100).allowsHitTesting(false)
-    }
+    }.padding(.horizontal, 14).padding(.vertical, 5)
   }
 }
 func searchEmphasis(_ title: String, query: String, prepared: SearchMatching.Candidate? = nil) -> AttributedString {
@@ -160,12 +209,12 @@ struct FileLine: View {
       Button(action: action) {
         HStack(spacing: 12) {
           ZStack {
-            HouseColor.fill
             // A thumbnail fades in as it arrives (Task 119).
             if let image {
-              Image(decorative: image, scale: 1).resizable().scaledToFill().transition(Motion.appearing)
+              Image(decorative: image, scale: 1).resizable().scaledToFill()
+                .background(HouseColor.fill).transition(Motion.appearing)
             } else {
-              Glyph(icon).foregroundStyle(HouseColor.muted).transition(Motion.appearing)
+              LibraryIcon(icon, size: 28).foregroundStyle(HouseColor.muted).transition(Motion.appearing)
             }
           }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading, spacing: 1) {
@@ -209,40 +258,6 @@ struct PageScroll<Content: View>: View {
     }
   }
 }
-struct MobileFont: ViewModifier {
-  #if os(macOS)
-    @Environment(\.dynamicTypeSize) var typeSize
-    let base: CGFloat
-    // macOS does not scale ScaledMetric with the iOS content size category.
-    // Match the iOS Body point sizes for the gallery sizes.
-    var points: CGFloat {
-      switch typeSize {
-      case .xxxLarge: base * 23 / 17
-      case .xSmall: base * 14 / 17
-      case .accessibility5: base * 53 / 17
-      default: base
-      }
-    }
-  #else
-    @ScaledMetric var points: CGFloat
-  #endif
-  var weight: Font.Weight
-  init(_ points: CGFloat, _ weight: Font.Weight) {
-    #if os(macOS)
-      base = points
-    #else
-      _points = ScaledMetric(wrappedValue: points, relativeTo: .body)
-    #endif
-    self.weight = weight
-  }
-  func body(content: Content) -> some View { content.font(.system(size: points, weight: weight)) }
-}
-extension View {
-  func mobileFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View {
-    modifier(MobileFont(size, weight)).dynamicTypeSize(
-      ...(size >= 22 ? DynamicTypeSize.xxxLarge : .accessibility5))
-  }
-}
 
 /// Keep the panel attached to the lower edge while the keyboard changes its available height.
 extension View {
@@ -250,10 +265,10 @@ extension View {
     shown: Bool, fraction: CGFloat, @ViewBuilder content: @escaping () -> Panel
   ) -> some View {
     self.disabled(shown).accessibilityHidden(shown).overlay {
-      if shown {
-        GeometryReader { proxy in
-          ZStack(alignment: .bottom) {
-            Color.black.opacity(0.22).ignoresSafeArea()
+      GeometryReader { proxy in
+        ZStack(alignment: .bottom) {
+          if shown {
+            Color.black.opacity(0.22).ignoresSafeArea().transition(Motion.appearing)
             content()
               .frame(maxWidth: .infinity)
               .frame(height: proxy.size.height * fraction)
@@ -262,9 +277,44 @@ extension View {
               .background(alignment: .bottom) {
                 HouseColor.panel.frame(height: 1).ignoresSafeArea(edges: .bottom)
               }
-          }.accessibilityAddTraits(.isModal)
+              .accessibilityAddTraits(.isModal)
+              .transition(Motion.reducesMotion ? Motion.appearing : .move(edge: .bottom))
+              .zIndex(1)
+          }
         }
+        .animation(Motion.movement(), value: shown)
       }
+      .allowsHitTesting(shown)
     }
+  }
+}
+
+/// Anchor the form to the top of its pane. A keyboard appearing or disappearing
+/// can shorten the scrolling area without moving the field under a finger.
+extension View {
+  func entryPanel<Panel: View>(
+    shown: Bool, height: CGFloat, cancel: @escaping () -> Void, @ViewBuilder panel: @escaping () -> Panel
+  ) -> some View {
+    self.disabled(shown).allowsHitTesting(!shown).accessibilityHidden(shown).overlay {
+      if shown {
+        GeometryReader { geometry in
+          let pane = ConnectionLayout(size: geometry.size, division: geometry.activeDivision,
+                                      first: false, accessible: false).form
+          let width = min(520, max(0, pane.width - 24))
+          let available = max(0, pane.height - 24)
+          let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+          Color.black.opacity(0.4).ignoresSafeArea().accessibilityHidden(true)
+          panel()
+            .frame(width: width, height: min(height, available))
+            .background(HouseColor.panel)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(HouseColor.line).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape, cancel)
+            .offset(x: pane.midX - width / 2, y: pane.minY + 12)
+        }.transition(Motion.appearing)
+      }
+    }.animation(Motion.fade(), value: shown)
   }
 }

@@ -175,6 +175,7 @@ struct FolderScreen: View {
   @State private var changedOnly = false
   @Environment(\.padReader) var pad
   @Environment(\.pageWidth) var width
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.readerControls) private var controls
   @Environment(\.renderingGallery) private var snapshot
   @State var listOnPad = false
@@ -193,18 +194,21 @@ struct FolderScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       if pad {
-        HStack(spacing: 2) {
-          Color.clear.frame(width: 52, height: 1)
-          if let controls {
-            IconButton(label: "Back", symbol: "chevron.left", circle: false, action: controls.back)
-              .disabled(!controls.canGoBack)
-            IconButton(
-              label: "Forward", symbol: "chevron.right", circle: false, action: controls.next
-            ).disabled(!controls.canGoForward)
+        MobileGlassGroup {
+          HStack(spacing: 6) {
+            if let controls {
+              HStack(spacing: 0) {
+                IconButton(label: "Back", symbol: "chevron.left", circle: false, action: controls.back)
+                  .disabled(!controls.canGoBack)
+                IconButton(label: "Forward", symbol: "chevron.right", circle: false, action: controls.next)
+                  .disabled(!controls.canGoForward)
+              }.mobileGlassSurface(in: Capsule())
+                .padding(.leading, controls.leadingInset > 0 ? controls.leadingInset + 8 : 0)
+            }
+            Spacer(minLength: 0)
+            toolbar
           }
-          Spacer()
-          toolbar
-        }.padding(.horizontal, 12)
+        }.padding(.horizontal, 12).padding(.vertical, 6)
       }
       PageScroll {
         if pad {
@@ -213,7 +217,7 @@ struct FolderScreen: View {
             states: workspace.states.values, canvas: AnyView(contents), heading: AnyView(header),
             folderPath: path
           )
-          .padding(.horizontal, 36)
+          .padding(.horizontal, width < 520 ? 16 : 36)
         } else {
           VStack(alignment: .leading, spacing: 0) {
             header
@@ -309,7 +313,7 @@ struct FolderScreen: View {
       } label: {
         HStack(spacing: 4) {
           Glyph("arrow.up.arrow.down")
-          if pad && width >= 800 {
+          if pad && width >= 800 && !typeSize.isAccessibilitySize {
             Text(order == .modified ? "Date changed" : "Name").mobileFont(14)
           }
         }.frame(minWidth: 44, minHeight: 44)
@@ -327,29 +331,30 @@ struct FolderScreen: View {
       if !pad {
         workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
       }
-    }.card(22)
+    }.mobileGlassSurface(in: Capsule())
   }
   private var header: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if pad { breadcrumbs }
-      HStack {
-        Text(path == homePath ? "Home" : (path as NSString).lastPathComponent).mobileFont(
-          pad ? 34 : 26, .bold
-        )
-        .lineLimit(2)
-        Spacer(minLength: 2)
-        if !pad { toolbar }
+      if pad && segments.count > 1 { breadcrumbTrail }
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          folderTitle.fixedSize(horizontal: true, vertical: false)
+          Spacer(minLength: 8)
+          if !pad { toolbar }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+          folderTitle
+          if !pad { toolbar }
+        }
       }
       if !pad {
-        ViewThatFits(in: .horizontal) {
-          breadcrumbs
-          ScrollView(.horizontal) { breadcrumbs }.scrollIndicators(.hidden)
-            .defaultScrollAnchor(.trailing)
-        }
+        breadcrumbTrail
       } else if failure == nil {
-        Text(
-          "\(listing.shown.filter { !$0.stamp.directory }.count) files · \(listing.shown.filter { $0.stamp.directory }.count) folders"
-        ).secondaryText()
+        let rows = listing.shown
+        let folders = rows.count(where: { $0.stamp.directory })
+        let files = rows.count - folders
+        Text("\(files) \(files == 1 ? "file" : "files") · \(folders) \(folders == 1 ? "folder" : "folders")")
+          .secondaryText()
       }
     }
   }
@@ -412,7 +417,7 @@ struct FolderScreen: View {
                 columns: cards
                   ? Array(
                     repeating: GridItem(.flexible(), spacing: 16),
-                    count: width >= 820 ? (folders ? 5 : 3) : 2)
+                    count: typeSize.isAccessibilitySize || width < 420 ? 1 : width >= 820 ? (folders ? 5 : 3) : 2)
                   : Array(repeating: GridItem(.flexible()), count: grid && !pad ? 2 : 1),
                 spacing: cards ? 14 : 0
               ) {
@@ -448,6 +453,17 @@ struct FolderScreen: View {
           && (query.isEmpty || row.name.localizedCaseInsensitiveContains(query))
           && (!changedOnly || visit(row).map { $0.stamp != row.stamp } == true)
       }, order: order)
+  }
+  private var folderTitle: some View {
+    Text(path == homePath ? "Home" : (path as NSString).lastPathComponent)
+      .mobileFont(pad ? 34 : 26, .bold).lineLimit(2).truncationMode(.middle)
+  }
+  private var breadcrumbTrail: some View {
+    ViewThatFits(in: .horizontal) {
+      breadcrumbs
+      ScrollView(.horizontal) { breadcrumbs }.scrollIndicators(.hidden)
+        .defaultScrollAnchor(.trailing)
+    }
   }
   private var breadcrumbs: some View {
     HStack(spacing: 0) {
@@ -566,7 +582,7 @@ private struct FolderLine: View {
                 separator: " · "), height: 200)
           } else {
             VStack(alignment: .leading) {
-              Glyph(kinds.facts(forName: child).listGlyph)
+              LibraryIcon(row.stamp.directory ? "folder" : kinds.facts(forName: child).listGlyph, size: 34)
               Text(row.name).mobileFont(17, .semibold)
               Spacer()
               Text(size ?? "").secondaryText()

@@ -2,6 +2,8 @@ import AppKit
 import Observation
 import ReaderKit
 import WebKit
+import ServerViewers
+import SwiftUI
 
 /// The copy `InterfaceCheck` starts: the app as a person starts it, with the same scenes and delegate, and this driver
 /// pressing keys and clicking in it. Events go to the app's own queue, so each takes the path a person's takes from
@@ -105,7 +107,58 @@ final class InterfaceCheckDriver: NSObject {
         await remoteFilesWindowRows()
         await closeRow()
         await closedRows()
+        await serverViewerRows()
+        await keepAwakeRows()
         await finish()
+    }
+
+    /// The system menu bar may ignore a posted click. Exercise the same menu
+    /// content in its own window even when that part of the check was skipped.
+    private func keepAwakeRows() async {
+        guard let session = composition.runtime.service(KeepAwakeService.self) else {
+            report("power", "Keep Awake is available", false, "missing plugin")
+            return
+        }
+        defer { session.stop() }
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: RelayBarPopoverLayout.size),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: RelayBarMenuContent(composition: composition))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        for (label, target) in [("Keep Awake", KeepAwake.Mode.normal), ("Keep System Awake", .system),
+                                ("Keep System & Display Awake", .display), ("Normal", .normal)] {
+            let found = await wait(3) { window.isKeyWindow && Self.elementFrame(labelled: label, in: window) != nil }
+            guard found, let frame = Self.elementFrame(labelled: label, in: window) else {
+                report("power", label, false, "no accessible control")
+                return
+            }
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+            let ready = await wait(3) {
+                Self.elementFrame(labelled: "Back", in: window) != nil && session.mode == target && !session.paused
+            }
+            report("power", label, ready, session.error ?? session.mode.rawValue)
+            if !ready { return }
+        }
+    }
+
+    /// Use the installed plugin and window, with no real host or network access.
+    private func serverViewerRows() async {
+        let connection = ServerConnection(host: "viewer.invalid", fixedPort: 5900) { _, _ in
+            throw CocoaError(.featureUnsupported)
+        }
+        for viewer in composition.mountedPlugins.serverViewers {
+            let window = composition.serverViewerWindow.present(viewer, connection: connection,
+                name: "Interface check", shell: composition.environment.shell)
+            let ready = await wait(3) {
+                window.isKeyWindow && Self.accessibilityTexts(in: window).contains(connection.host)
+            }
+            report("closed", "\(viewer.title) shows the selected host", ready,
+                   ready ? "the viewer shows the test host before connecting" : "the host did not appear")
+            picture("server", viewer.id)
+            window.close()
+        }
     }
 
     @objc private func fullScreenChanged(_ notification: Notification) {
@@ -171,7 +224,7 @@ final class InterfaceCheckDriver: NSObject {
             report("opened", "Remote Files… has its hint", hint != nil,
                    hint ?? "its help reads \(help.isEmpty ? "nothing" : help.joined(separator: "; "))")
         }
-        if let shown, let frame = elementFrame(labelled: "Remote Files…", in: shown) {
+        if let shown, let frame = Self.elementFrame(labelled: "Remote Files…", in: shown) {
             click(at: NSPoint(x: frame.midX, y: frame.midY), in: shown)
             clicked = await wait(8) { self.readerWindow?.isVisible == true }
             report("opened", "Remote Files… opens the file window", clicked,
@@ -267,7 +320,7 @@ final class InterfaceCheckDriver: NSObject {
         await leave()
         var fromPopover = false
         if !statusItemUnreachable, let shown = await clickStatusItem(),
-           let frame = elementFrame(labelled: "Settings", in: shown) {
+           let frame = Self.elementFrame(labelled: "Settings", in: shown) {
             click(at: NSPoint(x: frame.midX, y: frame.midY), in: shown)
             fromPopover = true
         }
@@ -1301,7 +1354,7 @@ final class InterfaceCheckDriver: NSObject {
     }
 
     /// The screen frame of the accessibility element with this label in the window.
-    private func elementFrame(labelled label: String, in window: NSWindow) -> NSRect? {
+    static func elementFrame(labelled label: String, in window: NSWindow) -> NSRect? {
         guard let root = window.contentView else { return nil }
         return Self.accessibilityElements(root).first { ($0.accessibilityLabel?() ?? nil) == label }
             .flatMap { $0.accessibilityFrame?() }

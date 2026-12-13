@@ -9,12 +9,18 @@ struct ConnectionSheet: View {
   let prompt: SignIn.Prompt?
   let status: String
   var error = ""
+  var suggestedName = ""
+  var state = HostState.connecting
+  var offline: (() -> Void)?
+  var edit: () -> Void = {}
+  var retry: () -> Void = {}
   let submitAccount: (String) -> Void
   let trust: (LoginMethod) -> Void
   let submitPassword: (String, Bool) -> Void
   let copyKey: () -> Void
   let cancel: () -> Void
   @State private var username = ""
+  @FocusState private var enteringName: Bool
   @State private var password = ""
   @State private var remember = false
   @State private var method = "Tailscale SSH"
@@ -29,16 +35,50 @@ struct ConnectionSheet: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Capsule().fill(HouseColor.fill).frame(width: 36, height: 5).padding(.top, 8)
       PageScroll {
         VStack(alignment: .leading, spacing: 8) {
-          Text("Connect to \(host)").mobileFont(26, .bold)
-          Text(account.isEmpty ? "On your tailnet" : account + "@" + host + " · on your tailnet")
-            .secondaryText()
-          if !error.isEmpty { Text(error).secondaryText().foregroundStyle(HouseColor.failure) }
+          Text(title).mobileFont(25, .bold)
+          Text(host).mobileFont(16, .medium).foregroundStyle(HouseColor.muted)
+            .fixedSize(horizontal: false, vertical: true)
+          if !error.isEmpty { Text(error).mobileFont(14).foregroundStyle(HouseColor.failure) }
           if account.isEmpty {
-            TextField("Account", text: $username).mobileField().onSubmit { submitAccount(username) }
-              .padding(14).card()
+            Text("Username").secondaryText().padding(.top, 12)
+            HStack(spacing: 4) {
+              TextField("Username", text: $username).mobileField().focused($enteringName)
+                .onAppear {
+                  username = suggestedName
+                  enteringName = true
+                }.onSubmit(submitUsername)
+                .frame(minHeight: 48)
+              IconButton(label: "Clear username", symbol: "xmark.circle.fill", circle: false) {
+                username = ""
+                enteringName = true
+              }.foregroundStyle(HouseColor.muted).opacity(username.isEmpty ? 0 : 1)
+                .disabled(username.isEmpty).accessibilityHidden(username.isEmpty)
+            }.padding(.leading, 14).padding(.trailing, 4).card()
+            if !trimmedName.isEmpty && !validName {
+              Text("Enter just the username, without spaces or the host address.")
+                .mobileFont(14).foregroundStyle(HouseColor.failure)
+            } else if !suggestedName.isEmpty {
+              Text("Signing in as another user keeps saved accounts separate.").secondaryText()
+            } else {
+              Text("Use the name you sign in with on this computer.").secondaryText()
+            }
+          } else {
+            Button(action: edit) {
+              HStack {
+                Glyph("person").foregroundStyle(HouseColor.muted)
+                Text(account).mobileFont(17, .medium)
+                Spacer()
+                Text("Edit").mobileFont(15, .medium).foregroundStyle(MobileAccent.link)
+              }.padding(.horizontal, 14).frame(minHeight: 50).card().contentShape(Rectangle())
+            }.accessibilityLabel("Edit username").accessibilityValue(account).padding(.vertical, 6)
+          }
+          if case .failed(let reason) = state {
+            Text(reason).mobileFont(16).fixedSize(horizontal: false, vertical: true)
+            if let offline {
+              Button("View saved files", action: offline).frame(minHeight: 44).foregroundStyle(MobileAccent.link)
+            }
           } else if case .trust(let key) = prompt {
             Text("Check the host key").secondaryText().padding(.top, 16)
             VStack(alignment: .leading, spacing: 6) {
@@ -77,14 +117,20 @@ struct ConnectionSheet: View {
                 "Keep on this device", systemImage: remember ? "checkmark.square.fill" : "square"
               ).frame(minHeight: 44)
             }
-          } else {
-            Text(status).secondaryText()
+          } else if !account.isEmpty {
+            HStack(spacing: 10) {
+              ProgressView().controlSize(.small)
+              Text(status).secondaryText()
+            }
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
       }
       VStack(spacing: 4) {
         if account.isEmpty {
-          MainButton(title: "Check host key") { submitAccount(username) }.disabled(username.isEmpty)
+          MainButton(title: "Check host key", action: submitUsername)
+            .disabled(!validName).opacity(validName ? 1 : 0.48)
+        } else if case .failed = state {
+          MainButton(title: "Try again", action: retry)
         }
         if case .trust = prompt {
           MainButton(
@@ -103,10 +149,22 @@ struct ConnectionSheet: View {
         }
         Button("Cancel", action: cancel).frame(minHeight: 44).foregroundStyle(MobileAccent.link)
       }.padding(.horizontal, 20).padding(.bottom, 8)
-    }.buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity).background(
+    }.frame(maxWidth: 560).buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity).background(
       HouseColor.panel
     ).interactiveDismissDisabled()
   }
+  private var title: String {
+    if account.isEmpty { return suggestedName.isEmpty ? "Sign in" : "Edit username" }
+    if case .failed = state { return "Couldn’t connect" }
+    return "Sign in"
+  }
+  private var validName: Bool { HostEndpoint.validUsername(trimmedName) }
+  private var trimmedName: String { username.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private func submitUsername() {
+    guard validName else { return }
+    submitAccount(trimmedName)
+  }
+
   private func row(_ name: String, _ detail: String) -> some View {
     Button {
       method = name

@@ -1,3 +1,4 @@
+import DocumentReview
 import SwiftUI
 import Testing
 @testable import MobileCore

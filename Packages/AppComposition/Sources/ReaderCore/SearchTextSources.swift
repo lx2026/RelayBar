@@ -1,4 +1,5 @@
 import Foundation
+import PreviewSupport
 
 /// A file as library search sees it: the file, and what it is to the files beside it.
 public struct SearchFile: Hashable, Sendable, Identifiable {
@@ -137,4 +138,18 @@ public struct SearchTextSourceContribution: Identifiable, Sendable {
 
     /// Whether this source reads `file`: asked only of a file its filter admits, in both apps alike.
     public func isAsked(_ file: SearchFile) -> Bool { asks.admits(file) && reads(file) }
+}
+
+/// Both indexes read the same document formats and size. The Mac indexes companions via their owners.
+public enum DocumentTextSource {
+    public static let asks = SearchFileFilter.extensions(SearchTextMatch.extensions)
+
+    public static func reads(_ file: SearchFile, onHost: Bool) -> Bool {
+        file.file.isOnHost == onHost && !file.isArchived && (onHost || !file.isCompanion)
+            && file.file.size <= Int64(PreviewLimits.companionBytes) && asks.admits(file)
+    }
+
+    public static func text(_ file: SearchFile, using access: any SearchTextAccess) async throws -> SearchTextResult? {
+        try await access.text(of: file.file).map { SearchTextResult(text: $0) }
+    }
 }

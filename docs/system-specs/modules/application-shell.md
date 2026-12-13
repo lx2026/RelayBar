@@ -7,8 +7,8 @@ separate app, in its own process; see Reader window below.
 
 - The app runs as a menu-bar accessory with no Dock icon (`LSUIElement`), except while the reader window is open.
 - Clicking the menu bar icon after a hidden launch shows the popover on the first click.
-- The popover is a 380 × 440 point window containing the tunnel list or the
-  profile editor. Its size, header height and icon-button shape are defined
+- The popover is a 380 × 440 point window containing the tunnel list, Keep
+  Awake or the profile editor. Its size, header height and icon-button shape are defined
   once, in `RelayBarPopoverLayout`.
 - The popover, the Settings window and the Plugins window draw with the shared house palette ([House style](../shared/house-style.md)):
   paper behind the popover, ink and muted text, line hairlines and fill for
@@ -32,7 +32,7 @@ separate app, in its own process; see Reader window below.
   hover-revealed controls are cleared when their window stops being key, so
   nothing is still highlighted when the popover next opens.
 - The list's footer is 40 points including the hairline above it: **Remote
-  Files…** (folder glyph and text) at the leading edge and **Quit** in
+  Files…**, **VNC** and **Keep Awake** at the leading edge and **Quit** in
   secondary text at the trailing edge, each inset 8 points.
 - The list has no cards or dividers. Its content is inset 4 points at the top,
   6 at each side and 16 at the bottom. Named group headers are 26 points high
@@ -149,6 +149,18 @@ separate app, in its own process; see Reader window below.
 - Only Debug builds recognize the explicit preview-window launch mode. Release builds always enable normal configuration
   persistence, regardless of preview-looking arguments or
   the containing folder's name.
+
+## Keep Awake
+
+The built-in plugin is enabled under System and starts in **Normal** with no assertion. Click the cup in the footer, choose a duration and click a mode. **Keep System Awake** prevents idle system sleep and lets the display sleep. **Keep System & Display Awake** prevents idle display and system sleep. It leaves the screen saver, lock, brightness and explicit sleep controls alone. Use an unlocked Mac for desktop UI tests.
+
+The footer shows the time remaining, **Awake** for an indefinite session or **Paused** on battery. The panel shows the end time. Back returns to the list without stopping. **Normal** ends the session immediately.
+
+Duration defaults to one hour. The other choices are 15 or 30 minutes, 2, 4 or 8 hours and **Until Stopped**. Changing duration starts a fresh interval. Switching modes preserves the deadline. **Only on AC power** releases the assertion on battery and resumes when AC returns if time remains. Sleep and time on battery count. The choices last until the plugin is unloaded or RelayBar quits. No session restarts at launch.
+
+## Server viewer window
+
+The footer viewer shortcut opens an independent window, or offers a choice among running loopback destinations. Selecting the same viewer and rule again raises its existing window. Each eligible forwarding rule offers the [server viewers](server-viewers.md) mounted by the app. A single rule exposes its actions directly in the profile menu. With multiple rules their address mappings identify the submenus. A viewer borrows the running tunnel. Closing the window leaves the tunnel running. Changing the destination or stopping the tunnel closes the window.
 
 ## Reader window
 

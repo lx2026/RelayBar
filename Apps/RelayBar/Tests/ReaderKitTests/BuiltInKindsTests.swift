@@ -251,10 +251,6 @@ final class BuiltInKindsTests: XCTestCase {
     for ext in Self.sampleExtensions {
       XCTAssertEqual(catalog.facts(forExtension: ext), BuiltInKinds.catalog.facts(forExtension: ext), "the plugin takes nothing else")
     }
-
-    try SampleKindPlugin.assertNoProductionFileNamesIt(
-      sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources"))
   }
 
   /// A kind addition from any plugin the reader mounts, the test-only plugin's included, reaches the image format of

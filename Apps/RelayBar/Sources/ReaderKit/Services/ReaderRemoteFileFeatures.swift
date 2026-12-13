@@ -127,10 +127,3 @@ struct RemoteArchiveFeature: Feature {
         archive.set(feature)
     }
 }
-
-struct RemoteTransfersFeature: Feature {
-    @Need(ReaderServices.RelaySession.self) var session
-    @Offer(ReaderServices.RemoteTransfers.self) var transfers
-
-    func run(_ context: FeatureContext) async throws { transfers.set(ReaderRemoteTransfersFeature(context, session: session.transfers)) }
-}

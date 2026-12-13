@@ -1,4 +1,5 @@
 import AppKit
+import ServerViewers
 import Composition
 import ReaderKit
 import HouseStyle
@@ -41,7 +42,7 @@ struct RelayBarApp: App {
     }
 }
 
-private struct RelayBarMenuContent: View {
+struct RelayBarMenuContent: View {
     @ObservedObject var composition: RelayBarComposition
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -50,6 +51,13 @@ private struct RelayBarMenuContent: View {
                 // Remote Files… closes the popover as the file window comes forward.
                 RelayBarRootView(onRemoteFiles: { composition.remoteFiles(); dismiss() }, onSettings: composition.showSettings,
                     serviceLabels: composition.serviceLabels?.labels ?? [:]).environmentObject(store)
+                    .modifier(KeepAwakeHost(port: composition.runtime.port(KeepAwakeService.self)))
+                    .environment(\.serverViewerMenu, ServerViewerMenu(viewers: composition.mountedPlugins.serverViewers) {
+                        viewer, tunnel, rule in
+                        composition.serverViewerWindow.show(viewer, tunnel: tunnel, rule: rule,
+                                                            store: store, shell: composition.environment.shell)
+                        dismiss()
+                    })
             } else {
                 VStack(spacing: 12) {
                     Text(composition.errorMessage ?? "Starting RelayBar…")

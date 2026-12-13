@@ -66,6 +66,32 @@ final class MotionTests: XCTestCase {
         wait(for: [told], timeout: 1)
     }
 
+    func testSwiftUIObservesLivePreferenceChanges() {
+        Motion.setting = .full
+        let invalidated = expectation(description: "Motion-dependent controls redraw")
+        withObservationTracking {
+            XCTAssertFalse(Motion.reducesMotion)
+        } onChange: { invalidated.fulfill() }
+        Motion.setting = .reduced
+        wait(for: [invalidated], timeout: 1)
+        XCTAssertNil(Motion.movement())
+        XCTAssertNotNil(Motion.fade())
+    }
+
+    func testFastReplacementKeepsTheLastDrawnPage() {
+        let swap = ContentSwap<String>()
+        swap.show("a", ready: true)
+        XCTAssertEqual(swap.predecessor(for: "b"), "a")
+        swap.show("b")
+        XCTAssertEqual(swap.predecessor(for: "c"), "a")
+        swap.show("c")
+        swap.ready("b")
+        XCTAssertNil(swap.predecessor(for: "a"))
+        XCTAssertEqual(swap.predecessor(for: "d"), "a")
+        swap.ready("c")
+        XCTAssertEqual(swap.predecessor(for: "d"), "c")
+    }
+
     // MARK: One file replacing another
 
     // The spinner's wait is a `TestWait`, which ends only when the test says so: no real time decides these tests.

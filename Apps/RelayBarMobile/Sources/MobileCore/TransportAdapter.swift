@@ -167,7 +167,7 @@ struct RemoteAdapter: RangeFiles {
 extension TransportError {
   func message(for host: String) -> String {
     switch self {
-    case .unreachable: "Couldn't reach \(host). Check Tailscale is connected, then retry."
+    case .unreachable: "Couldn't reach \(host). Check the address and your network. If you use Tailscale, check both devices are connected."
     case .hostKeyChanged: ConnectionFailure.hostKeyChanged.message
     case .hostKeyRefused: ConnectionFailure.hostKeyNotTrusted.message
     case .signInRefused: ConnectionFailure.signInRefused.message

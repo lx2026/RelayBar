@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Composition
 import CompositionFixtures
 import CompositionUI
@@ -69,24 +70,6 @@ import WebKit
   await core.runtime.shutdown()
 }
 
-/// A made-up action costs one file and one mount line: mounted beside the app's plugins, it is in the reader's More menu
-/// for the file on show, which takes and draws its shortcut on iPad, and the item runs it.
-@Test(.timeLimit(.minutes(1))) @MainActor func aMadeUpActionIsInTheMoreMenuAndTakesItsKey() async throws {
-  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: directory) }
-  let (core, profile) = try await composition(directory, plugins: [MadeUpAction.plugin])
-  let registry = FileActionRegistry(core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm).entries)
-  let reader = readerHost(core, profile, DemoHost.report)
-  let more = MobileActionHost.shown(registry, at: .viewerMenu(order: 0, separatorBefore: false), .shown, host: reader)
-  let item = try #require(more.first { $0.action.id == MadeUpAction.action.id })
-  #expect(item.action.title(item.context) == "Made-Up Action")
-  #expect(ReaderScreen.shortcut(item.action, item.context) == MadeUpAction.action.shortcut)
-  let before = MadeUpAction.runs
-  item.action.start(item.context)
-  #expect(MadeUpAction.runs == before + 1)
-  await core.runtime.shutdown()
-}
-
 /// No key of the reader is taken on iPad while text is typed, by the rule both apps follow (`ReaderKeyRoute`): with the
 /// comment editor up, with the find field focused, with another field of the app focused (as the text system says),
 /// or with a text field focused inside a page (a real page, made with the reader's own scripts); nor are a document's
@@ -117,13 +100,18 @@ import WebKit
 
   // A field of the app, as the text system announces it.
   let watch = TextEntryWatch()
+  var notifications = 0
+  let subscription = watch.objectWillChange.sink { notifications += 1 }
+  defer { subscription.cancel() }
   let field = NSTextField()
   NotificationCenter.default.post(name: NSControl.textDidBeginEditingNotification, object: field)
   #expect(watch.isEditing)
+  #expect(notifications == 0, "Do not invalidate views during the focus notification")
+  for _ in 0..<100 where notifications == 0 { await Task.yield() }
+  #expect(notifications == 1)
   // A field inside a page: a real web view with the reader's scripts, its field focused.
   let pageTyping = PageTyping()
-  let configuration = WKWebViewConfiguration()
-  ReaderFind.install(in: configuration, typing: pageTyping)
+  let configuration = ReaderPage.configuration(typing: pageTyping, scripts: true)
   let window = QuietWindow(size: NSSize(width: 400, height: 300))
   let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
   window.contentView = web

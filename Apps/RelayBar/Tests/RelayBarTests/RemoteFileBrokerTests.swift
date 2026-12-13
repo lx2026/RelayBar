@@ -219,8 +219,8 @@ import XCTest
         await assertRefused { try await session.delete(sourceID: source.id, root: "/photos", targets: [targets[1], targets[1]]) }
         XCTAssertEqual(service.batches.count, 1)
     }
-    /// Listings live for the opening session without count/time eviction and end when the session closes.
-    func testListingsRemainAvailableForTheWholeSessionAndEndWithIt() async throws {
+    /// A held selection stays valid during the session even after the path cache has moved on.
+    func testHeldListingsRemainAvailableForTheWholeSessionAndEndWithIt() async throws {
         let (broker, _, _, service) = try fixture()
         defer { broker.stop() }
         let owner = broker.openSession()
@@ -228,10 +228,11 @@ import XCTest
         let source = try XCTUnwrap(owner.catalog().sources.first)
         _ = try other.catalog()
         let first = try await list(owner, source: source, path: "/photos")
-        for index in 0..<70 {
+        defer { withExtendedLifetime(first.lease) {} }
+        for index in 0...RemoteFileBroker.maximumFolders {
             _ = try await list(owner, source: source, path: "/photos/sub\(index)")
         }
-        // Listing #1 is still authoritative after 70 newer listings in the same session.
+        // The path cache has evicted the original directory.
         let outcomes = try await owner.delete(
             sourceID: source.id, root: "/photos",
             targets: [HostDeleteTarget(listingID: first.id, path: "/photos/a.jpg")])
@@ -252,6 +253,80 @@ import XCTest
                 targets: [HostDeleteTarget(listingID: first.id, path: "/photos/a.jpg")])
         }
         XCTAssertEqual(afterClose, .ended)
+    }
+
+    func testRepeatedRefreshesReleaseOldSnapshotsAndUseLatestSize() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let original = try await list(session, source: source, path: "/photos")
+        defer { withExtendedLifetime(original.lease) {} }
+        for size in 1...200 {
+            service.fileSize = Int64(size)
+            _ = try await list(session, source: source, path: "/photos")
+        }
+        XCTAssertEqual(broker.listingCounts.snapshots, 2)
+        service.expectedSize = 200
+        try await session.download(sourceID: source.id, path: "/photos/a.jpg", directory: false,
+                                   to: FileManager.default.temporaryDirectory.appendingPathComponent("unused")) { _, total in
+            XCTAssertEqual(total, 200)
+        }
+        _ = try await session.delete(sourceID: source.id, root: "/photos",
+                                     targets: [HostDeleteTarget(listingID: original.id, path: "/photos/a.jpg")])
+        XCTAssertEqual(service.batches.last?.first?.members.first?.size, 12)
+        session.close()
+        XCTAssertEqual(broker.listingCounts.snapshots, 0)
+    }
+
+    func testLateReplyCannotSupersedeANewerListing() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let (started, ready) = AsyncStream<Void>.makeStream()
+        let (hold, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        service.afterListing = { size in
+            if size == 12 {
+                ready.finish()
+                for await _ in hold {}
+            }
+        }
+        let slow = Task { try await list(session, source: source, path: "/photos") }
+        for await _ in started {}
+        service.fileSize = 48
+        _ = try await list(session, source: source, path: "/photos")
+        release.finish()
+        let old = try await slow.value
+        XCTAssertEqual(old.entries.first?.size, 12)
+        service.expectedSize = 48
+        try await session.download(sourceID: source.id, path: "/photos/a.jpg", directory: false,
+                                   to: FileManager.default.temporaryDirectory.appendingPathComponent("unused")) { _, _ in }
+    }
+
+    func testBudgetDropsUnusedListingsButPreservesReaderItems() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let source = try XCTUnwrap(session.catalog().sources.first)
+        let client = RelayRemoteClient(kinds: RelayBarComposition.plugins.catalog, host: session)
+        let result = try await client.list(source: source, path: "/kept")
+        let photo = try XCTUnwrap(result.photos.first)
+        for index in 0..<200 { _ = try await list(session, source: source, path: "/small\(index)") }
+        XCTAssertLessThanOrEqual(broker.listingCounts.snapshots, RemoteFileBroker.maximumFolders + 1)
+        service.assetCount = 1000
+        for index in 0..<16 { _ = try await list(session, source: source, path: "/large\(index)") }
+        let kept = broker.listingCounts
+        XCTAssertLessThanOrEqual(kept.entries, RemoteFileBroker.maximumEntries + 1)
+        print("Broker retained \(kept.snapshots) snapshots, \(kept.entries) entries, \(kept.entries * MemoryLayout<HostEntry>.stride) inline bytes")
+        let prefix = String(repeating: "/abcdefghij", count: 85)
+        for index in 0..<5 { _ = try await list(session, source: source, path: prefix + "/deep\(index)") }
+        XCTAssertLessThan(broker.listingCounts.entries, 20_000, "Long names should hit the byte budget first")
+        let failures = await client.delete([photo], root: "/kept")
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertEqual(service.batches.last?.first?.members.first?.path, "/kept/a.jpg")
+        await client.shutdown()
     }
 
     /// A kept listing's companions are worked out on first use and kept, not worked out again for every file.
@@ -293,6 +368,9 @@ import XCTest
 private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable {
     var actions: [String] = []
     var assetCount = 1
+    var fileSize: Int64 = 12
+    var expectedSize: Int64?
+    var afterListing: (@Sendable (Int64?) async -> Void)?
     var batches: [[HostAssetInput]] = []
     /// Files listed beside `a.jpg`, and the one file an archive is expected to name.
     var extraNames: [String] = []
@@ -319,6 +397,7 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
             if input.action == "archive" { XCTAssertEqual(input.members.map(\.name), [archivedName]) }
         case "list":
             let entries = try await list(server: server, path: input.root)
+            await afterListing?(entries.first?.size)
             result.entries = entries.filter { $0.kind != .symbolicLink }.map {
                 HostEntry(name: $0.name, path: $0.path, directory: $0.isDirectory, size: $0.size ?? 0, modified: $0.modificationText)
             }
@@ -340,13 +419,15 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
                 }
             }
         }
-        return [RemoteFileEntry(name: "a.jpg", path: path + "/a.jpg", kind: .file, size: 12, modificationText: "fixture"),
+        return [RemoteFileEntry(name: "a.jpg", path: path + "/a.jpg", kind: .file, size: fileSize, modificationText: "fixture"),
          RemoteFileEntry(name: "link.jpg", path: path + "/link.jpg", kind: .symbolicLink, size: 12, modificationText: "fixture")]
             + extraNames.map { RemoteFileEntry(name: $0, path: path + "/" + $0, kind: .file, size: 12, modificationText: "fixture") }
     }
     func download(server: RemoteServer, entry: RemoteFileEntry, to destination: URL, maximumBytes: Int64?,
                   progress: @escaping @Sendable (Int64) -> Void) async throws {
-        XCTFail("No download expected"); throw HostError("No download expected")
+        guard let expectedSize else { XCTFail("No download expected"); throw HostError("No download expected") }
+        XCTAssertEqual(entry.size, expectedSize)
+        progress(expectedSize)
     }
 }
 

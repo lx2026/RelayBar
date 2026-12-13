@@ -121,11 +121,8 @@ import WebKit
   public init(client: (any RemoteDocumentReading)? = nil) {
     self.client = client
     super.init()
-    let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
+    let config = ReaderPage.configuration(typing: pageTyping, comments: WeakDocumentMessage(self), scripts: true, motion: false)
     config.setURLSchemeHandler(scheme, forURLScheme: Self.schemePolicy.scheme)
-    config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    config.mediaTypesRequiringUserActionForPlayback = .all
     // This handler reports a resource failure only; it cannot invoke any file/app command.
     config.userContentController.add(WeakDocumentMessage(self), name: "resourceBlocked")
     config.userContentController.addUserScript(WKUserScript(source: """
@@ -140,15 +137,6 @@ import WebKit
     config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: Self.outlineMessage)
     config.userContentController.addUserScript(WKUserScript(source: Self.outlineScript, injectionTime: .atDocumentEnd,
                                                             forMainFrameOnly: true, in: .defaultClient))
-    for script in [DocumentPageText.script, DocumentFindScript.source] {
-      config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
-                                                              forMainFrameOnly: true, in: .defaultClient))
-    }
-    // Comments use the same isolated world: the page never sees its script or its handler.
-    config.userContentController.add(WeakDocumentMessage(self), contentWorld: .defaultClient, name: CommentsScript.message)
-    config.userContentController.addUserScript(WKUserScript(source: CommentsScript.source, injectionTime: .atDocumentEnd,
-                                                            forMainFrameOnly: true, in: .defaultClient))
-    pageTyping.install(in: config)
     webView = ReaderDocumentWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self; webView.uiDelegate = self
     webView.setValue(false, forKey: "drawsBackground")
@@ -450,20 +438,24 @@ import WebKit
     if navigationAction.navigationType == .backForward { decisionHandler(.cancel); return }
     if url.absoluteString == "about:blank", navigationAction.targetFrame?.isMainFrame == true { decisionHandler(.allow); return }
     guard active else { decisionHandler(.cancel); return }
-    if url.scheme == Self.schemePolicy.scheme, let host, url.host == host {
-      if navigationAction.navigationType == .linkActivated, url.path != webView.url?.path {
-        let target = String(url.path.dropFirst())
-        onNavigate?(target)
-        if onNavigate == nil, !AssetCompanionNames.isMedia(target), let location { show(path: target, location: location) }
+    let ownPage = url.scheme == Self.schemePolicy.scheme && host != nil && url.host == host
+    if navigationAction.navigationType == .linkActivated {
+      guard let page = webView.url, page.scheme == Self.schemePolicy.scheme, let host, page.host == host else {
         decisionHandler(.cancel); return
       }
-      decisionHandler(navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
-    } else {
-      if navigationAction.navigationType == .linkActivated, let host,
-         let block = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: host) { copyCode(block) }
-      else if navigationAction.navigationType == .linkActivated, ReaderLinkNotice.externalSchemes.contains(url.scheme ?? "") { ScreenEffects.open(url) }
-      else if navigationAction.navigationType == .linkActivated { onRefusedLink?(Self.refusedLinkNotice(url)) }
+      switch ReaderLink.classify(url, page: page, token: host) {
+      case .copy(let block): copyCode(block)
+      case .anchor: decisionHandler(navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel); return
+      case .file(let path):
+        let target = String(decoding: path.utf8.dropFirst(), as: UTF8.self)
+        onNavigate?(target)
+        if onNavigate == nil, !AssetCompanionNames.isMedia(target), let location { show(path: target, location: location) }
+      case .external(let link): ScreenEffects.open(link)
+      case .refused(let notice): onRefusedLink?(notice)
+      }
       decisionHandler(.cancel)
+    } else {
+      decisionHandler(ownPage && navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
     }
   }
   /// What the notice says for a clicked link the reader does not open: the words the Remote Files window's alerts

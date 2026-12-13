@@ -9,18 +9,6 @@ import WebKit
 package typealias ReaderFind = FindController
 
 extension FindController {
-  /// Also tells the page's reader scripts how the app moves (`Motion.pageScript`): read when the page is made. `typing`
-  /// learns whether a field inside the page has the focus, for the reader's keys (`ReaderKeyRoute`).
-  package static func install(in configuration: WKWebViewConfiguration, typing: PageTyping? = nil) {
-    typing?.install(in: configuration)
-    configuration.userContentController.addUserScript(WKUserScript(source: Motion.pageScript, injectionTime: .atDocumentStart,
-                                                                   forMainFrameOnly: true, in: .defaultClient))
-    for script in [DocumentPageText.script, DocumentFindScript.source] {
-      configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
-                                                                     forMainFrameOnly: true, in: .defaultClient))
-    }
-  }
-
   /// Hands the bar to a page in WebKit; `literal` for a plain text page.
   package func attach(_ view: WKWebView, literal: Bool) { attach(WebPageFind(web: view), literal: literal) }
 

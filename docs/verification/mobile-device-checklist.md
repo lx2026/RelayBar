@@ -4,6 +4,8 @@ Use physical devices and disposable accounts. For each row record the device, OS
 
 ## Connection and sign-in
 
+[Task 129](129-mobile-first-connection.md) verified first launch through username entry and cancellation on the physical iPhone Duo cover display and iPhone 16 Pro Max in build 16. Both used an isolated empty library. The real sign-in checks below remain separate.
+
 | Exercise | Pass criterion | State |
 | --- | --- | --- |
 | Add a Tailscale SSH host on iPhone. Compare its fingerprint out of band. | The displayed fingerprint matches. After trust, the server accepts SSH `none` with no device key or password. | Not yet run |
@@ -11,6 +13,7 @@ Use physical devices and disposable accounts. For each row record the device, OS
 | Use ordinary sshd with a password. Try once without saving, then opt to remember it. | A fresh session asks again after one-time use. After a successful remembered password, a fresh session signs in without prompting. | Not yet run |
 | Replace a pinned test host’s key. | Sign-in stops before any credential prompt or offer to the changed host. | Not yet run |
 | Enter a bare host, an account-qualified host, a custom port and a pasted SSH invocation, including just after closing Settings. | Each resolves to the intended endpoint. Missing account, trust and password prompts follow in one sheet with usable keyboard focus. | Not yet run |
+| Submit a wrong username, retry and cancel. Edit a saved username, enter an invalid value, then correct it on a custom port. | No failed draft in Hosts after relaunch. Existing accounts keep their data. The matching saved login is reused. | [Task 130](130-mobile-sign-in-and-sidebar.md) passed on both phones with isolated hosts. Local OpenSSH and persisted profiles were checked on Mac. Live phone SSH pending. |
 
 ## Files and readers
 
@@ -59,6 +62,14 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 | Open two scenes on one host. Background one, then both. Repeat with different hosts. | A shared session lives until its last scene leaves. With different hosts, each session follows its own scenes. Returning reconnects the visible host. | Not yet run |
 | Use the sidebar, host switcher, file tree, outline rail and two pages with the divider. Compare a document with Frame at the same width. | The correct pane navigates, both pages remain usable after resizing and the document matches Frame’s layout. | Not yet run |
 
+## iPhone Duo
+
+Open the sidebar over Home and a document with a long host name, first without websites and then with several. Confirm the leading panel scrolls when needed, Settings is reachable and tapping outside returns to the same page. From Open beside reader, cancel, reopen, try 65536 and correct it to a working port. Check the page and report together, then close the website and verify the reading position. [Task 130](130-mobile-sign-in-and-sidebar.md) checked an empty website list, picker cancellation, port validation, two live pages and the return to Home on both phones. Several sites, dismissal outside the drawer and the exact scroll position still need a device check.
+
+Use Device Hub’s pose controls with the demo host. Open the report, add Run monitor beside it and select the website. Close and reopen Duo. Check the charts on the outer display and again beside the report. Repeat with the reader selected and check its section on the outer display. In Partially Open, rotate between book and tabletop. Both panes should clear the fold and the adjustable divider should return when flat.
+
+Open VNC, enter a different port and repeat the fold with larger text. Check the port, password field and Connect button on the same side of the fold. The [Task 125 record](125-adaptive-mobile-workspace.md) covers the simulator. Physical Duo performance remains unmeasured.
+
 ## Appearance and accessibility
 
 | Exercise | Pass criterion | State |
@@ -66,6 +77,12 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 | Install the review build, check its icon in standard, dark and tinted Home Screen appearances, then cold-launch it. | Each icon shows the route mark. The launch screen is plain paper. Settings shows version 1.0.0 (1). | Not yet run |
 | Launch with `--demo-host`. Compare Hosts, First Connection, Home, Folder, Document, Image, the reconnecting reader and Open Location with the gallery in light and dark appearance. | Layout and contrast hold in both appearances. The live reader renders its Markdown assets and restores the heading after scrolling. | Not yet run |
 | Try the largest accessibility text sizes and VoiceOver on each screen. Operate controls, navigate sheets and dismiss the keyboard. | Text and actions remain reachable. Labels and focus order describe the task. Status marks differ by shape. Tap targets are at least 44 points and focus returns predictably after dismissal. | Not yet run |
+
+## Motion
+
+On 2026-12-11, the 13-inch iPad Pro (M4) on iPadOS 27.2.1 ran RelayBar Mobile 1.0.0 builds 5 through 9 in Release. The device reported build 9 after testing. The final check also opened a PDF from Start and reached Open VNC in the header without scrolling. Both the sidebar and divider exercises recorded zero hitches over two measured iterations each on the final artwork. These checks used demo content.
+
+Run `testReaderMotionOnIPad` for the sidebar and swipes and `testReaderSplitMotion` for repeated divider drags with the reader and web dashboard visible. Only a hardware run measures hitches. The compact outline exercise checks that the location bar is unavailable under the native sheet and usable after dismissal in all three app motion modes. Use the [Task 126 record](126-motion-and-library-icons.md) to distinguish measured performance from functional checks.
 
 ## Performance targets
 
@@ -75,11 +92,23 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 | Read a large file while requesting a page. Inspect outstanding reads and buffered bytes. | At most 16 reads of up to 32 KiB are outstanding and read-ahead stays within 2 MiB per host. Waiting page traffic gets priority. | Not yet run |
 | List a directory with more than 10,000 eligible entries. | Files and the iPad sidebar keep the partial listing and show “Showing the first 10,000 items”. Repeat at exactly 10,000 eligible entries and verify the notice disappears. | Not yet run |
 
+## Server viewers
+
+Use an SSH host with a test desktop on loopback. On iPhone and iPad, choose **Open VNC**, connect with a classic VNC password, and confirm touching the picture initially does nothing. Turn on **Control** and tap targets near opposite corners. Drag an item, scroll with two fingers and tap with two fingers for a context menu. Confirm scrolling causes no click. Check the margins after rotation, watch for hitches during a busy update and confirm a server resize turns Control off. Disconnect. Reopen the viewer, background the app and confirm returning requires a new connection. On 2026-12-11 the physical iPad passed the demo-host connection and dismissal test. The [Task 123 record](123-server-viewers.md) separates that check from the automated SSH test.
+
+In [build 11](127-vnc-resolution-and-zoom.md) the physical iPad passed the fresh password form, connection refusal and dismissal checks. The demo desktop also passed pinch, pan, Actual Pixels, Fit to Window and a confirmed resize from 2048 × 1152 to 1920 × 1080. The earlier Keychain switch has been removed. On a compatible test server, repeat these actions and confirm the password field clears on submission. Check a server without resize support for local zoom only. Touching a live external desktop and physical iPhone checks remain open.
+
+In [build 13](128-direct-vnc-and-editing.md) the physical iPad and Duo outer-screen simulator passed editing with the regular keyboard and **Edit remote desktop → Mini Keyboard & Trackpad** on the demo desktop. The iPad also passed connection, dismissal, zoom and resize. Both hinge orientations were tested with supplied geometry.
+
+On a live test desktop, enable **Control**, type and select text, copy it out and paste a change back. Try **Paste as Keystrokes** with clipboard sharing off. In mini mode, move, tap, hold to drag, scroll and right-click with two fingers. Return to the regular keyboard and turn off Control. On a physical Duo, fold both ways and check that the desktop and controls avoid the hinge. Live desktop editing and physical Duo checks remain open.
+
 ## Reader interactions on device
+
+On 2026-12-11 the existing iPad Pro 11-inch (M5) simulator ran the demo reader on the Task 120 working tree. Continue opened the evaluation report. The test hid and restored the sidebar, swiped both ways, opened Run monitor beside the report, dragged the divider 100 points and confirmed the released position within 12 points. Closing the service removed the divider and left the report accessible. This covers the gesture sequence only. The same sequence passed on the physical 13-inch iPad Pro (M4, iPadOS 27.2.1, 24B156) in Release. XCTest measured zero hitches in both sidebar-and-scroll iterations. The divider check was separate. The [Task 125 run](125-adaptive-mobile-workspace.md) repeated those checks on the same iPad with the adaptive workspace in Release build 4. Both measured iterations again recorded zero hitches. Scene restoration remains unverified.
 
 | Exercise | Pass criterion | State |
 | --- | --- | --- |
-| Read on iPad, open a service beside the document, drag the divider, then restore the scene. | Both selections and the divider position return. The host badge counts only open services. | Not yet run |
+| Read on iPad, open a service beside the document, drag the divider, then restore the scene. | Both selections and the divider position return. The host badge counts only open services. | Opening, dragging and closing passed on iPad. Restoration and the badge remain open. |
 | On iPad, step through a folder of Markdown files and images with Next and from the sidebar, on a quick connection and on a throttled one (Task 119). | A quick load shows no spinner and no empty page: the file before stays until the next fades in over it. A load slower than 0.3 s fades the file before out and shows "Opening document…" or the spinner. Nothing slides, bounces or shimmers. | Not yet run |
 | Open a long Markdown file read halfway before, on iPhone and on iPad (Task 119). | The page appears at the reading position; its top is never shown first. | Not yet run |
 | Open a folder of images in list and grid; open the find bar; tap a refused link; open Go to and search on iPad (Task 119). | Thumbnails and the image fade in as they arrive; the find bar slides down; the notice, Go to and search fade in rising a little and fade out. | Not yet run |

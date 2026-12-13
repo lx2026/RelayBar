@@ -150,7 +150,8 @@ struct ReaderKeyPresses: View {
 /// Whether a field of the app has the focus, from the text system's own notices: the find field, the comment editor,
 /// or any other. The reader's keys are never taken while it has (`ReaderKeyRoute`).
 @MainActor final class TextEntryWatch: ObservableObject {
-  @Published private(set) var isEditing = false
+  @Published private var reportedEditing = false
+  var isEditing: Bool { !editing.isEmpty }
   private var editing = Set<ObjectIdentifier>()
   private var watches: [AnyCancellable] = []
   init(center: NotificationCenter = .default) {
@@ -171,7 +172,14 @@ struct ReaderKeyPresses: View {
   }
   private func note(_ field: ObjectIdentifier?, began: Bool) {
     guard let field else { return }
+    let wasEditing = isEditing
     if began { editing.insert(field) } else { editing.remove(field) }
-    if isEditing != !editing.isEmpty { isEditing = !editing.isEmpty }
+    guard wasEditing != isEditing else { return }
+    // UIKit can deliver focus notifications while SwiftUI is updating the view.
+    // Key routing needs the new value immediately. Invalidate the view on the next turn.
+    Task { @MainActor [weak self] in
+      guard let self, reportedEditing != isEditing else { return }
+      reportedEditing = isEditing
+    }
   }
 }

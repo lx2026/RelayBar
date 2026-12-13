@@ -76,6 +76,9 @@ import Testing
   state.select(first, beside: false)
   state.select(second, beside: true)
   state.sidebarVisible = true
+  #expect(PadSelection.clamped(-1) == 0.28)
+  #expect(PadSelection.clamped(2) == 0.72)
+  #expect(PadSelection.clamped(0.5) == 0.5)
   state.resize(0.67)
   let restored = try JSONDecoder().decode(PadSelection.self, from: JSONEncoder().encode(state))
   #expect(restored.primary == first && restored.beside == second && restored.fraction == 0.67)
@@ -290,6 +293,38 @@ private actor PreviewFiles: RangeFiles {
   let section = try #require(context.evaluateScript(script))
   for i in 0..<40 {
     #expect(section.call(withArguments: [i * 120 + 50])?.toInt32() == Int32(i))
+  }
+}
+
+@Test func longArticleTracksReflowWithoutWalkingEveryParagraph() throws {
+  let context = try #require(JSContext())
+  let script = """
+    (function(offset, height, innerHeight) {
+      let reads = 0;
+      const document = {querySelectorAll(selector) {
+        return Array.from({length: 8192}, (_, i) => ({
+          textContent: String(i),
+          getBoundingClientRect() {
+            reads++;
+            const top = i * height - offset;
+            return {top, bottom: top + height / 2};
+          }
+        }));
+      }};
+      \(HeadingTracking.script)
+      \(HeadingTracking.excerpt)
+      return [index, paragraph?.textContent ?? 'none', reads];
+    })
+    """
+  let section = try #require(context.evaluateScript(script))
+  for (offset, height, sectionIndex, excerpt) in [
+    (-100, 100, -1, "none"), (0, 100, 0, "0"), (409600, 100, 4096, "4096"),
+    (409600, 200, 2048, "2048"), (409650, 100, 4096, "none"), (819172, 100, 8191, "none")
+  ] {
+    let values = try #require(section.call(withArguments: [offset, height, 40]))
+    #expect(values.atIndex(0).toInt32() == Int32(sectionIndex))
+    #expect(values.atIndex(1).toString() == excerpt)
+    #expect(values.atIndex(2).toInt32() <= 29)
   }
 }
 

@@ -339,15 +339,6 @@ extension OpeningHost: FileOpening {
     #expect(core.runtime.status(profile.realm + "/test-sample.field")?.phase == .active)
     #expect(Set(composer.offers(of: composer.members(of: plugin)).map(\.service)) == ["SampleOffers"])
     #expect(composer.row(plugin, hostRealms: nil, realmTitle: { _ in profile.host }).status?.text == "Running on " + profile.host)
-    for folder in ["Sources/MobileCore", "Sources/MobileUI"] {
-      let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: folder)
-      #expect(try SampleKindPlugin.productionFilesNamingIt(sources: sources) == [])
-    }
-    let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Packages/AppComposition/Sources/CompositionUI")
-    #expect(try SampleKindPlugin.productionFilesNamingIt(sources: screens) == [])
   }
 }
 

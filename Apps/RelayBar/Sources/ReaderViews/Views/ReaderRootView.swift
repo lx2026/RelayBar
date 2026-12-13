@@ -13,14 +13,14 @@ public struct ReaderRootView: View {
   public init(store: LibraryStore, modelContainer: ModelContainer) {
     self.store = store
     self.modelContainer = modelContainer
+    _showsStart = State(initialValue: store.showsStartPage)
   }
   @State private var dropTarget = false
   @State private var isFullScreen = false
   /// The start page or the folder view on show. The two cannot both be alive without rebuilding the split view, so one
   /// fades out to the window's background and the other fades in (Task 119).
-  @State private var showsStart: Bool?
+  @State private var showsStart: Bool
   @State private var pageOpacity = 1.0
-  @State private var pageSwap: Task<Void, Never>?
 
   public var body: some View {
     if !store.isClosing { workspace }
@@ -30,7 +30,7 @@ public struct ReaderRootView: View {
     let showLibrary = (store.showsFolderOutline ?? true) && !store.isFocusMode
     let leading: LeadingControls = showLibrary || store.isFocusMode ? .none : (isFullScreen ? .controls : .windowControls)
     return Group {
-      if showsStart ?? store.showsStartPage {
+      if showsStart {
         StartPageView(store: store)
       } else {
         WorkspaceColumns(store: store, showsLibrary: showLibrary, leading: leading).equatable()
@@ -111,37 +111,25 @@ public struct ReaderRootView: View {
 extension ReaderRootView {
   /// Out in `Motion.state` eased in, then in in `Motion.content` eased out; at once with motion off.
   fileprivate func swapPage(to start: Bool) {
-    pageSwap?.cancel()
-    guard let fadeOut = Motion.fade(Motion.state, .leave) else {
-      showsStart = nil; pageOpacity = 1
+    let arrive = Motion.fade(Motion.content, .arrive)
+    guard showsStart != start, let leave = Motion.fade(Motion.state, .leave) else {
+      showsStart = start
+      withAnimation(arrive) { pageOpacity = 1 }
       return
     }
-    if showsStart == nil { showsStart = !start }
-    pageSwap = Task { @MainActor in
-      withAnimation(fadeOut) { pageOpacity = 0 }
-      try? await Task.sleep(for: .seconds(Motion.state))
-      guard !Task.isCancelled else { return }
-      showsStart = nil
-      withAnimation(Motion.fade(Motion.content, .arrive)) { pageOpacity = 1 }
+    // Keep one split view mounted. An interrupted fade must never open a stale destination.
+    withAnimation(leave) {
+      pageOpacity = 0
+    } completion: {
+      guard !store.isClosing, store.showsStartPage == start else { return }
+      showsStart = start
+      withAnimation(arrive) { pageOpacity = 1 }
     }
   }
 }
 
 /// The house palette for SwiftUI. A view that reads one of these in its body redraws when the form changes.
-enum ReaderPalette {
-  static var paper: Color { HouseColor.paper }
-  static var panel: Color { HouseColor.panel }
-  static var stage: Color { HouseColor.stage }
-  static var card: Color { HouseColor.card }
-  static var ink: Color { HouseColor.ink }
-  static var muted: Color { HouseColor.muted }
-  static var amber: Color { HouseColor.amber }
-  static var red: Color { HouseColor.red }
-  static var line: Color { HouseColor.line }
-  static var fill: Color { HouseColor.fill }
-  static var button: Color { HouseColor.button }
-  static var buttonText: Color { HouseColor.buttonText }
-}
+typealias ReaderPalette = HouseColor
 
 /// Shared sizes on a 4-point rhythm: both columns' top rows, the footer and the controls share them.
 enum ReaderMetrics {
@@ -198,10 +186,12 @@ private struct IconButtonBody: View {
     configuration.label
       .font(.system(size: size < 28 ? 11 : 14)).imageScale(.medium)
       .foregroundStyle(tint)
+      .iconPress(configuration.isPressed && enabled)
       .frame(width: size, height: size)
       .background(shape.fill(isOn || (enabled && (hovered || configuration.isPressed)) ? ReaderPalette.fill : .clear))
       .contentShape(shape)
       .opacity(!enabled ? 0.35 : configuration.isPressed ? 0.7 : 1)
+      .animation(Motion.fade(Motion.state), value: hovered)
       .onHover { hovered = $0 }
   }
 }

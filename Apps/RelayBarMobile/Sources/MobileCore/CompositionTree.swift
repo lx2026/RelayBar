@@ -6,9 +6,10 @@ import ReaderCore
 import HouseStyle
 import PreviewSupport
 import WebKit
+import ServerViewers
 
 package enum AuthenticationPort: ServiceKey { package typealias Value = SignIn }
-enum Session: ServiceKey { typealias Value = any HostConnection }
+package enum Session: ServiceKey { package typealias Value = any HostConnection }
 package enum Files: ServiceKey { package typealias Value = any RemoteFiles }
 package enum Readers: ServiceKey { package typealias Value = Reader }
 /// The registry a place opens documents through, over the formats its features give.
@@ -56,6 +57,7 @@ struct SessionFeature: Feature {
   @Constant var states: HostStates
   @Constant var policy: TransferPolicy
   let attempt: Int
+  @Constant var demand: SceneDemand
   @Constant var factory: ConnectionFactory
   @Constant var pins: PreferenceStore<[String: Identity]>
   @Constant var profiles: PreferenceStore<Preferences>
@@ -66,7 +68,7 @@ struct SessionFeature: Feature {
 
   func run(_ context: FeatureContext) async throws {
     let preferences = profiles
-    let signIn = SignIn(profile, pins, profiles: { preferences.value.hosts })
+    let signIn = SignIn(profile, pins, profiles: { preferences.value.hosts }, draft: demand.draft(for: profile.id))
     let connection = factory(profile, signIn, keys)
     states.values[profile.id] = .connecting
     try context.effect(
@@ -98,6 +100,18 @@ struct SessionFeature: Feature {
         guard context.isActive else { return }
         switch state {
         case .ready:
+          do {
+            if let draft = signIn.draft {
+              guard self.demand.draft(for: self.profile.id) === draft else { return }
+              try signIn.saveIfNew(in: preferences)
+              self.demand.didSave(draft)
+            }
+          } catch {
+            let message = error.localizedDescription
+            self.states.values[self.profile.id] = .failed(message)
+            signIn.failed(message, passwordRefused: false)
+            return
+          }
           if !routesAvailable, let opener = connection.routeOpener {
             self.upstream.set(opener)
             routesAvailable = true
@@ -108,7 +122,7 @@ struct SessionFeature: Feature {
         case .lost, .connecting:
           self.connected.clear()
           self.states.values[self.profile.id] = .connecting
-          signIn.update("Reconnecting…")
+          signIn.reconnecting()
         case .failed(let message, let refused):
           self.upstream.clear()
           routesAvailable = false
@@ -129,7 +143,6 @@ struct FileFeature: Feature {
   let host: UUID
   @Constant var states: HostStates
   @Need(Session.self) var session
-  @Need(AuthenticationPort.self) var signIn
   @Offer(SessionFiles.self) var files
   func run(_ context: FeatureContext) async throws {
     do {
@@ -150,7 +163,6 @@ struct FileFeature: Feature {
       if context.isActive {
         let message = error.localizedDescription
         states.values[host] = .failed(message)
-        signIn.update(message)
       }
       throw error
     }
@@ -255,7 +267,31 @@ struct ReaderFeature: Feature {
 
 @MainActor package final class SceneDemand: ObservableObject {
   @Published var visible: [UUID: UUID] = [:]
-  package func show(_ profile: UUID?, in scene: UUID) { visible[scene] = profile }
+  // A window can connect before it has a saved host. Preserve its approved key across
+  // retries and login method changes, and discard it when the window abandons the draft.
+  private var drafts: [UUID: LoginDraft] = [:]
+  func draft(for id: UUID) -> LoginDraft? { drafts.values.first { $0.profile.id == id } }
+
+  package func show(_ profile: UUID?, in scene: UUID, draft: Profile? = nil) {
+    if let draft {
+      let login = self.draft(for: draft.id) ?? LoginDraft(draft)
+      login.profile = draft
+      drafts[scene] = login
+    } else {
+      drafts[scene] = nil
+    }
+    visible[scene] = profile
+  }
+
+  func didSave(_ draft: LoginDraft) {
+    drafts = drafts.filter { $0.value !== draft }
+  }
+
+  func hosts(_ saved: [Profile], visible: [UUID: UUID]) -> [Profile] {
+    let ids = Set(visible.values)
+    let known = saved.filter { ids.contains($0.id) }
+    return known + ids.subtracting(known.map(\.id)).compactMap { draft(for: $0)?.profile }
+  }
 }
 
 @MainActor package final class MobileComposition {
@@ -290,6 +326,7 @@ struct ReaderFeature: Feature {
   /// `Plugins`; its kinds join the catalog in this order, and at each site the tree places its nodes in this order.
   nonisolated package static let plugins: [Plugin] = [
     .paperAppearance,
+    .vnc,
     .pages,
     .images,
     .video,
@@ -431,7 +468,7 @@ struct ReaderFeature: Feature {
   private func rebuild(_ visible: [UUID: UUID], choices: Preferences? = nil) throws {
     let choices = choices ?? preferences.value
     NameIndex.prune(directory: searchDirectory, keeping: searchRoots(choices))
-    let hosts = choices.hosts.filter { visible.values.contains($0.id) }.map { profile in
+    let hosts = demand.hosts(choices.hosts, visible: visible).map { profile in
       // Internet permission belongs to the HTML reader. Updating it must not restart SSH.
       var connection = profile
       connection.allowsInternetResources = false
@@ -480,6 +517,7 @@ struct ReaderFeature: Feature {
     let runtime = self.runtime
     let searchDirectory = self.searchDirectory
     let states = states
+    let demand = demand
     let policy = policy
     let app = MobilePluginPlace(
       host: nil, choices: choices, preferences: preferences, pins: pins, policy: policy, searchDirectory: searchDirectory,
@@ -519,7 +557,7 @@ struct ReaderFeature: Feature {
           FeatureNode("session") {
             SessionFeature(
               profile: host, states: states, policy: policy, attempt: attempts[host.id, default: 0],
-              factory: factory, pins: pins, profiles: preferences, keys: keys)
+              demand: demand, factory: factory, pins: pins, profiles: preferences, keys: keys)
           }
           FeatureNode("files") { FileFeature(policy: policy, host: host.id, states: states) }
           FeatureNode("search-reads") { SearchReadsFeature(kinds: kinds) }

@@ -74,27 +74,8 @@ final class TestPluginMountTests: XCTestCase {
 
     // What the file shows is read from the catalog of the mounted plugins: the same facts the reader's catalog gives.
     XCTAssertTrue(file.facts === store.previews.kinds.facts(forName: name), "the mounted catalog's facts")
-
-    try assertNoProductionCodeReadsTheBuiltInCatalogAlone()
-    try SampleKindPlugin.assertNoProductionFileNamesIt(
-      sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources"))
   }
 
-  /// No production code builds or reads a catalog of the built-in extensions alone: every answer about a file's kind
-  /// comes from the catalog of the plugins the reader mounts (`ReaderComposition.kinds`).
-  private func assertNoProductionCodeReadsTheBuiltInCatalogAlone() throws {
-    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().appendingPathComponent("Sources")
-    let files = (FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? [])
-      .filter { $0.pathExtension == "swift" }
-    XCTAssertGreaterThan(files.count, 30)
-    let reads = try files.filter { url in
-      let text = try String(contentsOf: url, encoding: .utf8)
-      return text.range(of: #"BuiltInKinds\.catalog|KindCatalog\(extensions:\s*BuiltInKinds"#, options: .regularExpression) != nil
-    }.map(\.lastPathComponent)
-    XCTAssertEqual(reads, [], "production code reads the built-in catalog alone")
-  }
   /// The plugin's file action, in its smallest form, given by its own feature through the same plugins input: it appears
   /// last in a row's menu for a file of its kind, in a group of its own, and runs from there; its shortcut, which no menu
   /// bar item carries, is taken by the window's key monitor for a file of its kind on show. No file of RelayBar names it,

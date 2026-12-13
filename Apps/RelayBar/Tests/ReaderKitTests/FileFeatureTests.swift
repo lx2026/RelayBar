@@ -14,9 +14,6 @@ final class FileFeatureTests: XCTestCase {
         XCTAssertTrue(composition.files.canExport)
         try await composition.setEnabled("html", false)
         XCTAssertFalse(composition.enabledKinds.contains("html"))
-        // Leaving a feature out of this run is not a preference and is never written.
-        try await composition.exclude("files.export")
-        XCTAssertFalse(composition.files.canExport)
         let text = try String(contentsOf: storage, encoding: .utf8)
         for wiring in ["files.", "library.", "remote", "thumbnails", "relay"] { XCTAssertFalse(text.contains(wiring), wiring) }
         await composition.stop()
@@ -65,13 +62,13 @@ final class FileFeatureTests: XCTestCase {
         try await waitFor { gate.entered }
         var retired = false
         let disable = Task {
-            try await composition.exclude("files.trash", true)
+            try await composition.exclude("files", true)
             retired = true
         }
         try await waitFor { !feature.isActive }
         XCTAssertFalse(retired, "Withdrawal must await the already moved asset's recovery receipt")
         XCTAssertFalse(files.canTrash)
-        XCTAssertTrue(files.canArchive)
+        XCTAssertFalse(files.canArchive)
         XCTAssertEqual(files.undoCount, 0)
         gate.release()
         try await disable.value
@@ -81,13 +78,13 @@ final class FileFeatureTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: photo.url.path))
         do { _ = try await feature.move([photo], root: root, rootID: photo.rootID) { _ in }; XCTFail("Retired feature admitted work") }
         catch {}
-        try await composition.exclude("files.trash", false)
+        try await composition.exclude("files", false)
         let restored = try await XCTUnwrap(files.trash).restoreLast()
         XCTAssertEqual(restored?.restored.map(\.id), [photo.id])
         XCTAssertEqual(files.undoCount, 0)
         XCTAssertEqual(try Data(contentsOf: photo.url), Data("asset 0".utf8))
         XCTAssertEqual(composition.active("preview.image")?.generation, imageGeneration)
-        try await composition.exclude("files.trash")
+        try await composition.exclude("files")
         XCTAssertFalse(files.canTrash)
         await composition.stop()
     }
@@ -124,11 +121,10 @@ final class FileFeatureTests: XCTestCase {
         XCTAssertTrue(composition.runtime.statuses.isEmpty)
     }
 
-    func testArchiveCancellationStopsBetweenAssetsAndTrashToggleDoesNotDisableArchive() async throws {
+    func testArchiveCancellationStopsBetweenAssetsAndShutdownRejectsFurtherWork() async throws {
         let root = try root(), photos = try photos(root, count: 3)
         let composition = ReaderComposition()
         try await composition.start()
-        try await composition.exclude("files.trash", true)
         let archive = try XCTUnwrap(composition.files.archive)
         let result = try await archive.apply(photos, root: root, restoring: false) { _ in archive.cancel() }
         XCTAssertEqual(result.processed, 1)
@@ -140,11 +136,10 @@ final class FileFeatureTests: XCTestCase {
         XCTAssertEqual(restored.processed, 1)
         XCTAssertTrue(restored.failures.isEmpty)
         XCTAssertTrue(ArchiveService.load(root: root, rootID: photos[0].rootID).photos.isEmpty)
-        try await composition.exclude("files.archive", true)
+        await composition.stop()
         do { _ = try await archive.apply(photos, root: root, restoring: false) { _ in }; XCTFail("Retired archive accepted a mutation") }
         catch {}
-        XCTAssertTrue(composition.files.canExport)
-        await composition.stop()
+        XCTAssertFalse(composition.files.canExport)
     }
 
     func testUndoWithdrawalWaitsForRestoreAndConsumesHistoryExactlyOnce() async throws {

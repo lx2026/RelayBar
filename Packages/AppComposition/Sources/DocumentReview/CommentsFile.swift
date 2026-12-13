@@ -164,6 +164,26 @@ public struct CommentsFile: Equatable, Sendable {
     return (file, try file.encoded())
   }
 
+  /// A concurrent edit gets one fresh read and reapplication. Never repeat an ambiguous write failure.
+  public static func saving<Version: Sendable, Result: Sendable>(
+    _ change: CommentChange, document: CommentDocumentFacts, lines: [String: CommentLineRange],
+    isolation: isolated (any Actor)? = #isolation,
+    read: () async throws -> (CommentsFile?, Version),
+    write: (Data, Version, CommentsFile) async throws -> Result,
+    conflict: (Error) -> Bool
+  ) async throws -> Result {
+    var retried = false
+    while true {
+      do {
+        try Task.checkCancellation()
+        let (prior, version) = try await read()
+        let (file, data) = try mutated(from: prior, applying: change, document: document, lines: lines)
+        try Task.checkCancellation()
+        return try await write(data, version, file)
+      } catch where !retried && conflict(error) { retried = true }
+    }
+  }
+
   /// Where the comments on `documentPath` (relative to the library, "/"-separated) are kept, relative to the library.
   public static func path(for documentPath: String) -> String {
     let parts = documentPath.pathParts()

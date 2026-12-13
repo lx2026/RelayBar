@@ -5,6 +5,7 @@ import HouseStyle
 import ImageIO
 import MobileCore
 import ReaderCore
+import ServerViewers
 import SwiftUI
 
 struct Route: Hashable, Codable {
@@ -86,10 +87,11 @@ struct HostWorkspace: View, WorkspaceViews {
   @ObservedObject var sections: Contributions<HomeSection>
   @Environment(\.scenePhase) private var phase
   @StateObject private var servicePages = ServicePages()
-  @State var stack: [Route]
-  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.horizontalSizeClass) private var horizontal
+  @Environment(\.verticalSizeClass) private var vertical
   @SceneStorage private var savedPad: Data?
-  @State private var pad = PadSelection()
+  @State private var pad: PadSelection
+  @State var activeViewer: ServerViewer?
   @State var searchFocus = 0
   @State var searchingReader = false
   @State var siblingPaths: [String] = []
@@ -130,7 +132,9 @@ struct HostWorkspace: View, WorkspaceViews {
     self.add = add
     self.settings = settings
     self.hosts = hosts
-    _stack = State(initialValue: initialRoute.map { [$0] } ?? [])
+    var selection = PadSelection()
+    if let initialRoute { selection.select(initialRoute, beside: false) }
+    _pad = State(initialValue: selection)
     states = core.states
     files = core.runtime.port(Files.self, realm: profile.realm)
     fileSearch = core.runtime.port(FileSearch.self, realm: profile.realm)
@@ -139,13 +143,9 @@ struct HostWorkspace: View, WorkspaceViews {
     webRoutes = core.runtime.contributions(WebRoutes.self, realm: profile.realm)
     sections = core.runtime.contributions(Sections.self, realm: profile.realm)
   }
-  var usesPadLayout: Bool {
-    #if os(iOS)
-      UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
-    #else
-      false
-    #endif
-  }
+  // A regular-width phone in landscape may still be short. The inner display and
+  // resizable windows can use the full workspace whenever both dimensions permit.
+  var usesPadLayout: Bool { horizontal == .regular && vertical == .regular }
   var state: HostState { states.values[profile.id] ?? .connecting }
   var visits: [Visit] { profiles.value.history.filter { $0.profile == profile.id && !ReaderReservedNames.isReserved(path: $0.path) } }
   /// The host's saved pinned places, where a plugin placed for the host lists them: read from the saved places, as
@@ -271,40 +271,22 @@ struct HostWorkspace: View, WorkspaceViews {
         .overlay(alignment: .bottomLeading) {
           if !message.isEmpty { Text(message).secondaryText().padding(8).card() }
         }
-        .onAppear {
-          if let bytes = savedPad,
-            let saved = try? JSONDecoder().decode(PadSelection.self, from: bytes)
-          {
-            if PadSelection.restores(leftAt) { pad = saved }
-          }
-          if let route = stack.popLast() { pad.select(route, beside: false) }
-        }
-        .onChange(of: phase) {
-          if phase == .background { leftAt = Date().timeIntervalSince1970 }
-          if phase == .active && leftAt != 0 {
-            if !PadSelection.restores(leftAt) { pad = PadSelection() }
-            leftAt = 0
-          }
-        }
-        .onDisappear { leftAt = Date().timeIntervalSince1970 }
-        .onChange(of: pad.treeSelection) { searchingReader = false }
-        .onChange(of: pad) { savedPad = try? JSONEncoder().encode(pad) }
       } else {
-        NavigationStack(path: $stack) {
+        NavigationStack(path: $pad.compactPath) {
           page(.init(kind: "home", path: "")).navigationDestination(for: Route.self) {
             page($0).hideNavigation()
           }.hideNavigation()
         }.safeAreaInset(edge: .bottom, spacing: 0) {
           VStack(spacing: 0) {
             if !message.isEmpty { Text(message).secondaryText().padding(6).card() }
-            if !["service", "tabs"].contains(stack.last?.kind ?? "") {
+            if !["service", "tabs"].contains(pad.treeSelection?.kind ?? "") {
               LocationBar(
                 host: profile.host,
-                location: stack.last.map {
+                location: pad.treeSelection.map {
                   $0.kind == "folder"
                     ? displayPath($0.path, home: homePath) : ($0.path as NSString).lastPathComponent
                 } ?? "Open a path, port or host", state: state,
-                back: stack.isEmpty ? nil : { stack.removeLast() }
+                back: pad.treeSelection == nil ? nil : { back() }
               ) {
                 if case .failed = state { hosts() } else { go = true }
               }
@@ -316,7 +298,7 @@ struct HostWorkspace: View, WorkspaceViews {
       if go {
         // Go to fades in rising a little, and fades out (Task 119).
         GoPage(
-          workspace: self, fromHome: usesPadLayout ? pad.primary == nil : stack.isEmpty,
+          workspace: self, fromHome: pad.treeSelection == nil,
           hosts: profiles.value.hosts, states: states.values)
         .transition(Motion.floating())
       }
@@ -324,12 +306,41 @@ struct HostWorkspace: View, WorkspaceViews {
     #if os(iOS)
       .environment(\.hostHouseForm, place.form)
     #endif
-    .onDisappear { servicePages.suspend() }
+    .modifier(viewerPresentation)
+    // Keep restoration outside the adaptive branches. Folding and resizing don't
+    // leave this workspace and must never replay an older selection over a live one.
+    .onAppear {
+      if pad.primary == nil, PadSelection.restores(leftAt), let savedPad,
+        let saved = try? JSONDecoder().decode(PadSelection.self, from: savedPad)
+      { pad = saved }
+      leftAt = 0
+    }
+    .onChange(of: pad.treeSelection) { searchingReader = false }
+    .onChange(of: usesPadLayout) {
+      if !usesPadLayout && searchingReader { go = true }
+      searchingReader = false
+      searchFocus = 0
+      if usesPadLayout { savedPad = try? JSONEncoder().encode(pad) }
+    }
+    .onChange(of: pad) {
+      if usesPadLayout || savedPad != nil { savedPad = try? JSONEncoder().encode(pad) }
+    }
+    .onDisappear {
+      leftAt = Date().timeIntervalSince1970
+      servicePages.suspend()
+    }
     .modifier(ActionQuestionDialog(questions: placeQuestions))
     .background {
       Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
     }
-    .onChange(of: phase) { if phase != .active { servicePages.suspend() } }
+    .onChange(of: phase) {
+      if phase != .active { servicePages.suspend() }
+      if phase == .background { leftAt = Date().timeIntervalSince1970 }
+      if phase == .active && leftAt != 0 {
+        if savedPad != nil && !PadSelection.restores(leftAt) { pad = PadSelection() }
+        leftAt = 0
+      }
+    }
     .task(id: files.generation) {
       guard let files = files.value else { return }
       do {
@@ -374,21 +385,30 @@ struct HostWorkspace: View, WorkspaceViews {
     if usesPadLayout {
       pad.select(route, beside: false)
     } else {
-      stack.append(route)
+      pad.compactPath.append(route)
     }
   }
   func back() {
     if usesPadLayout {
       if pad.previous.isEmpty { pad.primary = nil } else { pad.back() }
-    } else if !stack.isEmpty {
-      stack.removeLast()
+    } else {
+      pad.compactBack()
     }
   }
   func home() -> AnyView {
     AnyView(
       PageScroll {
         VStack(alignment: .leading, spacing: 12) {
-          Text("Home").mobileFont(32, .bold)
+          HStack(spacing: 8) {
+            Text("Home").mobileFont(32, .bold).layoutPriority(1)
+            Spacer(minLength: 0)
+            MobileGlassGroup {
+              HStack(spacing: 8) {
+                serverViewers
+                IconButton(label: "Settings", symbol: "gearshape", action: settings)
+              }
+            }
+          }
           HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
               Button(action: hosts) {
@@ -398,14 +418,13 @@ struct HostWorkspace: View, WorkspaceViews {
                     ...DynamicTypeSize.xxxLarge)
                   Glyph("chevron.down").font(.caption)
                 }
-              }.frame(minHeight: 44)
-              Text("On your tailnet · " + state.label.lowercased()).secondaryText()
+              }.frame(minHeight: 44).accessibilityLabel("Switch host").accessibilityValue(profile.host)
+              Text(profile.account + " · " + state.label).secondaryText()
             }
             Spacer()
-            IconButton(label: "Settings", symbol: "gearshape", action: settings)
           }.padding(.bottom, 6)
           ForEach(sections.entries.sorted { $0.order < $1.order }) { section in section.render(self) }
-        }.padding(.horizontal, 20)
+        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
       }.background(HouseColor.paper))
   }
   func continueReading() -> AnyView {
@@ -415,36 +434,16 @@ struct HostWorkspace: View, WorkspaceViews {
           let owner = profiles.value.hosts.first(where: { $0.id == visit.profile }),
           owner.id != profile.id || !pinned.contains(where: { $0.path == visit.path })
         {
-          VStack(alignment: .leading, spacing: 2) {
-            Text("Continue reading").secondaryText().fontWeight(.semibold)
-            Text(visit.title).mobileFont(24, .bold)
-            Text(
-              (visit.path as NSString).lastPathComponent + " · "
-                + displayPath(
-                  (visit.path as NSString).deletingLastPathComponent,
-                  home: profiles.value.homeFolders?[owner.id])
-            ).secondaryText()
-            HStack(spacing: 6) {
-              Glyph("clock")
-              Text("Last read " + visit.date.formatted(.relative(presentation: .named)))
+          ReadingCard(
+            visit: visit, home: profiles.value.homeFolders?[owner.id],
+            plugin: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: owner)?.title
+          ) {
+            if owner.id == profile.id {
+              push(.recent(visit))
+            } else {
+              resume(owner, visit.path)
             }
-            .mobileFont(13).padding(.vertical, 8)
-            if let heading = visit.position.heading {
-              Text("At " + heading).secondaryText().fontWeight(.semibold)
-            }
-            if let plugin = core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: owner)
-            {
-              Text("Turn on " + plugin.title).secondaryText()
-            }
-            Text(visit.excerpt).mobileFont(15).foregroundStyle(HouseColor.muted).lineLimit(2)
-            MainButton(title: "Continue") {
-              if owner.id == profile.id {
-                push(.recent(visit))
-              } else {
-                resume(owner, visit.path)
-              }
-            }.padding(.top, 10)
-          }.padding(18).card(20)
+          }
         }
       })
   }
@@ -452,7 +451,7 @@ struct HostWorkspace: View, WorkspaceViews {
     AnyView(
       VStack(alignment: .leading, spacing: 6) {
         Text("Places").mobileFont(17, .semibold)
-        PlaceRows(workspace: self).padding(.horizontal, 10).card()
+        PlaceRows(workspace: self).padding(.horizontal, 12).card(20)
         if pinned.isEmpty { Text("Pin a folder to keep it here.").secondaryText() }
       })
   }
@@ -545,7 +544,6 @@ struct HostWorkspace: View, WorkspaceViews {
               if matches(pad.primary) { pad.primary = nil }
               pad.previous.removeAll { matches($0) }
               pad.forward.removeAll { matches($0) }
-              stack.removeAll { matches($0) }
             }
           } catch { message = error.localizedDescription }
         }))
@@ -603,7 +601,7 @@ struct HostWorkspace: View, WorkspaceViews {
       ).id(path))
   }
   var relativeFolder: String? {
-    guard let route = usesPadLayout ? pad.primary : stack.last,
+    guard let route = usesPadLayout ? pad.primary : pad.treeSelection,
       ["folder", "document", "image", "log"].contains(route.kind)
     else { return homePath }
     return route.kind == "folder" ? route.path : (route.path as NSString).deletingLastPathComponent
@@ -634,7 +632,7 @@ struct HostWorkspace: View, WorkspaceViews {
       if usesPadLayout {
         pad.open(opening, file: fresh(.document(path)))
       } else {
-        stack = Self.stack(stack, opening: opening, file: fresh(.document(path)))
+        pad.compactPath = Self.stack(pad.compactPath, opening: opening, file: fresh(.document(path)))
       }
     }
   }
@@ -744,18 +742,17 @@ struct GoPage: View {
 
             HStack {
               Glyph("magnifyingglass")
-              TextField(
-                heading != nil && query.isEmpty
-                  ? "Search or go to" : "Find an article, folder or website", text: $query
-              )
+              let prompt = heading != nil && query.isEmpty
+                ? "Search or go to" : "Find an article, folder or website"
+              TextField(prompt, text: $query, prompt: Text(prompt).foregroundStyle(HouseColor.muted))
               .mobileField().mobileFont(17).focused($focus).onSubmit { submit() }
               Text("⌘K").secondaryText()
-            }.padding(.horizontal, 16).frame(height: heading == nil || !query.isEmpty ? 56 : 38)
-              .card(12)
+            }.padding(.horizontal, 18).frame(minHeight: heading == nil || !query.isEmpty ? 50 : 44)
+              .mobileGlassSurface(in: Capsule())
               .frame(maxWidth: width >= 760 && heading != nil && query.isEmpty ? 320 : .infinity)
               .overlay {
                 if !query.isEmpty {
-                  RoundedRectangle(cornerRadius: 12).strokeBorder(MobileAccent.link)
+                  Capsule().strokeBorder(MobileAccent.link).allowsHitTesting(false)
                 }
               }
             if query.isEmpty, let path = folderPath {
@@ -1060,7 +1057,7 @@ struct GoPage: View {
               activate(row)
             } label: {
               HStack {
-                Glyph(row.icon)
+                LibraryIcon(row.icon, size: 21)
                 VStack(alignment: .leading, spacing: 3) {
                   searchTitle(row.title, query: query, prepared: row.prepared).mobileFont(16)
                   searchTitle(row.detail, query: query).secondaryText().lineLimit(2)

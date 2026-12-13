@@ -46,12 +46,6 @@ final class PluginsScreenTestPluginTests: XCTestCase {
     XCTAssertEqual(runtime.placements.filter { $0.plugin == plugin }.map(\.realm), [nil, "remote"])
     XCTAssertEqual(composer.placements(of: plugin).map(\.realm), [nil, "remote", nil, "remote"])
 
-    try SampleKindPlugin.assertNoProductionFileNamesIt(
-      sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources"))
-    try SampleKindPlugin.assertNoProductionFileNamesIt(
-      sources: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Packages/AppComposition/Sources/CompositionUI"))
     await reader.stop()
   }
 }

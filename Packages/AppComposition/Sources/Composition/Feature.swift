@@ -204,6 +204,7 @@ extension Array where Element == PluginPlacement {
 }
 
 extension Array where Element == FeatureNode {
+    #if DEBUG
     /// The same tree without the named features (full path ids) and everything below them.
     public func excluding(_ ids: Set<String>) -> [FeatureNode] {
         guard !ids.isEmpty else { return self }
@@ -223,6 +224,7 @@ extension Array where Element == FeatureNode {
         }
         return prune(self, parent: nil)
     }
+    #endif
 
     /// Every place this tree declares a plugin, in tree order, read without running anything. A plugin that requires
     /// another is active only where that one is active in the same realm or an enclosing one.

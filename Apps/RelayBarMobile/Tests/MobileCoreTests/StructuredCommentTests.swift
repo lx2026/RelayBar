@@ -25,7 +25,8 @@ import WebKit
     let preview = try await HTMLPreview(path: doc.path, html: try #require(doc.html), files: nil, scripts: false, internet: false,
                                         comments: model)
     var ready = false
-    preview.onReady = { web in await model.attach(web, document: doc, literal: false, files: files); ready = true }
+    model.connect(files)
+    preview.onReady = { web in await model.pageReady(web, document: doc, literal: false); ready = true }
     try await preview.load()
     let deadline = SuspendingClock.now + .seconds(10)
     while !ready {
@@ -146,6 +147,28 @@ import WebKit
     #expect(!(await opensAsText(notes, files: demo)))
   }
 
+  @Test func switchingOffCancelsPendingAttachmentAndClearsReadFailures() async throws {
+    let doc = try await document("/rows.csv", "name,value\na,1")
+    let review = FailingReview()
+    let comments = ReaderComments()
+    let web = WKWebView()
+    let access = ReviewAccess(review)
+    comments.connect(access)
+    await comments.pageReady(web, document: doc, literal: false)
+    #expect(comments.unreadable && comments.hasNotice)
+    comments.connect(nil)
+    #expect(!comments.unreadable && !comments.hasNotice)
+
+    comments.connect(access)
+    let pending = try #require(comments.reattach)
+    comments.connect(nil)
+    await pending.value
+    await comments.refresh()
+    #expect(await review.reads == 1)
+    #expect(comments.connected == nil && !comments.hasNotice)
+    withExtendedLifetime(web) {}
+  }
+
   @Test func connectRecoversAfterToggleAndSkipsDuplicatePublishes() async throws {
     let demo = try DemoHost()
     let doc = try await Format.markdown.render(
@@ -193,6 +216,17 @@ import WebKit
     while comments.entries.count < 2, ContinuousClock.now < until2 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(comments.entries.map(\.body) == ["Keep me.", "Added."])
   }
+}
+
+private actor FailingReview: ReviewFiles {
+    private(set) var reads = 0
+    func comments(for path: String) async throws -> CommentsFile? {
+        reads += 1
+        throw CommentsError.unreadable
+    }
+    func apply(_ change: CommentChange, for path: String, facts: CommentDocumentFacts, lines: [String: CommentLineRange]) async throws -> CommentsFile {
+        throw CommentsError.unreadable
+    }
 }
 #endif
 

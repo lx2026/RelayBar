@@ -5,6 +5,7 @@ let package = Package(
     name: "AppComposition",
     platforms: [.macOS(.v14), .iOS("27.0")],
     products: [
+        .library(name: "ServerViewers", targets: ["ServerViewers"]),
         .library(name: "DocumentReview", targets: ["DocumentReview"]),
         .library(name: "Composition", targets: ["Composition", "CompositionUI"]),
         .library(name: "PreviewSupport", targets: ["PreviewSupport"]),
@@ -21,9 +22,12 @@ let package = Package(
         .package(url: "https://github.com/mgriebling/SwiftMath.git", exact: "1.7.3")
     ],
     targets: [
-        .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition"]),
+        .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition", "PreviewSupport", "HouseStyle"]),
         .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering", "CompositionFixtures", "ReaderCore"]),
         .target(name: "Composition"),
+        .target(name: "ServerViewers", dependencies: ["Composition", "HouseStyle", "CZlib"],
+                swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
+        .testTarget(name: "ServerViewersTests", dependencies: ["ServerViewers", "Composition"]),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),
         .target(name: "HouseStyle", dependencies: ["Composition"]),
         .systemLibrary(name: "CZlib"),

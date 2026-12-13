@@ -40,23 +40,17 @@ enum MobileDocumentText {
   /// The id its text is cached and saved under: the one document text had before File Search read sources, so text a
   /// build saved before is found without reading the document again.
   static let id = IndexedBody.source
-  static let maximumBytes = Int64(PreviewLimits.companionBytes)
   /// What File Search reads of documents' text per host, as it read at build 44: the 2,000 newest documents, 32 MiB in
   /// all. It has first claim, so under Data Saver's one ceiling documents are read before any other source's files.
   static let budget = SearchReadBudget(
     source: id, title: fileSearchPlugin.title, noun: "documents", files: 2_000, bytes: 32 << 20, firstClaim: true)
-
-  static func reads(_ file: SearchFile) -> Bool {
-    file.file.isOnHost && !file.isArchived && file.file.size <= maximumBytes
-      && SearchTextMatch.extensions.contains(file.fileExtension)
-  }
 
   /// `own` runs each read as owned work of the feature that gave the source.
   static func source(
     own: @escaping @Sendable (@escaping @Sendable () async throws -> SearchTextResult?) async throws -> SearchTextResult?
   ) -> SearchTextSourceContribution {
     SearchTextSourceContribution(
-      id: id, order: 0, reads: { reads($0) }, asks: .extensions(SearchTextMatch.extensions),
-      read: { file, access in try await own { try await access.text(of: file.file).map { SearchTextResult(text: $0) } } })
+      id: id, order: 0, reads: { DocumentTextSource.reads($0, onHost: true) }, asks: DocumentTextSource.asks,
+      read: { file, access in try await own { try await DocumentTextSource.text(file, using: access) } })
   }
 }

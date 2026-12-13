@@ -108,7 +108,7 @@ final class RemoteFeatureLifecycleTests: XCTestCase {
         try await gate.waitFor()
         var drained = false
         let disable = Task {
-            try await composition.exclude("remote/transfers", true)
+            try await composition.exclude("remote/source", true)
             drained = true
         }
         try await waitFor { !feature.isActive }

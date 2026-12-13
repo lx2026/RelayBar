@@ -54,17 +54,31 @@ public struct RecentFolder: Identifiable, Sendable {
 @Observable
 public final class LibraryStore {
   public typealias Scanner = ReaderLibraryFeatures.Scanner
-  /// The library's files as the window lists them. Every write is read through the folder index's rule
-  /// (`leavingOutRemovals`) before it is stored, so neither a view nor a subscriber is ever told of a file a person
-  /// removed after the listing it came from was asked for.
+  /// Replacing a listing invalidates all offsets. Apply the removal rule before publishing any remote reply.
   public internal(set) var photos: [PhotoItem] {
     get { publishedPhotos }
-    set { publishedPhotos = folderIndex.map { $0.leavingOutRemovals(newValue) } ?? newValue }
+    set {
+      photoIndexCache = nil
+      publishedPhotos = folderIndex?.leavingOutRemovals(newValue) ?? newValue
+      selectedItem = selectionID.flatMap { id in publishedPhotos.first { $0.id == id } }
+      scopeChanged()
+      search.filesChanged()
+    }
   }
-  /// What `photos` holds, published only once read through the rule.
-  public private(set) var publishedPhotos: [PhotoItem] = [] {
-    didSet { photoIndexCache = nil; scopeChanged(); search.filesChanged() }
+  public private(set) var publishedPhotos: [PhotoItem] = []
+
+  /// A local scan only adds new folders here. Existing rows and their offsets stay valid.
+  func appendLocalFiles(_ files: [PhotoItem]) {
+    let start = publishedPhotos.count
+    publishedPhotos.append(contentsOf: files)
+    photoIndexCache?.append(files, at: start)
+    if selectedItem == nil, let id = selectionID, let item = files.first(where: { $0.id == id }) {
+      selectedItem = item
+    }
+    scopeChanged()
+    search.filesChanged()
   }
+
   @ObservationIgnored private var _localFolders: LocalFolderIndex?
   public internal(set) var localFolders: LocalFolderIndex? {
     get { _ = localTreeRevision; return _localFolders }
@@ -196,7 +210,11 @@ public final class LibraryStore {
   /// Companion files are folded into the file they describe unless this is on.
   public private(set) var showsSidecarFiles = false { didSet { scopeChanged() } }
   public internal(set) var folderIsSelected = false
-  public internal(set) var selectionID: PhotoItem.ID?
+  public internal(set) var selectionID: PhotoItem.ID? {
+    didSet { selectedItem = selectionID.flatMap(photo(withID:)) }
+  }
+  // The viewer observes the selected row independently of the growing scan.
+  private var selectedItem: PhotoItem?
   public internal(set) var batchSelection = MediaSelection()
   public private(set) var isSelecting = false
   public var showsFolderOutline: Bool?
@@ -255,7 +273,7 @@ public final class LibraryStore {
   @ObservationIgnored var backTarget: ShownLocation?
   enum ShownLocation: Equatable { case local(UUID, String), remote(HostSource, String) }
   /// Lookups over `photos`, rebuilt the first time they are needed after `photos` changes.
-  @ObservationIgnored var photoIndexCache: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]])?
+  @ObservationIgnored private var photoIndexCache: PhotoIndex?
   @ObservationIgnored private var catalogRead: Task<Void, Never>?
   @ObservationIgnored private var remoteTreeSubscription: AnyCancellable?
   @ObservationIgnored let presentation = EffectScope()
@@ -620,23 +638,34 @@ public final class LibraryStore {
   }
   public var selectedPhoto: PhotoItem? {
     guard let selectionID else { return nil }
-    return photo(withID: selectionID).map(displayed)
+    return selectedItem.map(displayed)
       ?? (isSearching ? searchResults.first { $0.id == selectionID }?.photo : nil)
       ?? (missingPreview?.id == selectionID ? missingPreview : nil)
   }
-  /// `photos` by identifier and, for files that are not archived, by folder; built once per change to `photos`.
-  private var photoIndex: (byID: [PhotoItem.ID: Int], byFolder: [String: [Int]]) {
-    _ = publishedPhotos
-    if let photoIndexCache { return photoIndexCache }
-    var byID: [PhotoItem.ID: Int] = [:], byFolder: [String: [Int]] = [:]
-    byID.reserveCapacity(photos.count)
-    for (index, photo) in photos.enumerated() {
-      if byID[photo.id] == nil { byID[photo.id] = index }
-      if photo.archiveID == nil { byFolder[photo.folderRelativePath, default: []].append(index) }
+  /// Full builds and incremental scans use identical rules for duplicate IDs and archived files.
+  private struct PhotoIndex {
+    var byID: [PhotoItem.ID: Int] = [:]
+    var byFolder: [String: [Int]] = [:]
+
+    mutating func append(_ files: [PhotoItem], at start: Int) {
+      for (offset, photo) in files.enumerated() {
+        let index = start + offset
+        if byID[photo.id] == nil { byID[photo.id] = index }
+        if photo.archiveID == nil { byFolder[photo.folderRelativePath, default: []].append(index) }
+      }
     }
-    photoIndexCache = (byID, byFolder)
-    return (byID, byFolder)
   }
+
+  private var photoIndex: PhotoIndex {
+    let files = publishedPhotos
+    if let photoIndexCache { return photoIndexCache }
+    var index = PhotoIndex()
+    index.byID.reserveCapacity(files.count)
+    index.append(files, at: 0)
+    photoIndexCache = index
+    return index
+  }
+
   /// A file as the actions and the tools on a page see it.
   public func viewerFile(_ photo: PhotoItem) -> ViewerFile {
     let place: ViewerFile.Place = photo.remote.map { .host(source: $0.source.id, path: $0.entry.path) }
@@ -725,7 +754,7 @@ public final class LibraryStore {
                                   kind: previews.kinds.facts(forName: companion.relativePath))
       item.companionOwnerID = photo.id
       if let remote = photo.remote, let entry = remote.companions.first(where: { $0.path == companion.relativePath }) {
-        item.remote = RemoteAssetReference(source: remote.source, listingID: remote.listingID, entry: entry)
+        item.remote = RemoteAssetReference(source: remote.source, listingID: remote.listingID, entry: entry, lease: remote.lease)
       }
       return item
     }

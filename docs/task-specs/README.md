@@ -31,6 +31,8 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 132 — RelayBar 2.0.0 Beta 9](132-relaybar-2.0.0-beta-9.md) — Audit and publish the manual Mac download.
+
 - [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
 
 - [Task 107 — The installed app checks its own interface](107-the-app-checks-its-own-interface.md) — proposed; menu shortcuts do not arrive in the file window of RelayBar 2.0.0 (41); a check run from the bundle drives the real interface and proves each row, and the shortcuts are fixed
@@ -96,6 +98,24 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 No deferred tasks.
 
 ## Recent completed work
+
+- [Task 131 — Keep Awake](archive/131-keep-awake.md) — Mac build 62 adds timed and indefinite idle sleep prevention, including AC-only sessions. [Verification](../verification/131-keep-awake.md) covers Mac and simulator tests at zero brightness.
+
+- [Task 130 — Mobile sign-in recovery and sidebar](archive/130-mobile-sign-in-and-sidebar.md) — Correct a username without deleting saved work. Mobile build 22 keeps the sidebar compact and opens websites beside the reader. [Verification](../verification/130-mobile-sign-in-and-sidebar.md)
+
+- [Task 129 — First connection on iPhone and iPad](archive/129-mobile-first-connection.md) — Mobile build 16 adds an illustrated SSH setup screen, connection examples and a keyboard layout tested on both iPhones. [Verification](../verification/129-mobile-first-connection.md)
+
+- [Task 128 — Direct VNC and editing](archive/128-direct-vnc-and-editing.md) — Mac build 61 opens VNC beside Remote Files. Both apps support typing and text transfer. Mobile build 13 adds a mini keyboard and trackpad. [Verification](../verification/128-direct-vnc-and-editing.md)
+
+- [Task 127 — VNC resolution and zoom](archive/127-vnc-resolution-and-zoom.md) — Mac build 60 and mobile build 11 add local zoom and optional remote sizing. VNC uses a fresh password field. The Mac tunnel menu opens single-rule actions directly. [Verification](../verification/127-vnc-resolution-and-zoom.md)
+
+- [Task 126 — Motion and library icons](archive/126-motion-and-library-icons.md) — Mac build 59 and mobile build 9 share library artwork and updated motion and reader controls. [Verification](../verification/126-motion-and-library-icons.md)
+
+- [Task 125 — Adaptive workspace and Liquid Glass](archive/125-adaptive-mobile-workspace.md) — Mobile build 4 preserves the selected page across size changes and adapts the split and VNC form to Duo’s fold. [Verification](../verification/125-adaptive-mobile-workspace.md)
+
+- [Task 124 — Remember viewer passwords](archive/124-viewer-passwords.md) — Introduced in build 58. Task 127 removed viewer password storage and lookup. [Verification](../verification/124-viewer-passwords.md)
+
+- [Task 123 — Open a live server desktop over SSH](archive/123-server-viewers.md) — Installed in build 57. VNC over SSH with opt-in mouse and touch control. [Verification](../verification/123-server-viewers.md)
 
 - [Task 103 — RelayBar's names on disk](archive/103-names-on-disk.md) — complete as built; installed as RelayBar 2.0.0 (40) on 2026-12-06; RelayBar's own names on disk stay, and [Task 106](archive/106-remove-migration.md) removed its renaming of earlier names; see the [verification record](../verification/103-names-on-disk.md)
 

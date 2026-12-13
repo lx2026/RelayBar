@@ -4,6 +4,16 @@ RelayBar and the reader draw from one palette, `HousePalette` in the `HouseStyle
 
 How things move between states, with the same single definition for both apps, is in [Motion](motion.md).
 
+## Library artwork
+
+[LibraryIcon](../../../Packages/AppComposition/Sources/HouseStyle/LibraryIcon.swift) draws twelve marks for files, locations and the remote desktop. They share a 24-point grid and rounded joins. Below 28 points the outline is 1.7 units wide. Small marks omit interior washes, the second line of text and server slots. At larger sizes the outline is 1.4 units wide and a single 12% wash defines the main surface. A page, a bookmark and a pair of brackets distinguish documents without relying on color.
+
+Paper uses slate for places, pine for network items and clay for media. Documents use the palette’s secondary text color. Each ink has a dark variant. Standard blends the three pigments 30% toward the system label. Selected Mac rows use white. Mobile viewer buttons and the Start navigation mark use the primary label color.
+
+The first request caches a mask for the mark and its size class. Drawing resolves the current palette, including per-host appearance on mobile. The folder uses a higher resolution mask for the scalable Mac grid. Unknown plugin symbols keep the system rendering and bypass this cache. Compact mobile lists center a 28-point drawing in the 40-point thumbnail slot. File previews still fill that slot.
+
+The artwork identifies content. Native action symbols, the menu bar status mark, warning colors and actual file previews keep their own roles.
+
 ## Tokens and forms
 
 Each token has two forms. **Paper** is the reader's warm palette, light and dark. **Standard** uses the matching macOS semantic colour. UIKit uses the measured light and dark sRGB values of the macOS 27 standard appearance as inputs to the same mixing and contrast calculations.
@@ -51,6 +61,6 @@ The reader's Markdown and text pages take the reader column's paper as their pag
 - RelayBar's popover and profile editor: paper behind, ink and muted text, line hairlines, fill for hover and pressed, the status tokens for the glyphs and the orange and red text, card for the rule cards, line for their edges. The Quick Add card and selections stay accent.
 - RelayBar's Settings window: panel behind, card boxes with line edges and dividers, ink and muted text, failure for an error note.
 - The Plugins window in both apps: panel for the plugin and inspector columns, paper for the map, card for map nodes, line for dividers and node edges, ink and muted text, and the status tokens for the phase marks.
-- The reader: every surface, text and mark, through `ReaderColors` (AppKit) and `ReaderPalette` (SwiftUI), which pass through to the palette.
+- The reader: every surface, text and mark, through `ReaderColors` (AppKit) and `ReaderPalette` (the SwiftUI alias for `HouseColor`), which pass through to the palette.
 
 Alerts, menus and system controls keep their system colours.

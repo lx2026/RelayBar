@@ -89,6 +89,7 @@ struct ImagePage: View {
     }.background(HouseColor.stage).task(id: doc.id) {
       let data = doc.file.data
       let thumbnail = await Task.detached { ImageThumbnail.downsample(data: data, maxPixelSize: 3072) }.value
+      guard !Task.isCancelled else { return }
       image = thumbnail
       contentSwap.ready()
     }

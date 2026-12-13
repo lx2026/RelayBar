@@ -224,7 +224,7 @@ final class LocalAccessFeatureTests: XCTestCase {
         XCTAssertEqual(recorder.active(destination), 1)
         var drained = false
         let disable = Task {
-            try await composition.exclude("files.export", true)
+            try await composition.exclude("files", true)
             drained = true
         }
         try await waitFor { !exporter.isActive }

@@ -14,28 +14,42 @@ struct ServiceBar<Actions: View>: View {
   let tabs: () -> Void
   @ViewBuilder let actions: () -> Actions
   var body: some View {
-    HStack(spacing: 6) {
-      IconButton(label: "Back", symbol: "chevron.left", action: back)
-      HStack(spacing: 4) {
-        Button(action: go) {
-          HStack(spacing: 6) {
-            StatusMark(state: state)
-            Text(host).mobileFont(15, .semibold).lineLimit(1)
-            Divider().frame(height: 18)
-            Text(":" + String(port)).font(.footnote.monospaced()).fixedSize()
-          }
-        }
-        Spacer(minLength: 0)
-        IconButton(label: "Reload", symbol: "arrow.clockwise", circle: false, action: reload)
-      }.padding(.leading, 10).card(23)
-      Menu(content: actions) { Glyph("ellipsis").frame(width: 32, height: 44) }.accessibilityLabel(
-        "Page menu")
-      Button(action: tabs) {
-        Text(String(count)).font(.caption.bold()).padding(4).overlay {
-          RoundedRectangle(cornerRadius: 5).strokeBorder()
-        }.frame(width: 44, height: 44).card(22)
-      }.accessibilityLabel("Open websites")
-    }.padding(.horizontal, 12).padding(.vertical, 4).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    MobileGlassGroup {
+      HStack(spacing: 8) {
+        IconButton(label: "Back", symbol: "chevron.left", action: back)
+        HStack(spacing: 0) {
+          Button(action: go) {
+            HStack(spacing: 8) {
+              StatusMark(state: state)
+              let address = Text(host).mobileFont(15, .semibold).truncationMode(.middle)
+              let number = Text(verbatim: ":\(port)").font(.footnote.monospaced())
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                  address
+                  number
+                }.fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                  address
+                  number
+                }.padding(.vertical, 5)
+              }
+            }
+            .lineLimit(1).padding(.leading, 14).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+          }.accessibilityLabel("Open location, \(host), port \(port), \(state.label)")
+          IconButton(label: "Reload", symbol: "arrow.clockwise", circle: false, action: reload)
+        }.mobileGlassSurface(in: Capsule())
+        HStack(spacing: 0) {
+          Menu(content: actions) { Glyph("ellipsis").mobileControlTarget() }
+            .menuIndicator(.hidden).accessibilityLabel("Page menu")
+          Button(action: tabs) {
+            Text(String(count)).font(.caption.bold()).padding(4)
+              .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder() }
+              .mobileControlTarget()
+          }.accessibilityLabel("Open websites")
+        }.mobileGlassSurface(in: Capsule())
+      }.buttonStyle(.plain)
+    }.padding(.horizontal, 12).padding(.vertical, 5).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }
 
@@ -122,7 +136,7 @@ struct OpenServices: View {
                             Image(decorative: image, scale: 1).resizable().scaledToFill()
                               .frame(maxWidth: .infinity, maxHeight: 90, alignment: .top).clipped()
                           } else {
-                            Glyph("network").foregroundStyle(HouseColor.muted)
+                            LibraryIcon("network", size: 30)
                           }
                         }
                       }
@@ -163,17 +177,21 @@ struct OpenServices: View {
           }
         }.padding(20)
       }
-      HStack {
-        Button(action: new) {
-          Label("Open a website", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 46)
-            .card(23)
+      MobileGlassGroup {
+        HStack(spacing: 8) {
+          Button(action: new) {
+            Label("Open a website", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 46)
+              .contentShape(Capsule())
+          }.buttonStyle(.plain).mobileGlassSurface(in: Capsule(), interactive: true)
+          IconButton(label: "Hosts", symbol: "server.rack", action: showHosts ?? disconnect)
         }
-        IconButton(label: "Hosts", symbol: "server.rack", action: showHosts ?? disconnect)
-      }.padding(.horizontal, 16).serviceFade()
+      }.padding(.horizontal, 16).padding(.bottom, 5)
     }.background(HouseColor.paper)
   }
 }
 
+#if os(macOS)
+// The gallery draws an offscreen bar without iOS scroll-edge effects.
 extension View {
   func serviceFade() -> some View {
     background(alignment: .bottom) {
@@ -185,6 +203,8 @@ extension View {
   }
 }
 
+#endif
+
 struct PadServiceHeader: View {
   let title: String
   let host: String
@@ -192,19 +212,42 @@ struct PadServiceHeader: View {
   let back, forward, reload, close: () -> Void
   var route: String? = nil
   @Environment(\.readerControls) private var controls
+  @Environment(\.pageWidth) private var width
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var compact: Bool { width < 500 || typeSize.isAccessibilitySize }
+
   var body: some View {
-    HStack(spacing: 4) {
-      if let controls { Color.clear.frame(width: controls.leadingInset, height: 1) }
-      IconButton(label: "Back", symbol: "chevron.left", circle: false, action: back)
-      IconButton(label: "Forward", symbol: "chevron.right", circle: false, action: forward)
-      IconButton(label: "Reload", symbol: "arrow.clockwise", circle: false, action: reload)
-      VStack(alignment: .leading) {
-        Text(title).mobileFont(16, .semibold)
-        Text(verbatim: "\(host) · :\(port)").secondaryText()
+    VStack(alignment: .leading, spacing: 4) {
+      MobileGlassGroup {
+        HStack(spacing: 8) {
+          if let inset = controls?.leadingInset, inset > 0 {
+            Color.clear.frame(width: inset, height: 1)
+          }
+          HStack(spacing: 0) {
+            IconButton(label: "Back", symbol: "chevron.left", circle: false, action: back)
+            IconButton(label: "Forward", symbol: "chevron.right", circle: false, action: forward)
+            IconButton(label: "Reload", symbol: "arrow.clockwise", circle: false, action: reload)
+          }.mobileGlassSurface(in: Capsule())
+          if !compact { caption }
+          Spacer(minLength: 0)
+          if let route, !compact { Text(route).secondaryText().lineLimit(1) }
+          IconButton(label: "Close this page", symbol: "xmark", action: close)
+        }
       }
-      Spacer()
-      if let route { Text(route).secondaryText().padding(5).card(10) }
-      IconButton(label: "Close this page", symbol: "xmark", circle: false, action: close)
-    }.padding(.horizontal, 12).frame(height: 44)
+      if compact { caption }
+    }.padding(.horizontal, 12).padding(.bottom, 5)
+  }
+
+  private var caption: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(title).mobileFont(16, .semibold).truncationMode(.middle)
+      HStack(spacing: 6) {
+        Text(verbatim: "\(host) · :\(port)").truncationMode(.middle)
+        if let route, compact {
+          Text(route).layoutPriority(1)
+        }
+      }.secondaryText()
+    }.lineLimit(1)
   }
 }

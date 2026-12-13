@@ -25,9 +25,7 @@ import WebKit
     handler = DocumentSchemeHandler(
       // As on the Mac: a leading doctype keeps the page out of quirks mode once the policy precedes it.
       path: path, html: MobileScheme.htmlPolicy(internet: internet).page(html), files: files, folderOnly: true)
-    let config = WKWebViewConfiguration()
-    ReaderFind.install(in: config, typing: typing)
-    config.websiteDataStore = .nonPersistent()
+    let config = ReaderPage.configuration(typing: typing, comments: comments, scripts: scripts)
     if let demo = files as? DemoHost {
       let server = try await SOCKSProxy.start(privateName: DemoHost.referenceHost, opener: demo)
       server.setDestinations([ProxyDestination(host: DemoHost.referenceHost, port: 80)])
@@ -42,12 +40,9 @@ import WebKit
     }
     // Enforce the engine restriction even in a newly created, empty frame.
     config.defaultWebpagePreferences.isLockdownModeEnabled = true
-    config.preferences.javaScriptCanOpenWindowsAutomatically = false
     config.userContentController.addUserScript(WKUserScript(
       source: Self.disableRTC, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
-    config.defaultWebpagePreferences.allowsContentJavaScript = scripts
     config.setURLSchemeHandler(handler, forURLScheme: MobileScheme.policy.scheme)
-    comments?.install(in: config)
     #if os(iOS)
       let reader = ReviewWebView(frame: .zero, configuration: config)
       reader.comments = comments

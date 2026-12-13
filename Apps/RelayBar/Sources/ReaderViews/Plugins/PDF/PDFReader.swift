@@ -126,7 +126,7 @@ struct PDFReader: View {
 enum PDFRail { case none, details, outline }
 
 /// What the PDF viewer has on show: the PDF read, its outline and find, the page being read, or why it failed.
-@MainActor final class PDFReaderModel: ObservableObject {
+@MainActor final class PDFReaderModel: PDFController {
   static let failureTitle = "Can’t display this PDF"
   /// The longest a PDF read waits for its first page to be drawn before it says it is ready.
   nonisolated static let drawWait = Duration.milliseconds(Int(Motion.spinnerDelay * 1000))
@@ -136,8 +136,6 @@ enum PDFRail { case none, details, outline }
   @Published private(set) var failure: String?
   /// True when the failure on show is a password: Retry is not offered for it.
   @Published private(set) var failureIsLocked = false
-  @Published private(set) var outline: [PDFOutlineEntry] = []
-  @Published private(set) var page = 0
   /// The file on show by its id, which a change to the file leaves the same.
   @Published private(set) var shownFile: String?
   /// A picture of the PDF before, held while the next is read, as the page viewer holds a page (Task 119).
@@ -147,11 +145,7 @@ enum PDFRail { case none, details, outline }
   /// The longest this model waits for the page on show to be drawn; tests lengthen it.
   private let drawWait: Duration
   let view = ReaderPDFView()
-  /// "Page 3 of 12" over the pages while the page on show changes.
-  let capsule: PageCapsule
   private var session: PreviewSession<ReaderPreviewContent>?
-  private var finder: PDFFind?
-  private var pageObserver: NSObjectProtocol?
   private var swapChanges: AnyCancellable?
   private var valueChanges: AnyCancellable?
   private var pictures = 0
@@ -160,24 +154,19 @@ enum PDFRail { case none, details, outline }
        swapDelay: TimeInterval = Motion.spinnerDelay) {
     self.drawWait = drawWait
     swap = ContentSwap<String>(delay: swapDelay)
-    self.capsule = capsule ?? PageCapsule()
+    super.init(capsule: capsule)
     view.capsule = self.capsule
     view.model = self
-    pageObserver = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.notePage() }
+    observe(view)
+    jump = { [weak view] entry in view?.go(to: entry) }
+    marks = { [weak view] current, matches, reveal in
+      view?.applyFindMarks(current: current, matches: matches, reveal: reveal, fit: view?.fit,
+                           highlightColor: NSColor.findHighlightColor.withAlphaComponent(0.45))
     }
     swapChanges = swap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     // The page on show in words is the pages' value for VoiceOver.
     valueChanges = self.capsule.$value.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }
   }
-
-  deinit { if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) } }
-
-  /// The PDF on show, read.
-  var reading: PDFReading? { finder?.reading }
-
-  /// The outline row of the page being read: the last that starts on it or before it.
-  var activeEntry: Int? { outline.activeIndex(for: page) }
 
   func load(_ photo: PhotoItem, previews: ReaderComposition, find: DocumentFind) async {
     let id = photo.fileStamp
@@ -193,23 +182,14 @@ enum PDFRail { case none, details, outline }
       self.session = session
       // The same file read again after it changed keeps its page, zoom and match where they still exist.
       let place = again ? PDFPlace(view, fit: view.fit) : nil
-      let match = again ? self.finder?.reading.position : nil
-      self.finder?.cancel()
-      let finder = PDFFind(reading: reading)
-      finder.show = { [weak self] current, matches, reveal in self?.mark(current, matches, reveal: reveal) }
-      finder.resume = match.flatMap { $0 > 0 ? $0 : nil }
-      self.finder = finder
+      let finder = open(reading, keepingPlace: again, at: place?.page ?? 0)
       view.document = reading.document
       // The PDF before is out of the view now, whether the load goes on to show this one or is cut short.
       if let old { Self.release(old) }
       view.layoutDocumentView()
       // PDFKit's layout goes back to the top of the page itself; a PDF just opened shows the paper above it.
       if let place { place.restore(in: view) } else { view.showTop() }
-      outline = reading.outline
-      if place == nil { page = 0 }
-      // Shown once as a PDF of more than one page opens; the same file read again keeps it as it was.
-      capsule.open(page: place?.page ?? 0, count: reading.pageCount, quietly: again)
-      notePage()
+      notePage(in: view)
       shown = id; loaded = id; failure = nil; shownFile = photo.id
       find.show(viewer: finder)
       // Ready once PDFKit has drawn the page on show, or after the spinner's wait at most, so the PDF before, or the
@@ -241,10 +221,8 @@ enum PDFRail { case none, details, outline }
     // them, as when this PDF was left while the one before was held over it.
     if !covered { outgoing = shownFile != nil && failure == nil ? view.picture() : nil }
     if view.document != nil { view.document = nil }
-    finder?.cancel()
-    finder = nil
+    clear()
     shown = nil; shownFile = nil
-    capsule.close()
     find.detach()
     swap.show(id)
   }
@@ -284,21 +262,6 @@ enum PDFRail { case none, details, outline }
     self.session = nil
   }
 
-  func go(_ index: Int) {
-    guard outline.indices.contains(index) else { return }
-    view.go(to: outline[index])
-  }
-
-  private func mark(_ current: PDFSelection?, _ matches: [PDFSelection], reveal: Bool) {
-    view.applyFindMarks(current: current, matches: matches, reveal: reveal, fit: view.fit,
-                        highlightColor: NSColor.findHighlightColor.withAlphaComponent(0.45))
-  }
-
-  private func notePage() {
-    guard let document = view.document, let current = view.currentPage else { return }
-    page = document.index(for: current)
-    capsule.turn(to: page)
-  }
 }
 
 /// PDFKit's view as the reader shows it: one continuous column of pages on the reader's paper, each PDF opened fitted

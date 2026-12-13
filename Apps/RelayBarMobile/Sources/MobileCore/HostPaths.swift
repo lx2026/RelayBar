@@ -30,38 +30,9 @@ package enum PathOpening: Equatable, Sendable {
   }
 }
 
-/// What the reader does with a tapped link (Task 117), as RelayBar's reader does: Copy on a code block, a jump within
-/// the page, HTTP, HTTPS and email links handed to the system, a file beside the page opened in the reader, and a
-/// short notice for every other link.
-package enum ReaderLink: Equatable, Sendable {
-  case copy(Int)
-  case anchor(String)
-  case external(URL)
-  case file(String)
-  case refused(String)
+package typealias ReaderLink = MarkdownRendering.ReaderLink
 
-  /// Brings the element a jump within the page names into view, or the top of the page for an empty name.
-  package static let scrollScript = """
-    const target = fragment === '' ? document.body : (document.getElementById(fragment) ?? document.getElementsByName(fragment)[0]);
-    target?.scrollIntoView();
-    """
-
-  /// `page` is the page's own address, whose path is the document's path on the host.
-  package static func classify(_ url: URL, page: URL, token: String) -> Self {
-    if !token.isEmpty, let index = MarkdownRenderer.copiedBlockIndex(from: url, referenceToken: token) {
-      return .copy(index)
-    }
-    if url.scheme == page.scheme {
-      guard url.host == page.host, url.user == nil, url.port == nil else {
-        return .refused(ReaderLinkNotice.refused(url))
-      }
-      let path = url.path(percentEncoded: false)
-      return path == page.path(percentEncoded: false) ? .anchor(url.fragment(percentEncoded: false) ?? "") : .file(path)
-    }
-    if ReaderLinkNotice.externalSchemes.contains(url.scheme?.lowercased() ?? "") { return .external(url) }
-    return .refused(ReaderLinkNotice.refused(url))
-  }
-
+extension ReaderLink {
   /// A linked file opens when it is a file the reader may show; otherwise the notice names the link as written beside
   /// the page.
   package static func open(_ path: String, from page: String, files: any RemoteFiles) async -> Self {

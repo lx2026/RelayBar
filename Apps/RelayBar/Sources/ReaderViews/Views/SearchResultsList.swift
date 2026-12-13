@@ -1,4 +1,5 @@
 import AppKit
+import HouseStyle
 import ReaderKit
 import PreviewSupport
 import SwiftUI
@@ -228,6 +229,7 @@ private final class ResultRowView: NSTableRowView {
 private final class ResultCell: NSTableCellView {
   static let identifier = NSUserInterfaceItemIdentifier("ReaderResultCell")
   private let icon = NSImageView()
+  private var iconSymbol = ""
   private let name = NSTextField(labelWithString: "")
   private let folder = NSTextField(labelWithString: "")
   private let snippet = NSTextField(labelWithString: "")
@@ -253,7 +255,8 @@ private final class ResultCell: NSTableCellView {
 
   func configure(_ hit: SearchHit, folder: String, words: [String]) {
     self.hit = hit; folderText = folder; self.words = words
-    icon.image = NSImage(systemSymbolName: hit.photo.facts.symbol, accessibilityDescription: hit.photo.typeName)
+    iconSymbol = hit.photo.facts.symbol
+    icon.setAccessibilityLabel(hit.photo.typeName)
     snippet.isHidden = !hit.isTextMatch
     applyColors()
     var label = hit.photo.name + ", in " + folder
@@ -270,6 +273,7 @@ private final class ResultCell: NSTableCellView {
     let selected = backgroundStyle == .emphasized
     let ink = selected ? NSColor.white : ReaderColors.ink
     let muted = selected ? NSColor.white.withAlphaComponent(0.85) : ReaderColors.muted
+    icon.image = LibraryIcon.image(iconSymbol, selected: selected)
     icon.contentTintColor = selected ? .white : ReaderColors.muted
     name.attributedStringValue = Self.emphasised(hit.photo.name, words: words, size: 13, color: ink, emphasis: ink)
     folder.attributedStringValue = NSAttributedString(string: folderText, attributes: [

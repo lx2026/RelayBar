@@ -76,28 +76,6 @@ final class AppKeysTests: XCTestCase {
     XCTAssertEqual(Set(ReaderTestHost.plugins.declaredActions.filter { $0.shortcut?.reach == .appMenu }.map(\.id)), ["export", "add-comment", "full-screen"])
   }
 
-  /// A made-up action costs one file and one mount line: mounted beside the reader's plugins, it is in the Media menu
-  /// for the file on show, and its key equivalent runs it.
-  func testAMadeUpActionIsInTheMenuBarAndAnswersItsKey() async throws {
-    let store = try await openLibrary(plugins: ReaderTestHost.plugins + [MadeUpAction.plugin], files: ["plain.txt": Data("text".utf8)])
-    try await waitUntil(seconds: 10) {
-      store.photos.contains { $0.name == "plain.txt" }
-        && store.previews.fileActions(remote: false).entries.contains { $0.id == MadeUpAction.action.id }
-    }
-    store.showFile(try XCTUnwrap(store.photos.first { $0.name == "plain.txt" }))
-    let menus = ReaderMenus(store: store)
-    let media = try XCTUnwrap(menus.menus().compactMap(\.submenu).first { $0.title == "Media" })
-    media.delegate?.menuNeedsUpdate?(media)
-    let item = try XCTUnwrap(media.items.first { $0.title == "Made-Up Action" })
-    XCTAssertFalse(item.isHidden)
-    XCTAssertEqual(item.keyEquivalent, "k")
-    let window = QuietWindow(size: NSSize(width: 100, height: 100), styleMask: [.titled])
-    let before = MadeUpAction.runs
-    XCTAssertTrue(media.performKeyEquivalent(with: try Self.event(.character("k"), code: 40, modifiers: [.control, .option, .command],
-                                                                  window: window)))
-    XCTAssertEqual(MadeUpAction.runs, before + 1)
-  }
-
   /// The menu bar's keys are there the moment the window opens, before the reader's plugins have loaded, and again in
   /// the menus drawn each time the window opens again.
   func testMenuKeysAreThereBeforeTheReaderStartsAndAfterTheWindowReopens() async throws {

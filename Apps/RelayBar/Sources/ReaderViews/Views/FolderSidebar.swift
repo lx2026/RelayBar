@@ -442,6 +442,7 @@ private final class TreeRowView: NSTableRowView {
 final class TreeCell: NSTableCellView {
   static let identifier = NSUserInterfaceItemIdentifier("ReaderTreeCell")
   private let icon = NSImageView()
+  private var iconSymbol = ""
   private let label = NSTextField(labelWithString: "")
   private let pin = NSImageView()
   private let changedDot = ChangedDot()
@@ -481,7 +482,8 @@ final class TreeCell: NSTableCellView {
                  detail text: String? = nil) {
     label.stringValue = name
     detail.stringValue = text ?? ""
-    icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: symbolDescription)
+    iconSymbol = symbol
+    icon.setAccessibilityLabel(symbolDescription)
     self.isRoot = isRoot
     isFavorite = favorite
     label.font = .systemFont(ofSize: 13, weight: isRoot ? .semibold : .regular)
@@ -504,6 +506,7 @@ final class TreeCell: NSTableCellView {
   private func applyColors() {
     let selected = backgroundStyle == .emphasized
     label.textColor = selected ? .white : ReaderColors.ink
+    icon.image = LibraryIcon.image(iconSymbol, selected: selected)
     icon.contentTintColor = selected ? .white : ReaderColors.muted
     pin.contentTintColor = selected ? .white : ReaderColors.amber
     changedDot.color = selected ? .white : .controlAccentColor
