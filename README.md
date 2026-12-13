@@ -2,15 +2,15 @@
 
 RelayBar keeps SSH forwarding profiles in your Mac's menu bar and reads the files in a folder, on this Mac or on your server: images, video, Markdown, HTML, JSON and text, with nothing imported. It is one native macOS app; it runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
 
-[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6) · [Changelog](CHANGELOG.md)
+[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 9](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) · [Changelog](CHANGELOG.md)
 
 ## Availability
 
 | | Stable 1.6.0 | 2.0.0 beta |
 | --- | --- | --- |
-| RelayBar | **1.6.0, build 11**, notarized; macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 6, build 35**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6), notarized; macOS 13+ on Apple silicon and Intel. Manual download. |
+| RelayBar | **1.6.0, build 11**, notarized for macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 9, build 63**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9), notarized for macOS 14+ on Apple silicon and Intel. Manual download. |
 
-The current source is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel. The published betas up to Beta 6 shipped the reader as a separate download; their release notes say which to use together. The next beta needs only RelayBar; it does not copy the separate reader's folders or settings.
+Since Beta 7, the reader has been included in RelayBar. The separate reader’s folders and settings stay in place. See the release notes for earlier betas if you still use the separate reader.
 
 ## Install stable RelayBar
 
@@ -24,7 +24,7 @@ If RelayBar was installed manually, quit it and remove the existing `/Applicatio
 
 ## Try the 2.0.0 beta
 
-Download `RelayBar.zip` from [RelayBar 2.0.0 Beta 6](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.6). It is Developer ID signed, notarized and stapled. Quit RelayBar first (quitting stops its tunnels), then move it to Applications. RelayBar 2.0.0 keeps 1.6.0's saved profiles, hosts and recent locations, and imports its retry limit and update-check choice once. The beta is not offered by RelayBar's update feed or Homebrew, so a newer beta is downloaded by hand from its release.
+Download `RelayBar.zip` from [RelayBar 2.0.0 Beta 9](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9). It is Developer ID signed, notarized and stapled. Quit RelayBar first (quitting stops its tunnels), then move it to Applications. RelayBar 2.0.0 keeps 1.6.0's saved profiles, hosts and recent locations, and imports its retry limit and update-check choice once. The beta is not offered by RelayBar's update feed or Homebrew, so a newer beta is downloaded by hand from its release.
 
 ## Tunnels
 
@@ -41,11 +41,17 @@ curl --socks5-hostname 127.0.0.1:9999 https://example.com
 
 RelayBar forwards TCP; it does not provide UDP or DNS service or change macOS proxy settings. Reverse SOCKS makes connections from the Mac's network position. Remote non-loopback listeners also depend on the SSH server's `GatewayPorts` policy.
 
-The popover has a header with the number of active tunnels and any issues, then one flat line per profile: a status mark that differs by shape as well as colour, the name, the port mapping with the host or status, and a switch. Open in Browser and the row menu appear under the pointer or keyboard focus; right-click opens the same menu. Group headers show Start All or Stop All, and the footer holds **Remote Files…** and **Quit**. In the menu bar the route mark dims when nothing is running and adds an exclamation mark when a tunnel has failed.
+The popover header shows the number of active tunnels and any issues. Each row shows a status mark distinguished by shape and colour, the profile name, the port mapping with the host or status, and a switch. Hover or focus a row for Open in Browser and the row menu. Right-click opens the same menu. Group headers show Start All or Stop All, and the footer holds **Remote Files…**, **VNC**, **Keep Awake** and **Quit**. In the menu bar the route mark dims when nothing is running and adds an exclamation mark when a tunnel has failed.
 
 <p align="center">
   <img src="docs/screenshots/relaybar-tunnels.png" alt="RelayBar's tunnel list" width="360">
 </p>
+
+## VNC and Keep Awake
+
+Start a local TCP forward to the VNC server with a loopback listener. Click **VNC**, choose the forward if more than one is running and enter the VNC password if required. The viewer opens in view-only mode. Enable **Control** for keyboard, pointer and clipboard actions. [VNC options and limits](docs/system-specs/modules/server-viewers.md)
+
+Click the **Keep Awake** cup and select a duration or **Until Stopped**. Choose **Keep System Awake** for builds or **Keep System & Display Awake** for visual tests on an unlocked Mac. **Only on AC power** pauses on battery while the timer keeps counting down. Choose **Normal** to stop. Screen saver, lock and brightness settings stay unchanged.
 
 ## The reader
 
@@ -82,6 +88,7 @@ Preserve every other field and reread the file before saving concurrent edits.
 
 | Plugin | Default | What it does |
 | --- | --- | --- |
+| Keep Awake | On | Starts in Normal. Prevents idle sleep only during a session. |
 | Reconnect on Wake | On | Brings a waiting retry forward after wake or network return, preserving its retry budget. |
 | Website Labels | Off | Checks forwarded loopback HTTP endpoints for a short product or page label, every 30 seconds while enabled. |
 | Paper Appearance | On | Draws the warm paper colours, light and dark, in the popover, Settings, the Plugins window and the reader; off uses standard macOS colours. |

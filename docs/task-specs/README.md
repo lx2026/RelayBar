@@ -31,7 +31,7 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
-- [Task 132 — RelayBar 2.0.0 Beta 9](132-relaybar-2.0.0-beta-9.md) — Audit and publish the manual Mac download.
+- [Task 132 — RelayBar 2.0.0 Beta 9](132-relaybar-2.0.0-beta-9.md) — Build 63 is [published](../verification/132-relaybar-2.0.0-beta-9.md). The installed interface run is pending.
 
 - [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
 

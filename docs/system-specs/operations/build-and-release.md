@@ -82,7 +82,7 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 8, build 51**. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.8) · [Verification](../../verification/123-relaybar-2.0.0-beta-8.md). Beta 7, build 48, was the first with the reader inside RelayBar ([verification](../../verification/121-relaybar-2.0.0-beta-7.md)).
+RelayBar’s current public prerelease is **2.0.0 Beta 9, build 63**. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) · [Verification](../../verification/132-relaybar-2.0.0-beta-9.md). Beta 7, build 48, was the first with the reader inside RelayBar ([verification](../../verification/121-relaybar-2.0.0-beta-7.md)).
 
 The current stable release is **1.6.0, build 11**, published as `v1.6.0` with
 one immutable `RelayBar.zip`. GitHub, the signed Sparkle feed, the website,
@@ -208,7 +208,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The page offers one app. The beta row names 2.0.0 Beta 8; the page describes one app with the reader inside, as every beta since Beta 7 is; the row's version and links are set again when the next beta is published.
+The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta row in this branch links to 2.0.0 Beta 9. The live site updates when the change reaches the publishing branch.
 
 The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
 
@@ -241,6 +241,8 @@ of build 44 drops pinned places, websites, certificates and prompts the next tim
 files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
 
 ## Release and installation history
+
+On 2026-12-12, **RelayBar 2.0.0 Beta 9 (63)** replaced build 62 locally and shipped as a [manual download](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) from `15394d1d`. It adds Keep Awake and VNC. The notarized public archive matched the local ZIP and the installed app passed all eight broker checks with the interface check pending. [Release verification](../../verification/132-relaybar-2.0.0-beta-9.md)
 
 On 2026-12-12, **RelayBar 2.0.0 (62)** replaced build 61 on the owner’s Mac for [Task 131](../../verification/131-keep-awake.md). The universal app adds Keep Awake. Apple accepted the submission and the installed app passed signature, staple, Gatekeeper and all eight remote file checks. The nine saved profiles were unchanged. Nothing was published.
 

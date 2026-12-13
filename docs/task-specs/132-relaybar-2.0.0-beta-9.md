@@ -1,6 +1,6 @@
 # Task 132 — RelayBar 2.0.0 Beta 9
 
-Status: In progress
+Status: In progress. [Public download verified](../verification/132-relaybar-2.0.0-beta-9.md). The installed interface run is pending.
 
 ## Outcome
 
