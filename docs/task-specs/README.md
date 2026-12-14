@@ -99,6 +99,8 @@ No deferred tasks.
 
 ## Recent completed work
 
+- [Task 140 — RelayBar 2.0.0](archive/140-relaybar-2.0.0.md) · [Verification](../verification/140-relaybar-2.0.0.md)
+
 - [Task 131 — Keep Awake](archive/131-keep-awake.md) — Mac build 62 adds timed and indefinite idle sleep prevention, including AC-only sessions. [Verification](../verification/131-keep-awake.md) covers Mac and simulator tests at zero brightness.
 
 - [Task 130 — Mobile sign-in recovery and sidebar](archive/130-mobile-sign-in-and-sidebar.md) — Correct a username without deleting saved work. Mobile build 22 keeps the sidebar compact and opens websites beside the reader. [Verification](../verification/130-mobile-sign-in-and-sidebar.md)

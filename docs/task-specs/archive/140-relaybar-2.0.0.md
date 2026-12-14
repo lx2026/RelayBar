@@ -1,5 +1,7 @@
 # Task 140 — RelayBar 2.0.0
 
+Status **Released with verification notes** · [Verification](../../verification/140-relaybar-2.0.0.md)
+
 ## Outcome
 
 Ship the first stable Mac version with the integrated reader.

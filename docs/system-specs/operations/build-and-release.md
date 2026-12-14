@@ -82,13 +82,7 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-RelayBar’s current public prerelease is **2.0.0 Beta 9, build 63**. It runs on macOS 14 or later on Apple silicon and Intel. Beta users download the ZIP manually. [GitHub release](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) · [Verification](../../verification/132-relaybar-2.0.0-beta-9.md). Beta 7, build 48, was the first with the reader inside RelayBar ([verification](../../verification/121-relaybar-2.0.0-beta-7.md)).
-
-The current stable release is **1.6.0, build 11**, published as `v1.6.0` with
-one immutable `RelayBar.zip`. GitHub, the signed Sparkle feed, the website,
-and the maintainer Homebrew cask use that artifact. See
-[Task 049 verification](../../verification/049-relaybar-1.6.0-release.md) for
-the source commit, final checksum, notarization, and update/install evidence.
+[RelayBar 2.0.0](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0) is the stable universal Mac app for macOS 14 or later. GitHub, the signed feed, the website and the Homebrew tap point to the same notarized ZIP. The previous stable version, [1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0), remains available for macOS 13. [Release checks](../../verification/140-relaybar-2.0.0.md)
 
 A stable release starts from a clean commit with consistent marketing version,
 monotonic build number, bundle identifier, and deployment target. Any
@@ -169,7 +163,7 @@ chain.
 
 ## One app
 
-Since 2.0.0 Beta 7 a release is one app: RelayBar with the reader inside it, for macOS 14 or later on Apple silicon and Intel, with RelayBar's bundle identifier, Sparkle feed and Homebrew cask. The reader has no download, tag, feed or update path of its own. Before the first stable such release, finish native and live-host acceptance, choose explicitly approved release versions and a build above every published build, and follow the order above. Its release notes say that the separate reader app is no longer needed and that RelayBar does not copy its folders, settings, comments or archives.
+RelayBar 2.0.0 is the first stable release with the reader inside the Mac app. It uses the existing bundle identifier, Sparkle feed and Homebrew cask. The earlier separate reader is no longer needed. RelayBar leaves its folders, settings, comments and archives in place and does not import them.
 
 ## Homebrew cask
 
@@ -208,9 +202,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary download and the Homebrew command point to stable RelayBar 1.6.0. The beta row in this branch links to 2.0.0 Beta 9. The live site updates when the change reaches the publishing branch.
-
-The hero shows the menu bar popover, followed by product features, Remote Files, the reader and the downloads. The page lists system requirements, manual beta updates and which betas to use together. Screenshots use sample data and follow the system colour scheme.
+The primary and secondary downloads and the Homebrew command point to stable RelayBar 2.0.0. The site lists the macOS minimum, the in-app update path and release notes. Screenshots use sample data. Pages serves the publishing branch’s `docs/` directory.
 
 ## iPhone and iPad development
 
@@ -241,6 +233,8 @@ of build 44 drops pinned places, websites, certificates and prompts the next tim
 files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
 
 ## Release and installation history
+
+On 2026-12-13 the development MacBook installed **RelayBar 2.0.0** from the stapled universal archive after a backup and normal quit. Signature, ticket, Gatekeeper, launch, profile checksums and all eight SSH broker checks passed. [Release and interface verification](../../verification/140-relaybar-2.0.0.md)
 
 On 2026-12-12, **RelayBar 2.0.0 Beta 9 (63)** replaced build 62 locally and shipped as a [manual download](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) from `15394d1d`. It adds Keep Awake and VNC. The notarized public archive matched the local ZIP and the installed app passed all eight broker checks with the interface check pending. [Release verification](../../verification/132-relaybar-2.0.0-beta-9.md)
 
@@ -330,5 +324,3 @@ Frame’s public prerelease is **2.0.0 Beta 6, build 34**, for macOS 14 or later
 Beta 3, build 23, is the last Intel-compatible Frame release. [Verification](../../verification/075-frame-2.0.0-beta-3.md)
 
 Starting with build 24, run Frame QA natively on Apple silicon and verify that the executable extracted from `Frame.zip` reports exactly `arm64` and matches the arm64 dSYM UUID. The minimum macOS version is 14.0.
-
-The next release is RelayBar alone: the reader ships inside it, so there is no second archive to publish first and no bridge version to match. Finish native and live-host acceptance, choose explicitly approved release versions and monotonic builds, freeze a clean commit, and follow the RelayBar feed, prior-build rehearsal, website and Homebrew order above. Release notes must say that the separate reader app is no longer needed and that RelayBar reads nothing it kept. No new version or public URL is selected by these preparation scripts.
