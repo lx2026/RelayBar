@@ -7,7 +7,7 @@ import Observation
 extension RelayPlugins {
     static let keepAwake = PluginDescriptor(
         id: "keep-awake", title: "Keep Awake",
-        summary: "Keep this Mac awake during builds or keep the display on for visual tests.",
+        summary: "Keep this Mac awake for builds or tests. Closed-lid mode requires an administrator.",
         symbol: "cup.and.saucer", isOnByDefault: true,
         group: PluginHeading(title: "System", position: 60), position: 10
     )
@@ -15,7 +15,7 @@ extension RelayPlugins {
 
 extension Plugin {
     static let keepAwake = Plugin(describedBy: RelayPlugins.keepAwake, declares: [
-        .declare(PluginEffect.self, "Offers timed or indefinite idle sleep prevention", needs: "keep-awake"),
+        .declare(PluginEffect.self, "Offers idle sleep prevention and administrator-approved changes to system sleep", needs: "keep-awake"),
     ], nodes: [
         .at(RelayBarSites.Root.self) { _ in
             FeatureNode("keep-awake") { KeepAwakeFeature() }
@@ -35,8 +35,7 @@ private struct KeepAwakeFeature: Feature {
     }
 }
 
-/// A session owns only its own idle assertion. macOS keeps the user's sleep,
-/// screen saver and lock preferences, and releases assertions on process exit.
+/// Timed sessions own only their idle assertion. Closed-lid mode is independent.
 @MainActor @Observable
 final class KeepAwake {
     enum Mode: String, CaseIterable {
@@ -71,7 +70,12 @@ final class KeepAwake {
     @ObservationIgnored private var closed = false
     private let power: AwakePower
 
-    init(power: AwakePower = .mac) { self.power = power }
+    let closedLid: ClosedLidMode
+
+    init(power: AwakePower = .mac, closedLid: ClosedLidMode? = nil) {
+        self.power = power
+        self.closedLid = closedLid ?? ClosedLidMode()
+    }
 
     func select(_ next: Mode) {
         guard !closed else { return }
@@ -98,6 +102,7 @@ final class KeepAwake {
 
     func close() {
         closed = true
+        closedLid.close()
         stop()
     }
 

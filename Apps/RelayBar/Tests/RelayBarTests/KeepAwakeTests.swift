@@ -27,6 +27,71 @@ final class KeepAwakeTests: XCTestCase {
         }
     }
 
+    func testClosedLidCommandsCompileWithoutRequestingAuthorization() throws {
+        XCTAssertEqual(ClosedLidMode.Change.enable.command, "/usr/bin/pmset -a disablesleep 1")
+        XCTAssertEqual(ClosedLidMode.Change.restore.command, "/usr/bin/pmset -a disablesleep 0")
+        for change in ClosedLidMode.Change.allCases {
+            let script = try XCTUnwrap(NSAppleScript(source: change.script))
+            var error: NSDictionary?
+            XCTAssertTrue(script.compileAndReturnError(&error), String(describing: error))
+            XCTAssertTrue(change.script.contains("with administrator privileges"))
+        }
+    }
+
+    func testClosedLidModePreservesExternalStateAndIgnoresSessionCleanup() async throws {
+        var disabled: Bool? = true
+        var requests = [ClosedLidMode.Change]()
+        let lid = ClosedLidMode(read: { disabled }, authorize: { requests.append($0); return .finished })
+        let supply = Supply()
+        let session = KeepAwake(power: supply.power, closedLid: lid)
+        XCTAssertEqual(lid.enabled, true)
+        session.setACOnly(true)
+        session.select(.display)
+        supply.now += .seconds(3601)
+        session.powerChanged()
+        XCTAssertEqual(session.mode, .normal)
+        XCTAssertEqual(lid.enabled, true)
+        disabled = false
+        await lid.confirm(.restore) // changed while being reviewed
+        XCTAssertEqual(lid.enabled, false)
+        disabled = nil
+        await lid.confirm(.enable)
+        XCTAssertNil(lid.enabled)
+        disabled = true
+        lid.refresh()
+        session.close()
+        await lid.confirm(.restore)
+        XCTAssertEqual(lid.enabled, true)
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    func testClosedLidModeChecksReadbackAndSerializesApproval() async {
+        var disabled = false
+        var outcome = ClosedLidMode.Result.cancelled
+        var requests = [ClosedLidMode.Change]()
+        var lid: ClosedLidMode!
+        lid = ClosedLidMode(read: { disabled }, authorize: { change in
+            requests.append(change)
+            if requests.count == 1 { await lid.confirm(change) }
+            return outcome
+        })
+        defer { lid = nil }
+        for result in [ClosedLidMode.Result.cancelled, .failed, .finished] {
+            outcome = result
+            await lid.confirm(.enable)
+            XCTAssertEqual(lid.enabled, false)
+            XCTAssertNotNil(lid.message)
+            XCTAssertFalse(lid.requesting)
+        }
+        XCTAssertEqual(requests, [.enable, .enable, .enable])
+        disabled = true
+        lid.refresh()
+        XCTAssertNil(lid.message)
+        await lid.confirm(.restore)
+        XCTAssertEqual(lid.enabled, true)
+        XCTAssertNotNil(lid.message)
+    }
+
     func testModesKeepDeadlineAndAChangedDurationRestartsIt() {
         let supply = Supply(), session = KeepAwake(power: supply.power)
         defer { session.stop() }
@@ -162,7 +227,13 @@ final class KeepAwakeTests: XCTestCase {
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
         let store = try XCTUnwrap(fixture.app.store)
-        let supply = Supply(), session = KeepAwake(power: supply.power)
+        let supply = Supply()
+        var disabled = false
+        let lid = ClosedLidMode(read: { disabled }, authorize: { change in
+            disabled = change.disablingSleep
+            return .finished
+        })
+        let session = KeepAwake(power: supply.power, closedLid: lid)
         defer { session.stop() }
         let root = RelayBarRootView().environmentObject(store).environment(session)
             .environment(\.serverViewerMenu, ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers))
@@ -197,5 +268,17 @@ final class KeepAwakeTests: XCTestCase {
         try click("Normal")
         XCTAssertEqual(session.mode, .normal)
         XCTAssertEqual(supply.released, [1, 2])
+        for (action, expected) in [("Cancel", false), ("Disable Sleep…", true), ("Restore Sleep…", false)] {
+            try click("Closed-Lid Mode")
+            try await assertEventually(seconds: 2) {
+                InterfaceCheckDriver.elementFrame(labelled: action, in: window) != nil
+            }
+            XCTAssertEqual(disabled, action == "Restore Sleep…")
+            try click(action)
+            try await assertEventually(seconds: 2) {
+                InterfaceCheckDriver.elementFrame(labelled: "Closed-Lid Mode", in: window) != nil && lid.enabled == expected
+            }
+            XCTAssertEqual(disabled, expected)
+        }
     }
 }

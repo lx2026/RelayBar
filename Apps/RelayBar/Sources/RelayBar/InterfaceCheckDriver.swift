@@ -127,8 +127,10 @@ final class InterfaceCheckDriver: NSObject {
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
+        let before = session.closedLid.enabled
+        let stop = before == true ? "No Session" : "Normal"
         for (label, target) in [("Keep Awake", KeepAwake.Mode.normal), ("Keep System Awake", .system),
-                                ("Keep System & Display Awake", .display), ("Normal", .normal)] {
+                                ("Keep System & Display Awake", .display), (stop, .normal)] {
             let found = await wait(3) { window.isKeyWindow && Self.elementFrame(labelled: label, in: window) != nil }
             guard found, let frame = Self.elementFrame(labelled: label, in: window) else {
                 report("power", label, false, "no accessible control")
@@ -139,6 +141,20 @@ final class InterfaceCheckDriver: NSObject {
                 Self.elementFrame(labelled: "Back", in: window) != nil && session.mode == target && !session.paused
             }
             report("power", label, ready, session.error ?? session.mode.rawValue)
+            if !ready { return }
+        }
+
+        // Exercise the real review in either direction. Never ask for administrator access.
+        let action = before == true ? "Restore Sleep…" : "Disable Sleep…"
+        for (label, expected) in [("Closed-Lid Mode", action), ("Cancel", "Closed-Lid Mode")] {
+            guard let frame = Self.elementFrame(labelled: label, in: window) else {
+                report("power", label, false, "no accessible control")
+                return
+            }
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+            let ready = await wait(3) { Self.elementFrame(labelled: expected, in: window) != nil }
+            let unchanged = before != nil && before == ClosedLidMode.readSystem() && !session.closedLid.requesting
+            report("power", label, ready && unchanged, "expected \(expected), system sleep unchanged: \(unchanged)")
             if !ready { return }
         }
     }
@@ -742,9 +758,14 @@ final class InterfaceCheckDriver: NSObject {
         await press(Press("⌘M", "m", 46), at: point, expect: "the window minimized",
                     restore: {
                         self.readerWindow?.deminiaturize(nil)
-                        _ = await self.wait(4) { self.readerWindow?.isMiniaturized == false }
                         await self.makeReaderKey()
-                        self.menuBarRow(point, "menu bar after minimize and restore")
+                        // AppKit can mark the window key while the Dock is still restoring it.
+                        // Wait for the window to be on screen before posting the next shortcut.
+                        let visible = await self.wait(4) {
+                            guard let window = self.readerWindow else { return false }
+                            return !window.isMiniaturized && window.isKeyWindow && window.occlusionState.contains(.visible)
+                        }
+                        self.menuBarRow(point, "menu bar after minimize and restore", also: (visible, "restored: \(visible)"))
                     }) {
             self.readerWindow?.isMiniaturized == true ? "the file window is minimized" : nil
         }

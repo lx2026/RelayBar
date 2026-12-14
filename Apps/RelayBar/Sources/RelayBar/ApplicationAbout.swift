@@ -42,9 +42,7 @@ struct ApplicationMetadata: Equatable {
     /// The line under the app name in Settings, which shows the name itself.
     var versionLine: String {
         switch (version, build) {
-        case let (.some(version), .some(build)):
-            "Version \(version) (\(build))"
-        case let (.some(version), .none):
+        case let (.some(version), _):
             "Version \(version)"
         case let (.none, .some(build)):
             "Build \(build)"
@@ -55,9 +53,7 @@ struct ApplicationMetadata: Equatable {
 
     var accessibilityLabel: String {
         switch (version, build) {
-        case let (.some(version), .some(build)):
-            "\(name) version \(version), build \(build)"
-        case let (.some(version), .none):
+        case let (.some(version), _):
             "\(name) version \(version)"
         case let (.none, .some(build)):
             "\(name) version unavailable, build \(build)"

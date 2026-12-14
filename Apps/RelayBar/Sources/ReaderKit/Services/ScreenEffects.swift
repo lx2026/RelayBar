@@ -157,7 +157,7 @@ public enum ScreenEffects {
   /// The standard About panel.
   @MainActor public static func showAboutPanel() {
     guard ScreenEffectRefusals.allows("the About panel") else { return }
-    NSApplication.shared.orderFrontStandardAboutPanel(nil)
+    NSApplication.shared.orderFrontStandardAboutPanel(options: [.version: ""])
   }
 
   /// Quits RelayBar, through `applicationShouldTerminate`.

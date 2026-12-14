@@ -23,7 +23,8 @@ final class VisualSnapshotHarness: XCTestCase {
         let fixture = switchboardStore(grouped: true)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let label = appearance == .aqua ? "light" : "dark"
-            let session = KeepAwake(power: AwakePower(onAC: { true }, acquire: { _, _ in 1 }, release: { _ in }))
+            let session = KeepAwake(power: AwakePower(onAC: { true }, acquire: { _, _ in 1 }, release: { _ in }),
+                                    closedLid: ClosedLidMode(read: { appearance == .darkAqua }, authorize: { _ in .failed }))
             defer { session.stop() }
             if appearance == .darkAqua {
                 session.setACOnly(true)

@@ -47,7 +47,7 @@ final class ApplicationAboutTests: XCTestCase {
         XCTAssertEqual(metadata.displayText, "RelayBar 1.3.0 (6)")
         XCTAssertEqual(
             metadata.accessibilityLabel,
-            "RelayBar version 1.3.0, build 6"
+            "RelayBar version 1.3.0"
         )
     }
 
@@ -74,13 +74,13 @@ final class ApplicationAboutTests: XCTestCase {
         )
     }
 
-    func testVersionLineShowsWhatTheBundleProvides() {
+    func testVersionLineOmitsTheBuildWhileCopyIncludesIt() {
         func line(_ info: [String: Any]) -> String {
             ApplicationMetadata(infoDictionary: info).versionLine
         }
         XCTAssertEqual(
             line(["CFBundleShortVersionString": "2.0.0", "CFBundleVersion": "22"]),
-            "Version 2.0.0 (22)"
+            "Version 2.0.0"
         )
         XCTAssertEqual(line(["CFBundleShortVersionString": "2.0.0"]), "Version 2.0.0")
         XCTAssertEqual(line(["CFBundleShortVersionString": " ", "CFBundleVersion": "22"]), "Build 22")

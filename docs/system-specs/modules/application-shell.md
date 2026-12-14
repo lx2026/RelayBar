@@ -114,10 +114,10 @@ separate app, in its own process; see Reader window below.
   value is exposed to accessibility as a retry count or Off.
 - The system login-item status is authoritative; no second enabled flag is persisted. Approval-required and not-found states keep the toggle off, while an operation error remains visible without overriding the system-reported toggle state, so failed changes stay truthful and retryable. Approval-required links to the macOS Login Items settings, and the displayed state refreshes when the app becomes active.
 - A login launch opens the same menu-bar-only app; saved forwarding profiles stay stopped until the user starts them.
-- The About box shows the app icon, the name, and a version line read from the
-  running bundle ("Version 2.0.0 (22)", "Version 2.0.0", "Build 22" or
-  "Version unavailable") with a copy button that copies the full string, such
-  as "RelayBar 2.0.0 (22)", and shows a checkmark for 1.5 seconds. Its
+- The standard About panel and Settings show the marketing version, such as
+  “Version 2.0.0”. If the version is absent, Settings shows the available build
+  or “Version unavailable”. Its copy button includes the name, version and
+  build for diagnostics and shows a checkmark for 1.5 seconds. Its
   **Check for Updates…** button exposes only transient
   checking/current/error text, on a line under the version, and starts one
   user-initiated Sparkle check; a found update continues in that same check's
@@ -152,11 +152,15 @@ separate app, in its own process; see Reader window below.
 
 ## Keep Awake
 
-The built-in plugin is enabled under System and starts in **Normal** with no assertion. Click the cup in the footer, choose a duration and click a mode. **Keep System Awake** prevents idle system sleep and lets the display sleep. **Keep System & Display Awake** prevents idle display and system sleep. It leaves the screen saver, lock, brightness and explicit sleep controls alone. Use an unlocked Mac for desktop UI tests.
+The built-in plugin is enabled under System and starts without a session. Its first choice is **Normal** unless the Mac already has system sleep disabled. Click the cup in the footer, choose a duration and click a mode. **Keep System Awake** prevents idle system sleep and lets the display sleep. **Keep System & Display Awake** prevents idle display and system sleep. It leaves the screen saver, lock, brightness and explicit sleep controls alone. Use an unlocked Mac for desktop UI tests.
 
 The footer shows the time remaining, **Awake** for an indefinite session or **Paused** on battery. The panel shows the end time. Back returns to the list without stopping. **Normal** ends the session immediately.
 
 Duration defaults to one hour. The other choices are 15 or 30 minutes, 2, 4 or 8 hours and **Until Stopped**. Changing duration starts a fresh interval. Switching modes preserves the deadline. **Only on AC power** releases the assertion on battery and resumes when AC returns if time remains. Sleep and time on battery count. The choices last until the plugin is unloaded or RelayBar quits. No session restarts at launch.
+
+**Closed-Lid Mode** is the fourth choice. It reads the Mac’s current `SleepDisabled` flag from the I/O Registry when the service starts, when the footer appears, while the panel is visible and after a change. The footer shows **Sleep off** while enabled. **No Session** replaces **Normal** and stops only the session. A display session can run alongside the override. Its timer, AC-only switch, expiry, plugin removal and quitting RelayBar leave the system setting alone.
+
+Selecting the fourth row shows the exact command, administrator requirement and effect on all users, including battery operation and persistence after restarting. Cancel and Back make no request. Confirming asks macOS to run `/usr/bin/pmset -a disablesleep 1` or, for **Restore Sleep…**, `/usr/bin/pmset -a disablesleep 0`. RelayBar receives no password. It checks the flag again before and after authorization, blocks duplicate requests, and disables the control if the flag is unreadable. A cancelled or failed operation has an inline message. Restoration can put a closed Mac to sleep immediately. The override has no effect on the screen lock policy.
 
 ## Server viewer window
 
