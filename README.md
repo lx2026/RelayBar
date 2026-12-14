@@ -2,29 +2,21 @@
 
 RelayBar keeps SSH forwarding profiles in your Mac's menu bar and reads the files in a folder, on this Mac or on your server: images, video, Markdown, HTML, JSON and text, with nothing imported. It is one native macOS app; it runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
 
-[Download stable RelayBar v1.6.0](https://github.com/lx2026/RelayBar/releases/download/v1.6.0/RelayBar.zip) · [RelayBar 2.0.0 Beta 9](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9) · [Changelog](CHANGELOG.md)
+[Download RelayBar 2.0.0 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.0/RelayBar.zip) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0) · [Changelog](CHANGELOG.md)
 
-## Availability
+## Install RelayBar
 
-| | Stable 1.6.0 | 2.0.0 beta |
-| --- | --- | --- |
-| RelayBar | **1.6.0, build 11**, notarized for macOS 13+. In-app updates and Homebrew. | [**2.0.0 Beta 9, build 63**](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9), notarized for macOS 14+ on Apple silicon and Intel. Manual download. |
-
-Since Beta 7, the reader has been included in RelayBar. The separate reader’s folders and settings stay in place. See the release notes for earlier betas if you still use the separate reader.
-
-## Install stable RelayBar
+RelayBar 2.0.0 requires macOS 14 or later on Apple silicon or Intel. The universal app is signed and notarized. For macOS 13, keep [RelayBar 1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0).
 
 ```sh
 brew install --cask lx2026/tap/relaybar
 ```
 
-Homebrew installs 1.6.0. The cask and RelayBar's update feed stay on 1.6.0 during the beta. Update with `brew upgrade --cask lx2026/tap/relaybar`, or use RelayBar's **Check for Updates…**. Automatic checks are optional; downloads and installation require user action.
+Use **Check for Updates…** in Settings or run `brew upgrade --cask lx2026/tap/relaybar`. For a manual install, quit RelayBar, unzip the download and move the app to Applications. Quitting stops active tunnels. Restart any you still need after updating.
 
-If RelayBar was installed manually, quit it and remove the existing `/Applications/RelayBar.app` before the first Homebrew installation. Homebrew does not overwrite an app it does not manage. Keep application data to retain your profiles and recent locations.
+Homebrew cannot replace an app it does not manage. If switching from a manual installation, quit RelayBar and move the old app out of Applications first. Keep your application data. RelayBar preserves saved profiles, hosts and recent locations when upgrading from 1.6.0.
 
-## Try the 2.0.0 beta
-
-Download `RelayBar.zip` from [RelayBar 2.0.0 Beta 9](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0-beta.9). It is Developer ID signed, notarized and stapled. Quit RelayBar first (quitting stops its tunnels), then move it to Applications. RelayBar 2.0.0 keeps 1.6.0's saved profiles, hosts and recent locations, and imports its retry limit and update-check choice once. The beta is not offered by RelayBar's update feed or Homebrew, so a newer beta is downloaded by hand from its release.
+The reader now ships inside RelayBar. The separate reader from earlier betas is no longer needed. RelayBar leaves its folders, settings, comments and archives in place and does not import them.
 
 ## Tunnels
 
@@ -51,7 +43,9 @@ The popover header shows the number of active tunnels and any issues. Each row s
 
 Start a local TCP forward to the VNC server with a loopback listener. Click **VNC**, choose the forward if more than one is running and enter the VNC password if required. The viewer opens in view-only mode. Enable **Control** for keyboard, pointer and clipboard actions. [VNC options and limits](docs/system-specs/modules/server-viewers.md)
 
-Click the **Keep Awake** cup and select a duration or **Until Stopped**. Choose **Keep System Awake** for builds or **Keep System & Display Awake** for visual tests on an unlocked Mac. **Only on AC power** pauses on battery while the timer keeps counting down. Choose **Normal** to stop. Screen saver, lock and brightness settings stay unchanged.
+Click the **Keep Awake** cup and select a duration or **Until Stopped**. Choose **Keep System Awake** for builds or **Keep System & Display Awake** for visual tests on an unlocked Mac. **Only on AC power** pauses on battery while the timer keeps counting down. Choose **Normal** to stop. These sessions allow the Mac to sleep when you close the lid.
+
+**Closed-Lid Mode** is a separate Mac-wide setting. Review the command and approve it as an administrator. System sleep stays disabled on battery and after quitting or restarting. Keep the Mac ventilated and plugged in. Open the lid and choose **Restore Sleep…** before putting it in a bag. **No Session** ends a timed session while leaving closed-lid mode on. Screen saver, lock and brightness settings stay unchanged.
 
 ## The reader
 
@@ -88,7 +82,7 @@ Preserve every other field and reread the file before saving concurrent edits.
 
 | Plugin | Default | What it does |
 | --- | --- | --- |
-| Keep Awake | On | Starts in Normal. Prevents idle sleep only during a session. |
+| Keep Awake | On | Offers timed idle sleep prevention and administrator-controlled Closed-Lid Mode. |
 | Reconnect on Wake | On | Brings a waiting retry forward after wake or network return, preserving its retry budget. |
 | Website Labels | Off | Checks forwarded loopback HTTP endpoints for a short product or page label, every 30 seconds while enabled. |
 | Paper Appearance | On | Draws the warm paper colours, light and dark, in the popover, Settings, the Plugins window and the reader; off uses standard macOS colours. |
