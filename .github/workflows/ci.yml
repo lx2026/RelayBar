@@ -2,30 +2,55 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/ci-swift-6-4-4]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: xcode-27
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - name: Select Xcode with Swift 6.2 or newer
-        run: bash ./scripts/select-ci-xcode.sh
-      - name: Test desktop and mobile apps, shared packages and SSH transport
-        run: ./scripts/test.sh
+      - name: Verify Xcode 27.3 and Swift 6.4.4
+        run: python3 scripts/ci.py setup
+      - name: Compile Mac app and tests
+        timeout-minutes: 15
+        run: python3 scripts/ci.py compile
+      - name: Release and CI scripts
+        timeout-minutes: 15
+        run: python3 scripts/ci.py scripts
+      - name: SSH transport
+        timeout-minutes: 15
+        run: python3 scripts/ci.py transport
+      - name: Shared packages
+        timeout-minutes: 15
+        run: python3 scripts/ci.py shared
+      - name: Mac app and reader
+        timeout-minutes: 15
+        run: python3 scripts/ci.py relaybar
+      - name: Mobile packages
+        timeout-minutes: 15
+        run: python3 scripts/ci.py mobile-package
+      - name: WebKit
+        timeout-minutes: 15
+        run: python3 scripts/ci.py webkit
+      - name: Build unsigned Mac Release
+        timeout-minutes: 15
+        run: python3 scripts/ci.py release
+      - name: Summarize checks
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci.py summary
       - name: Show why a test process crashed
         if: failure()
+        timeout-minutes: 2
         run: sleep 20 && python3 scripts/show-crash-reports.py
-      - name: Build macOS project without signing
-        run: >-
-          xcodebuild
-          -project Apps/RelayBar/RelayBar.xcodeproj
-          -scheme RelayBar
-          -configuration Release
-          -destination 'platform=macOS'
-          CODE_SIGNING_ALLOWED=NO
-          build

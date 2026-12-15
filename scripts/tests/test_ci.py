@@ -1,0 +1,118 @@
+import importlib.util
+import io
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("ci", ROOT / "scripts/ci.py")
+ci = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ci)
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_workflow_runs_every_stage_once_in_order(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        commands = [line.split()[-1] for line in workflow.splitlines()
+                    if "run: python3 scripts/ci.py " in line]
+        self.assertEqual(commands, [*ci.COMMANDS, "summary"])
+        self.assertIn("if: always()", workflow)
+        self.assertIn("timeout-minutes: 35", workflow)
+        for name in ci.TESTS:
+            self.assertIn("timeout-minutes: 15\n        run: python3 scripts/ci.py " + name, workflow)
+
+    def test_selector_requires_exact_build_and_swift_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "Platforms/MacOSX.platform").mkdir(parents=True)
+            env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"],
+                       GITHUB_ENV=str(path / "selected"), DEVELOPER_DIR=tmp)
+            for tool, command in (("xcodebuild", 'echo "Xcode 27.3"; echo "Build version $BUILD"'),
+                                  ("xcrun", 'echo "Apple Swift version $SWIFT (test)"')):
+                (path / tool).write_text("#!/bin/sh\n" + command + "\n")
+                (path / tool).chmod(0o755)
+            for build, swift, good in [("27C47", "6.2", False), ("27C47", "6.4.40", False),
+                                       ("27B52", "6.4.4", False), ("27C47", "6.4.4", True)]:
+                result = subprocess.run(["bash", ROOT / "scripts/select-ci-xcode.sh"],
+                                        env=dict(env, BUILD=build, SWIFT=swift), capture_output=True)
+                self.assertEqual(result.returncode == 0, good, result.stderr)
+                self.assertEqual((path / "selected").exists(), good)
+            self.assertEqual((path / "selected").read_text(), f"DEVELOPER_DIR={tmp}\n")
+
+    def test_counts_include_only_completed_top_level_suites(self):
+        log = """Test Suite 'Example' passed at 12
+            Executed 3 tests, with 1 test skipped and 0 failures
+Test Suite 'All tests' passed at 12
+            Executed 3 tests, with 1 test skipped and 0 failures
+Test run with 12 tests in 1 suite passed after 1 second.
+Ran 5 tests in 1s
+OK (skipped=2)
+PASS WebKit check
+"""
+        self.assertEqual(ci.counts(log), (18, 3))
+
+    def test_failure_and_interruption_keep_reproduction_details(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for name in ["shared", "relaybar"]:
+                (path / f"{name}.start").write_text(str(time.time()))
+            (path / "shared.exit").write_text("7")
+            (path / "shared.log").write_text("source.swift: error: private data\n")
+            (path / "relaybar.log").write_text("Test Case '-[Suite.Class testStopped]' started.\n")
+            out = io.StringIO()
+            ci.summary(path, out)
+            self.assertIn("shared | Failed", out.getvalue())
+            self.assertIn("output line 1", out.getvalue())
+            self.assertNotIn("private data", out.getvalue())
+            self.assertIn("relaybar | Interrupted", out.getvalue())
+            self.assertIn("testStopped", out.getvalue())
+            self.assertIn("./scripts/test.sh --stage relaybar", out.getvalue())
+            self.assertIn("release | Did not run", out.getvalue())
+
+
+class FixtureLifetimeTests(unittest.TestCase):
+    def test_fake_master_releases_pipe_when_owner_exits(self):
+        fixture = ROOT / "Apps/RelayBar/Tests/Fixtures/fake-ssh.sh"
+        # The owner waits for our signal before exiting. Only the fixture can
+        # keep the output pipe open after the owner has gone.
+        launcher = """
+import subprocess, sys
+child = subprocess.Popen(sys.argv[1:])
+print(child.pid, flush=True)
+sys.stdin.readline()
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for waiting in (True, False):
+                with self.subTest(waiting=waiting):
+                    path = Path(tmp)
+                    env = dict(os.environ, RELAYBAR_FAKE_SSH_PID=str(path / "pid"),
+                               RELAYBAR_FAKE_SSH_IGNORE_MASTER_TERM="1",
+                               RELAYBAR_FAKE_SSH_READY_FILE=str(path / "hold") if waiting else "")
+                    with subprocess.Popen([sys.executable, "-c", launcher, fixture, "-M", "-S", path / "socket"],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as owner:
+                        pid = int(owner.stdout.readline())
+                        try:
+                            deadline = time.monotonic() + 5
+                            marker = path / ("pid" if waiting else "socket")
+                            while not marker.exists() and time.monotonic() < deadline:
+                                time.sleep(0.01)
+                            self.assertTrue(marker.exists())
+                            owner.stdin.write(b"\n")
+                            owner.stdin.flush()
+                            owner.wait(timeout=5)
+                            owner.communicate(timeout=5)
+                            self.assertFalse((path / "pid").exists())
+                            self.assertFalse((path / "socket").exists())
+                        finally:
+                            if owner.poll() is None:
+                                owner.terminate()
+                            if (path / "pid").exists():
+                                try:
+                                    os.kill(pid, signal.SIGKILL)
+                                except ProcessLookupError:
+                                    pass
