@@ -7,6 +7,8 @@ import SwiftUI
 final class VNCPointer: ObservableObject {
     @Published private(set) var enabled = false
     private(set) var size = CGSize.zero
+    private(set) var usedPassword = false
+    private func authenticated(_ usedPassword: Bool) { self.usedPassword = usedPassword }
     private(set) lazy var resolution = VNCResolution { [weak self] packet in
         self?.setEnabled(false)
         self?.enqueue(packet)
@@ -147,7 +149,7 @@ final class VNCPointer: ObservableObject {
         wake.continuation.finish()
     }
 
-    func run(_ stream: ServerStream, password: String,
+    func run(_ stream: ServerStream, password: String, macUser: String? = nil,
              display: @escaping @Sendable (CGImage) async throws -> Void) async throws {
         let signals = wake.stream
         let queued = ServerStream(read: stream.read, write: { packet in
@@ -164,7 +166,9 @@ final class VNCPointer: ObservableObject {
                 }
             }
             tasks.addTask {
-                try await VNCSession.watch(queued, password: password, layout: { change in
+                try await VNCSession.watch(queued, password: password, macUser: macUser, authenticated: { usedPassword in
+                    await self.authenticated(usedPassword)
+                }, layout: { change in
                     await self.receive(change)
                 }, clipboard: { bytes in
                     await self.keyboard.receive(bytes)

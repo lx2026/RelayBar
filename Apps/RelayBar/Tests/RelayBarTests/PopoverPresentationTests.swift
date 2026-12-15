@@ -9,10 +9,40 @@ import XCTest
 final class PopoverPresentationTests: XCTestCase {
     private let retrying = TunnelPhase.retrying(attempt: 2, maxAttempts: 10, delay: 3.2, message: "Connection refused")
 
-    /// Remote Files…'s help and VoiceOver hint read as they did before Task 098, as Task 099 said (Task 109).
-    func testRemoteFilesHelpAndHintReadAsBeforeTheStartPage() {
-        XCTAssertEqual(RelayBarPopoverLayout.remoteFilesHelp, "Open a folder on a saved SSH server")
+    func testRemoteFilesHelpCoversFirstUseAndSavedHosts() {
+        XCTAssertEqual(RelayBarPopoverLayout.remoteFilesHelp, "Connect to an SSH host or open a folder")
         XCTAssertEqual(RelayBarPopoverLayout.remoteFilesHint, "Opens the Remote Files window")
+    }
+
+    func testEmptyPopoverOffersBothActionsAndOneClickOpensRemoteFiles() throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let store = TunnelStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        var opens = 0
+        let host = NSHostingView(rootView: RelayBarRootView(onRemoteFiles: { opens += 1 }).environmentObject(store))
+        let window = QuietWindow(size: RelayBarPopoverLayout.size, styleMask: [.titled])
+        defer { window.orderOut(nil) }
+        window.contentView = host
+        window.orderInOffscreen()
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: true),
+                          with: "AXEnhancedUserInterface")
+        let files = try XCTUnwrap(InterfaceCheckDriver.elementFrame(labelled: "Browse Remote Files…", in: window))
+        let tunnel = try XCTUnwrap(InterfaceCheckDriver.elementFrame(labelled: "Add Tunnel…", in: window))
+        XCTAssertEqual(files.size, tunnel.size)
+        XCTAssertFalse(files.intersects(tunnel))
+        XCTAssertNotNil(InterfaceCheckDriver.elementFrame(labelled: "Remote Files…", in: window))
+        XCTAssertEqual(opens, 0)
+        let point = window.convertPoint(fromScreen: NSPoint(x: files.midX, y: files.midY))
+        XCTAssertTrue(host.bounds.contains(point))
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0))
+            window.sendEvent(event)
+        }
+        XCTAssertEqual(opens, 1)
     }
 
     func testHeaderSummaryCountsActiveTunnelsAndIssues() {

@@ -200,6 +200,73 @@ final class ReaderTransferTests: XCTestCase {
         XCTAssertFalse(fixture.catalog.servers(from: []).contains { $0.sshHost == "build.invalid" })
     }
 
+    func testConnectOpensHomeOnceAndReusesTheSavedAddress() async throws {
+        let f = try fixture()
+        let (home, scan) = try await f.client.connectHost(.address(" alex@studio.invalid ", name: "Studio"), folder: nil)
+        XCTAssertEqual(home.path, "/home/fixture")
+        XCTAssertEqual(home.source.name, "Studio")
+        XCTAssertEqual(scan.reviewLibrary?.source, home.source)
+        XCTAssertTrue(scan.files.contains { $0.name == "notes.md" })
+        let actions = await f.service.actions
+        XCTAssertEqual(actions, ["pwd", "list"])
+        let reopened = RemoteServerCatalog(defaults: f.defaults)
+        XCTAssertEqual(reopened.servers(from: []).filter { $0.sshHost == "alex@studio.invalid" }.map(\.name), ["Studio"])
+        let (again, _) = try await f.client.connectHost(.address("alex@studio.invalid", name: ""), folder: "/work/")
+        XCTAssertEqual(again.source, home.source)
+        XCTAssertEqual(again.path, "/work")
+        let (inline, _) = try await f.client.connectHost(.address("alex@studio.invalid:/work notes", name: ""), folder: "/other")
+        XCTAssertEqual(inline.path, "/work notes")
+        XCTAssertEqual(inline.source, home.source)
+        let after = await f.service.actions
+        XCTAssertEqual(after, ["pwd", "list", "list", "list"])
+    }
+
+    func testConnectReusesConfigAliasesWithoutSavingOrProbingThem() async throws {
+        let f = try fixture()
+        let config = f.root.appendingPathComponent("config")
+        try Data("Host studio lab\nHost *\n".utf8).write(to: config)
+        let catalog = RemoteServerCatalog(defaults: nil, sshConfigURL: config)
+        let broker = RemoteFileBroker(catalog: catalog, makeService: { f.service })
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let offered = try session.catalog()
+        XCTAssertEqual(offered.sources.map(\.name), ["lab", "studio"])
+        let initial = await f.service.actions
+        XCTAssertTrue(initial.isEmpty)
+        let alias = try XCTUnwrap(offered.sources.last)
+        let (known, _) = try await session.connectHost(.known(alias), folder: nil)
+        let (typed, _) = try await session.connectHost(.address("studio", name: ""), folder: nil)
+        XCTAssertEqual(known.source, alias)
+        XCTAssertEqual(typed.source, alias)
+        XCTAssertTrue(try session.catalog().removableSources.isEmpty)
+        try Data().write(to: config)
+        do { _ = try await session.connectHost(.known(alias), folder: nil); XCTFail("Used a stale alias") } catch {}
+        XCTAssertTrue(try session.catalog().sources.isEmpty)
+    }
+
+    func testInvalidOrCancelledConnectionLeavesNoHostOrHistory() async throws {
+        let f = try fixture()
+        let target = HostTarget.address("draft.invalid", name: "")
+        let before = try f.session.catalog().sources
+        for address in ["-invalid", "ssh user@host", "user@", "host/path", "host:/../bad", "ssh://host"] {
+            do { _ = try await f.client.connectHost(.address(address, name: ""), folder: nil); XCTFail("Invalid host") } catch {}
+        }
+        for folder in ["relative", "/../outside", "/.relaybar"] {
+            do { _ = try await f.client.connectHost(target, folder: folder); XCTFail("Invalid path") } catch {}
+        }
+        let attempts = await f.service.actions
+        XCTAssertTrue(attempts.isEmpty)
+        let operation = Task { try await f.client.connectHost(target, folder: "/held") }
+        for _ in 0..<400 where !(await f.service.holding) { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(try f.session.catalog().sources, before)
+        operation.cancel()
+        do { _ = try await operation.value; XCTFail("Cancelled connect succeeded") } catch {}
+        let cancelled = await f.service.cancelled
+        XCTAssertEqual(cancelled, 1)
+        XCTAssertEqual(try f.session.catalog().sources, before)
+        XCTAssertTrue(try f.session.catalog().locations.isEmpty)
+    }
+
     func testOpeningAFolderIsRecordedInRelayBarsHistory() async throws {
         let fixture = try fixture(), source = try fixture.source("fixture.invalid")
         await fixture.client.recordOpen(source: source, path: "/docs")

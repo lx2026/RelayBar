@@ -64,7 +64,8 @@ final class ReaderCatalogFeature {
         let data = try data()
         return try records(data).first { $0.id == id }.map(info)
     }
-    func open(_ url: URL, replacing id: UUID? = nil) throws -> LibraryLocation {
+    /// A pin needs a bookmark even before the folder has been opened as a library. Leave its history alone.
+    func open(_ url: URL, replacing id: UUID? = nil, forPin: Bool = false) throws -> LibraryLocation {
         let data = try data()
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -74,20 +75,26 @@ final class ReaderCatalogFeature {
             return (try? resolve(record, data: data).resolvingSymlinksInPath().standardizedFileURL.path)
                 == url.resolvingSymlinksInPath().standardizedFileURL.path
         }
+        if forPin, let existing { return LibraryLocation(root: info(existing), url: url) }
         let bytes = try bookmark(url)
         let record = existing ?? LibraryRootRecord(id: UUID(), displayName: url.lastPathComponent, bookmarkData: bytes)
         if existing == nil { data.context.insert(record) }
         record.bookmarkData = bytes; record.displayName = url.lastPathComponent; record.lastOpenedAt = .now
         try data.context.save()
-        let hidden = (data.defaults.stringArray(forKey: ReaderLibraryData.hiddenRootsKey) ?? []).filter { $0 != record.id.uuidString }
-        data.defaults.set(hidden, forKey: ReaderLibraryData.hiddenRootsKey)
+        if forPin { try hide(record.id) } else { show(record.id, data: data) }
         return LibraryLocation(root: info(record), url: url)
+    }
+    private func show(_ id: UUID, data: ReaderLibraryData) {
+        let hidden = data.defaults.stringArray(forKey: ReaderLibraryData.hiddenRootsKey) ?? []
+        guard hidden.contains(id.uuidString) else { return }
+        data.defaults.set(hidden.filter { $0 != id.uuidString }, forKey: ReaderLibraryData.hiddenRootsKey)
     }
     func recent(_ id: UUID) throws -> LibraryLocation {
         let data = try data()
         guard let record = try records(data).first(where: { $0.id == id }) else { throw CompositionError("Folder is no longer in the catalog.") }
         let url = try resolve(record, data: data)
         record.lastOpenedAt = .now; try data.context.save()
+        show(id, data: data)
         return LibraryLocation(root: info(record), url: url)
     }
     func authorizedRoot(_ id: UUID, matching url: URL) throws -> URL {
@@ -124,20 +131,31 @@ final class ReaderCatalogFeature {
         }
     }
     func recents() throws -> [RecentFolder] {
+        try folders(pinned: []).recent
+    }
+    func folders(pinned: Set<UUID>) throws -> (recent: [RecentFolder], pinned: [RecentFolder]) {
         let data = try data(), hidden = Set(data.defaults.stringArray(forKey: ReaderLibraryData.hiddenRootsKey) ?? [])
         var seen = Set<String>()
-        return try records(data).compactMap { record -> RecentFolder? in
-            guard !hidden.contains(record.id.uuidString) else { return nil }
+        var recent: [RecentFolder] = [], pins: [RecentFolder] = []
+        for record in try records(data) {
+            let inHistory = recent.count < 8 && !hidden.contains(record.id.uuidString)
+            guard inHistory || pinned.contains(record.id) else { continue }
             let url = try? resolve(record, data: data)
             let key = url?.resolvingSymlinksInPath().standardizedFileURL.path ?? record.id.uuidString
-            guard seen.insert(key).inserted else { return nil }
             let scoped = url?.startAccessingSecurityScopedResource() ?? false
             defer { if scoped { url?.stopAccessingSecurityScopedResource() } }
             let available = url.map { FileManager.default.isReadableFile(atPath: $0.path) } ?? false
-            return RecentFolder(id: record.id, name: record.displayName,
-                                parentPath: url?.deletingLastPathComponent().path ?? "Location unavailable", available: available,
-                                path: url?.path, opened: record.lastOpenedAt)
-        }.prefix(8).map { $0 }
+            let folder = RecentFolder(id: record.id, name: record.displayName,
+                                      parentPath: url?.deletingLastPathComponent().path ?? "Location unavailable", available: available,
+                                      path: url?.path, opened: record.lastOpenedAt)
+            if pinned.contains(record.id) {
+                var pin = folder
+                pin.resolvedPath = url == nil ? nil : key
+                pins.append(pin)
+            }
+            if inHistory && seen.insert(key).inserted { recent.append(folder) }
+        }
+        return (recent, pins)
     }
 }
 

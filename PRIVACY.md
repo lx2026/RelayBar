@@ -1,12 +1,18 @@
 # RelayBar Privacy Policy
 
-Effective August 30, 2026
+Effective December 15, 2026
 
 RelayBar does not collect, sell, or share personal data. It contains no analytics, advertising, telemetry, tracking, or accounts. Its open-source Markdown packages run locally and contain no RelayBar analytics or account integration.
 
 ## Mac apps
 
-Tunnel names, hosts, ports, and imported safe SSH options are stored locally in RelayBar's application preferences on the user's Mac. RelayBar sends connection information only to the SSH hosts that the user explicitly configures. SSH authentication is performed by the SSH client supplied by macOS using the user's normal SSH configuration, agent, and identity files. RelayBar does not request or store passwords or private-key contents.
+Tunnel names, hosts, ports, and imported safe SSH options are stored locally in RelayBar's application preferences on the user's Mac. SSH authentication is performed by the SSH client supplied by macOS using the user's normal SSH configuration, agent, and identity files. RelayBar does not request or store SSH passwords or private-key contents on Mac.
+
+Screen sends the desktop login to the selected screen sharing server through the configured forward. **Save in Keychain** is on by default. After successful password authentication and the first desktop image, RelayBar saves the login in the local Mac Keychain. Reuse requires the same route and verified SSH host key. Turn off saving before connecting to use a password once. Choose **Forget** to delete a saved login.
+
+For Amazon DCV, RelayBar passes the server address and optional session identifier to the selected browser or DCV client. That application handles sign-in. RelayBar stores saved desktop details locally.
+
+Pinned folders stay on the Mac until you unpin them. Clearing recent locations leaves pins in place.
 
 RelayBar keeps at most 16 successfully opened remote folder locations in local
 application preferences. Each recent location contains the normalized absolute

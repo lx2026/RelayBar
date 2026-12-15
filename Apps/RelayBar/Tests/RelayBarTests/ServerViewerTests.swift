@@ -12,11 +12,11 @@ final class ServerViewerTests: XCTestCase {
         let desktop = ForwardingRule.localTCP(port: 5902, destinationHost: "127.0.0.1", destinationPort: 5902)
         let site = ForwardingRule.localTCP(port: 9000, destinationHost: "localhost", destinationPort: 8080)
         let single = try rowMenu(for: [desktop])
-        XCTAssertEqual(single.items.prefix(3).map(\.title), ["Open in Browser", "Open VNC", "Copy Local Address"])
-        XCTAssertTrue(try XCTUnwrap(single.item(withTitle: "Open VNC")).isEnabled)
+        XCTAssertEqual(single.items.prefix(4).map(\.title), ["Open in Browser", "Open Screen", "Open in Amazon DCV…", "Copy Local Address"])
+        XCTAssertTrue(try XCTUnwrap(single.item(withTitle: "Open Screen")).isEnabled)
 
         let multiple = try rowMenu(for: [desktop, site])
-        XCTAssertNil(multiple.item(withTitle: "Open VNC"))
+        XCTAssertNil(multiple.item(withTitle: "Open Screen"))
         XCTAssertNotNil(multiple.item(withTitle: ":5902 → 127.0.0.1:5902")?.submenu)
         XCTAssertNotNil(multiple.item(withTitle: ":9000 → :8080")?.submenu)
     }
@@ -29,7 +29,7 @@ final class ServerViewerTests: XCTestCase {
         store.add(tunnel)
         store.setPreviewPhase(.running, for: tunnel)
         let root = RelayBarRootView().environmentObject(store)
-            .environment(\.serverViewerMenu, ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers))
+            .environment(\.screenMenu, ScreenMenu(providers: RelayBarComposition.plugins.screenProviders))
         let content = NSHostingView(rootView: root)
         let window = QuietWindow(size: RelayBarPopoverLayout.size, styleMask: [.titled])
         defer { window.orderOut(nil) }
@@ -55,7 +55,7 @@ final class ServerViewerTests: XCTestCase {
         return try XCTUnwrap(nil, "The hosted tunnel row did not return its context menu.")
     }
 
-    func testFooterOpensTheOnlyEligibleRule() async throws {
+    func testFooterOpensWorkspaceWithoutForcingASelection() async throws {
         let fixture = try HostFixture()
         addTeardownBlock { await fixture.close() }
         await fixture.app.start()
@@ -64,14 +64,13 @@ final class ServerViewerTests: XCTestCase {
         let tunnel = Tunnel(name: "Desktop", sshHost: "test", rules: [rule])
         store.add(tunnel)
         store.setPreviewPhase(.running, for: tunnel)
-        let opened = expectation(description: "Open VNC on the selected loopback forward")
-        let menu = ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers) { viewer, target, route in
-            XCTAssertEqual(viewer.id, "vnc")
-            XCTAssertEqual(target.id, tunnel.id)
-            XCTAssertEqual(route.id, rule.id)
+        let opened = expectation(description: "Bring Screen forward without changing its selection")
+        let menu = ScreenMenu(providers: RelayBarComposition.plugins.screenProviders, open: { provider, route in
+            XCTAssertNil(provider)
+            XCTAssertNil(route)
             opened.fulfill()
-        }
-        let root = RelayBarRootView().environmentObject(store).environment(\.serverViewerMenu, menu)
+        })
+        let root = RelayBarRootView().environmentObject(store).environment(\.screenMenu, menu)
         let content = NSHostingView(rootView: root)
         let window = QuietWindow(size: RelayBarPopoverLayout.size, styleMask: [.titled])
         defer { window.orderOut(nil) }
@@ -79,9 +78,10 @@ final class ServerViewerTests: XCTestCase {
         window.orderInOffscreen()
         window.layoutIfNeeded()
         window.displayIfNeeded()
-        // The VNC shortcut is between Remote Files and Quit. Deliver both
-        // events only to this offscreen window, in window coordinates.
-        let point = NSPoint(x: content.bounds.midX, y: RelayBarPopoverLayout.footerHeight / 2)
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: true),
+                          with: "AXEnhancedUserInterface")
+        let shortcut = try XCTUnwrap(InterfaceCheckDriver.elementFrame(labelled: "Open Screen", in: window))
+        let point = window.convertPoint(fromScreen: NSPoint(x: shortcut.midX, y: shortcut.midY))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -100,6 +100,40 @@ final class ServerViewerTests: XCTestCase {
         remote.kind = .remote
         remote.listen = .tcp(port: 0)
         XCTAssertEqual(remote.menuTitle(runtimePort: 4567, name: nil), ":4567 ⇠ :8080")
+    }
+
+    func testMacUserFormOnForward() async throws {
+        let rule = ForwardingRule.localTCP(port: 5901, destinationHost: "localhost", destinationPort: 5900)
+        let connection = try XCTUnwrap(rule.viewerConnection(host: "reader@studio"))
+        XCTAssertEqual(connection.suggestedUsername, "reader")
+        XCTAssertEqual(connection.forwardedTo, "localhost:5900")
+        let onward = ForwardingRule.localTCP(port: 5902, destinationHost: "other", destinationPort: 5900)
+        XCTAssertNil(onward.viewerConnection(host: "reader@studio")?.suggestedUsername)
+        let viewer = try XCTUnwrap(RelayBarComposition.plugins.serverViewers.first { $0.id == "vnc" })
+        let window = QuietWindow(size: NSSize(width: 650, height: 560), styleMask: [.titled])
+        defer { window.orderOut(nil) }
+        window.contentView = NSHostingView(rootView: viewer.render(connection))
+        window.orderInOffscreen()
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: true),
+                          with: "AXEnhancedUserInterface")
+        let control = try XCTUnwrap(InterfaceCheckDriver.elementFrame(labelled: "Mac User", in: window))
+        let point = window.convertPoint(fromScreen: NSPoint(x: control.midX, y: control.midY))
+        XCTAssertTrue(try XCTUnwrap(window.contentView).bounds.contains(point))
+        XCTAssertNil(InterfaceCheckDriver.elementFrame(labelled: "Mac username", in: window))
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0))
+            window.sendEvent(event)
+        }
+        for _ in 0..<30 {
+            if InterfaceCheckDriver.elementFrame(labelled: "Mac username", in: window) != nil { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertNotNil(InterfaceCheckDriver.elementFrame(labelled: "Mac username", in: window))
+        XCTAssertNotNil(InterfaceCheckDriver.elementFrame(labelled: "Mac password", in: window))
     }
 
     func testOnlyLocalLoopbackRulesOfferAStream() async throws {
@@ -173,33 +207,38 @@ final class ServerViewerTests: XCTestCase {
                 return AnyView(Text(connection.host))
             }
         ])
-        let viewers = (RelayBarComposition.plugins + [extra]).serverViewers
-        let sample = try XCTUnwrap(viewers.first { $0.id == "sample" })
-        let vnc = try XCTUnwrap(viewers.first { $0.id == "vnc" })
-        let windows = fixture.app.serverViewerWindow
-        let shell = fixture.shell.makeShell()
-        windows.show(sample, tunnel: tunnel, rule: rule, store: store, shell: shell)
+        let providers = (RelayBarComposition.plugins + [extra]).screenProviders
+        XCTAssertEqual(Set(providers.map(\.id)), Set(["vnc", "dcv", "sample"]))
+        let windows = fixture.app.screenWindow
+        func show(_ id: String) {
+            windows.show(providers: providers, store: store, defaults: fixture.app.environment.defaults,
+                         shell: fixture.shell.makeShell(), provider: id, route: .init(tunnel: tunnel, rule: rule))
+        }
+        show("sample")
         XCTAssertNil(windows.window)
-        XCTAssertTrue(ServerViewerShortcut.destinations(store).isEmpty)
+        XCTAssertTrue(ScreenRoute.all(in: store, runningOnly: true).isEmpty)
         store.setPreviewPhase(.running, for: tunnel)
-        XCTAssertEqual(ServerViewerShortcut.destinations(store).map(\.rule), [rule])
-        windows.show(sample, tunnel: tunnel, rule: rule, store: store, shell: shell)
-        XCTAssertEqual(windows.window?.title, "Sample — Viewer")
-        windows.window?.close()
-        XCTAssertEqual(store.phase(for: tunnel), .running)
-        windows.show(vnc, tunnel: tunnel, rule: rule, store: store, shell: shell)
-        XCTAssertEqual(windows.window?.title, "VNC — Viewer")
+        XCTAssertEqual(ScreenRoute.all(in: store, runningOnly: true).map(\.rule), [rule])
+        show("sample")
         let current = try XCTUnwrap(windows.window)
-        windows.show(vnc, tunnel: tunnel, rule: rule, store: store, shell: shell)
+        XCTAssertEqual(current.title, "Screen")
+        XCTAssertEqual(windows.workspace?.selection.id, "sample")
+        XCTAssertNotNil(windows.workspace?.source.selectedID)
+        show("vnc")
+        XCTAssertEqual(windows.workspace?.selection.id, "vnc")
         XCTAssertTrue(windows.window === current)
+        XCTAssertEqual(store.phase(for: tunnel), .running)
         let web = ForwardingRule.localTCP(port: 8001, destinationHost: "localhost", destinationPort: 8000)
         let other = Tunnel(name: "Web", sshHost: "second", rules: [web, .init(kind: .remoteDynamic, listen: .tcp(port: 9999))])
         store.add(other)
         store.setPreviewPhase(.running, for: other)
-        let choices = ServerViewerShortcut.destinations(store)
+        let choices = ScreenRoute.all(in: store, runningOnly: true)
         XCTAssertEqual(Set(choices.map(\.rule)), Set([rule, web]))
         XCTAssertTrue(choices.contains { $0.label.contains("second") && $0.label.contains("8001") })
         store.setPreviewPhase(.stopped, for: tunnel)
-        XCTAssertNil(windows.window)
+        XCTAssertNil(windows.workspace?.source.selectedID)
+        XCTAssertTrue(windows.window === current)
+        windows.window?.close()
+        XCTAssertNil(windows.workspace)
     }
 }

@@ -220,6 +220,11 @@ import Foundation
     flights[key]?.consumers.remove(consumer)
     if flights[key]?.consumers.isEmpty == true { land(key) }
   }
+  /// Use the connection's first listing immediately. Subsequent refreshes use the normal root loader.
+  func installRoot(_ result: ScanResult, asked: Date) throws {
+    try authorize()
+    try install(result, path: rootPath, asked: asked)
+  }
   private func install(_ result: ScanResult, path: String, asked: Date) throws {
     revision += 1
     let children = result.rootFolder.children.map(\.relativePath)

@@ -205,6 +205,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     /// Called once the window has closed, by any means.
     var onClose: (() -> Void)?
+    var onFocus: (() -> Void)?
+    func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
 
     /// Where the line for each showing goes: the system log under RelayBar's identifier. A test replaces it.
     var log: (String) -> Void = { line in ReaderWindowController.logger.notice("\(line, privacy: .public)") }

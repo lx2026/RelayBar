@@ -24,6 +24,7 @@ extension ReaderPlugins {
         SharedPlugins.comment,
         .archive,
         .pinAndNext,
+        .pinFolder,
         .upload,
         .downloadFolder,
         .original,

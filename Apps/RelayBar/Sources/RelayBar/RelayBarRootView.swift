@@ -215,6 +215,7 @@ private struct TunnelListView: View {
     let onAdd: () -> Void
     let onEdit: (Tunnel) -> Void
     let onAwake: () -> Void
+    @Environment(\.screenMenu) private var screenMenu
     let onRemoteFiles: () -> Void
     let onSettings: () -> Void
 
@@ -356,12 +357,11 @@ private struct TunnelListView: View {
 
             Spacer(minLength: 0)
 
-            Button(action: onSettings) {
-                Image(systemName: "gearshape")
-            }
-            .keyboardShortcut(",", modifiers: .command)
-            .help("Settings")
-            .accessibilityLabel("Settings")
+            Button("Settings…", systemImage: "gearshape", action: onSettings)
+                .labelStyle(.iconOnly)
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Settings")
+                .accessibilityLabel("Settings")
 
             Button(action: onAdd) {
                 Image(systemName: "plus")
@@ -379,26 +379,12 @@ private struct TunnelListView: View {
         VStack(spacing: 12) {
             Spacer()
 
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.09))
-                    .frame(width: 64, height: 64)
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-            }
-
-            VStack(spacing: 4) {
-                Text("Your shortcuts to anywhere")
-                    .font(.title3.weight(.semibold))
-                Text("Paste an SSH command or add a tunnel by hand.")
-                    .font(.callout)
-                    .foregroundStyle(HouseColor.muted)
-            }
-
-            Button("Add your first tunnel", action: onAdd)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            Text("Get started").font(.title2.weight(.semibold))
+                .padding(.bottom, 6)
+            startAction("Browse Remote Files…", detail: "Open a folder over SSH", symbol: "folder", action: onRemoteFiles)
+                .help(RelayBarPopoverLayout.remoteFilesHelp)
+                .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
+            startAction("Add Tunnel…", detail: "Forward ports over SSH", symbol: "arrow.left.arrow.right", action: onAdd)
 
             Spacer()
         }
@@ -406,43 +392,70 @@ private struct TunnelListView: View {
         .padding(24)
     }
 
-    /// Forty points including the hairline above it.
+    private func startAction(_ title: String, detail: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Color.accentColor).frame(width: 28)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(detail).font(.callout).foregroundStyle(HouseColor.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(HouseColor.muted)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(title)
+    }
+
     private var footer: some View {
         VStack(spacing: 0) {
             HouseDivider()
-            footerActions
-                .frame(maxHeight: .infinity)
+            HStack(spacing: 0) {
+                Button(action: onRemoteFiles) {
+                    PopoverLauncherLabel(title: "Files", symbol: "folder")
+                }
+                .accessibilityLabel("Remote Files…")
+                .help(RelayBarPopoverLayout.remoteFilesHelp)
+                .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
+                if !screenMenu.providers.isEmpty {
+                    Button { screenMenu.open(nil, nil) } label: {
+                        PopoverLauncherLabel(title: "Screen", symbol: "display")
+                    }
+                    .accessibilityLabel("Open Screen")
+                    .help("Open the Screen window")
+                }
+                Spacer(minLength: 0)
+                if let awake { KeepAwakeShortcut(session: awake, open: onAwake) }
+                Button("Quit") { store.quit() }
+                    .keyboardShortcut("q", modifiers: .command)
+                    .buttonStyle(PopoverTextButtonStyle(tint: HouseColor.muted))
+                    .accessibilityLabel("Quit RelayBar")
+            }
+            .buttonStyle(PopoverTextButtonStyle())
+            .padding(.horizontal, RelayBarPopoverLayout.footerInset)
+            .frame(maxHeight: .infinity)
         }
         .frame(height: RelayBarPopoverLayout.footerHeight)
     }
+}
 
-    private var footerActions: some View {
-        HStack(spacing: 0) {
-            Button(action: onRemoteFiles) {
-                HStack(spacing: 7) {
-                    LibraryIcon("folder", size: 16)
-                    Text("Remote Files…")
-                }
-            }
-            .buttonStyle(PopoverTextButtonStyle())
-            .help(RelayBarPopoverLayout.remoteFilesHelp)
-            .accessibilityHint(RelayBarPopoverLayout.remoteFilesHint)
-
-            ServerViewerShortcut(store: store)
-
-            if let awake { KeepAwakeShortcut(session: awake, open: onAwake) }
-
-            Spacer(minLength: 0)
-
-            Button("Quit") { store.quit() }
-                .buttonStyle(PopoverTextButtonStyle(tint: HouseColor.muted))
+extension Tunnel {
+    /// Keep the full mapping in help, VoiceOver, copy and the rule menu.
+    func popoverMapping(runtimePorts: [UUID: Int]) -> String {
+        if rules.count == 1, let rule = rules.first, rule.kind == .local,
+           let listener = rule.listen.tcp, !listener.exposesBeyondLoopback, let destination = rule.destination?.tcp,
+           ["localhost", "127.0.0.1", "::1"].contains(SSHForwardingFormat.unbracket(destination.host).lowercased()) {
+            return listener.port == destination.port ? "\(listener.port)" : "\(listener.port) → \(destination.port)"
         }
-        .padding(.horizontal, RelayBarPopoverLayout.footerInset)
+        return compactDisplaySummary(runtimePorts: runtimePorts)
     }
 }
 
 private struct TunnelRow: View {
-    @Environment(\.serverViewerMenu) private var serverViewers
+    @Environment(\.screenMenu) private var screenMenu
     let tunnel: Tunnel
     let phase: TunnelPhase
     let runtimePorts: [UUID: Int]
@@ -509,7 +522,25 @@ private struct TunnelRow: View {
 
     private var line: some View {
         HStack(spacing: RelayBarPopoverLayout.rowSpacing) {
-            TunnelStatusGlyph(phase: phase)
+            if let desktop = desktopAction {
+                Button(action: desktop) {
+                    Image(systemName: "display")
+                        .overlay(alignment: .bottomTrailing) {
+                            if phase != .stopped {
+                                TunnelStatusGlyph(phase: phase)
+                                    .frame(width: 10, height: 10)
+                                    .background(HouseColor.paper, in: Circle())
+                                    .offset(x: 5, y: 3)
+                            }
+                        }
+                }
+                .buttonStyle(PopoverIconButtonStyle(size: 24, glyphSize: 14, tint: desktopTint))
+                .frame(width: RelayBarPopoverLayout.statusColumnWidth)
+                .help("Open Screen")
+                .accessibilityLabel("Open Screen for " + tunnel.displayName)
+            } else {
+                TunnelStatusGlyph(phase: phase)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(tunnel.displayName)
@@ -539,12 +570,27 @@ private struct TunnelRow: View {
         .contextMenu { rowMenu }
     }
 
+    private var desktopAction: (() -> Void)? {
+        guard tunnel.rules.count == 1, let rule = tunnel.rules.first,
+              let provider = screenMenu.providers.first(where: { $0.suggests(rule) }) else { return nil }
+        return { screenMenu.open(provider.id, .init(tunnel: tunnel, rule: rule)) }
+    }
+
+    private var desktopTint: Color {
+        switch phase {
+        case .running: HouseColor.running
+        case .failed: HouseColor.failure
+        case .retrying: HouseColor.retrying
+        case .starting, .stopped: Color(nsColor: RelayBarPopoverPalette.accentText)
+        }
+    }
+
     private var secondLine: some View {
         let detail = TunnelRowDetail(phase: phase, host: tunnel.sshHost, serviceLabel: browserLabel)
         let fullSummary = tunnel.displaySummary(runtimePorts: runtimePorts)
 
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(tunnel.compactDisplaySummary(runtimePorts: runtimePorts))
+            Text(tunnel.popoverMapping(runtimePorts: runtimePorts))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(HouseColor.muted)
                 // Equal priority: a long mapping gives up its middle rather
@@ -552,7 +598,16 @@ private struct TunnelRow: View {
                 .truncationMode(.middle)
                 .help(fullSummary)
                 .accessibilityLabel(fullSummary)
-            Text(" · " + detail.text)
+            ViewThatFits(in: .horizontal) {
+                Text(" · " + detail.text).fixedSize()
+                if detail.tone == .secondary && detail.text.hasPrefix(tunnel.sshHost),
+                   let at = tunnel.sshHost.lastIndex(of: "@") {
+                    let name = tunnel.sshHost[tunnel.sshHost.index(after: at)...]
+                    Text(" · " + name + detail.text.dropFirst(tunnel.sshHost.count))
+                } else {
+                    Text(" · " + detail.text)
+                }
+            }
                 .font(.system(size: 11))
                 .foregroundStyle(color(for: detail.tone))
                 .contentTransition(.opacity)
@@ -566,7 +621,7 @@ private struct TunnelRow: View {
 
     private var actions: some View {
         HStack(spacing: Self.actionSpacing) {
-            if tunnel.unambiguousBrowserURL != nil {
+            if desktopAction == nil, tunnel.unambiguousBrowserURL != nil {
                 Button(action: onOpen) {
                     Image(systemName: "arrow.up.right")
                 }
@@ -590,7 +645,7 @@ private struct TunnelRow: View {
 
     private var actionsWidth: CGFloat {
         let size = RelayBarPopoverLayout.rowIconButtonSize
-        return tunnel.unambiguousBrowserURL == nil ? size : size * 2 + Self.actionSpacing
+        return desktopAction != nil || tunnel.unambiguousBrowserURL == nil ? size : size * 2 + Self.actionSpacing
     }
 
     @ViewBuilder
@@ -684,10 +739,10 @@ private struct TunnelRow: View {
         }
 
         if rule.viewerEndpoint != nil {
-            ForEach(serverViewers.viewers) { viewer in
-                Button("Open " + viewer.title, systemImage: viewer.symbol) {
-                    serverViewers.open(viewer, tunnel, rule)
-                }.disabled(phase != .running)
+            ForEach(screenMenu.providers) { provider in
+                Button(provider.action, systemImage: provider.symbol) {
+                    screenMenu.open(provider.id, .init(tunnel: tunnel, rule: rule))
+                }.disabled(!provider.canStart && phase != .running)
             }
         }
 

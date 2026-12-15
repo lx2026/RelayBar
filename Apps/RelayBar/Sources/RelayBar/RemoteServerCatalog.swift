@@ -184,10 +184,11 @@ final class RemoteServerCatalog {
                    uniquingKeysWith: { first, _ in first })
     }
 
-    func add(name: String, sshHost: String) throws -> RemoteServer {
+    func candidate(name: String, sshHost: String) throws -> RemoteServer {
         let normalizedHost = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard
-            normalizedHost.utf8.count <= 1_024,
+            normalizedHost.utf8.count <= 1_024, !normalizedHost.contains("/"),
+            !normalizedHost.hasPrefix("@"), !normalizedHost.hasSuffix("@"),
             SSHArgumentPolicy.isValidHostTarget(normalizedHost)
         else {
             throw RemoteServerCatalogError.invalidHost
@@ -204,12 +205,16 @@ final class RemoteServerCatalog {
             throw RemoteServerCatalogError.invalidName
         }
 
-        let server = RemoteServer(
+        return RemoteServer(
             id: UUID(),
             name: normalizedName.isEmpty ? normalizedHost : normalizedName,
             sshHost: normalizedHost,
             additionalArguments: []
         )
+    }
+
+    func add(name: String, sshHost: String) throws -> RemoteServer {
+        let server = try candidate(name: name, sshHost: sshHost)
         guard
             !savedRecords.contains(where: {
                 $0.connectionIdentity == server.connectionIdentity

@@ -38,6 +38,10 @@ final class TunnelProfileRuntime {
     private let reapers = EffectScope()
 
     private var masterProcess: Process?
+    private var connectedHostKey: String?
+    var hostKey: String? {
+        phase == .running && masterProcess?.isRunning == true ? connectedHostKey : nil
+    }
     private var terminatingSSHProcesses: Set<ObjectIdentifier> = []
     private var forceTerminationTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var errorPipe: Pipe?
@@ -177,6 +181,7 @@ final class TunnelProfileRuntime {
 
         let generation = UUID()
         launchGeneration = generation
+        connectedHostKey = nil
         runtimePorts = [:]
         startupFailureMessage = nil
         cleanupControlDirectory(for: id)
@@ -252,6 +257,10 @@ final class TunnelProfileRuntime {
             // RelayBar removes only sockets whose inode it recorded after creation.
             "-o", "StreamLocalBindUnlink=no"
         ]
+        // Ask only for OpenSSH's host verification diagnostic, never the full debug log.
+        if tunnel.rules.contains(where: { $0.viewerEndpoint != nil }) {
+            options += ["-o", "LogVerbose=sshconnect.c:verify_host_key():*"]
+        }
         if tunnel.hasReverseSOCKS, let policy = tunnel.reverseSOCKSPolicy {
             options.append(contentsOf: ["-o", "PermitRemoteOpen=\(policy.sshValue)"])
         }
@@ -388,6 +397,7 @@ final class TunnelProfileRuntime {
         startupTask = nil
         runtimePorts = allocations
         runningSince = monotonicNow()
+        connectedHostKey = Self.hostFingerprint(in: errorBuffer?.text ?? "")
         phase = .running
         openPendingBrowserURL(for: id)
     }
@@ -675,10 +685,29 @@ final class TunnelProfileRuntime {
         }
     }
 
+    private static let verificationPrefix = "debug1: sshconnect.c:verify_host_key():"
+
+    /// Only accept an unambiguous SHA-256 fingerprint from this master's startup.
+    /// An unknown OpenSSH format disables saved logins, never the tunnel.
+    static func hostFingerprint(in output: String) -> String? {
+        let lines = output.split(whereSeparator: \.isNewline).filter { $0.hasPrefix(verificationPrefix) }
+        let keys = lines.compactMap { line -> String? in
+            guard let marker = line.range(of: ": Server host key: ") ?? line.range(of: ": Server host certificate: ")
+            else { return nil }
+            let fields = line[marker.upperBound...].split(separator: " ")
+            guard fields.count >= 2, fields[1].hasPrefix("SHA256:") else { return nil }
+            let hash = fields[1].dropFirst(7).prefix { $0 != "," }
+            guard Data(base64Encoded: String(hash) + "=")?.count == 32 else { return nil }
+            return String(hash)
+        }
+        return keys.count == 1 ? keys.first : nil
+    }
+
     private func errorMessage(for id: UUID) -> String {
         guard let output = errorBuffer?.text else { return "" }
         return output
             .split(whereSeparator: \Character.isNewline)
+            .filter { !$0.hasPrefix(Self.verificationPrefix) }
             .suffix(2)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -8,11 +8,19 @@ import Foundation
 // on the reason it is given and never casts: an error whose reason is `ended` means the session is over, `cancelled`
 // that the call was cancelled, and any other error is about the request.
 
+/// An explicit choice of a catalog entry preserves its connection arguments. A typed address supplies no arguments.
+public enum HostTarget: Sendable, Equatable {
+  case known(HostSource)
+  case address(String, name: String)
+}
+
 /// The hosts RelayBar knows, the folders it remembers, and changes to both; folders and the files in them; pictures of
 /// listed media made on the host; Archive, Restore and Delete; copies between this Mac and a host; and search and
 /// comments in a library a listing opened.
 @MainActor public protocol RemoteFilesServing: AnyObject, Sendable {
   func catalog() async throws(HostError) -> HostCatalog
+  /// List home or a chosen folder before saving a new address. Return the listing the reader will display.
+  func connectHost(_ target: HostTarget, folder: String?) async throws(HostError) -> (HostLocation, HostListing)
   /// Add SSH Host, with the checks of RelayBar's own.
   func addHost(name: String, sshHost: String) async throws(HostError) -> HostSource
   func removeHost(sourceID: String) async throws(HostError)

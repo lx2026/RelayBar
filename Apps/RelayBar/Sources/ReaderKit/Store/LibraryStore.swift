@@ -35,6 +35,8 @@ public struct RecentFolder: Identifiable, Sendable {
   public let available: Bool
   /// The folder's own path, when its location resolves.
   public let path: String?
+  /// Match sidebar paths to bookmarks once resolved, even when one begins with /private and the other does not.
+  var resolvedPath: String?
   /// When it was last opened.
   public let opened: Date?
   let searchName: SearchMatching.Candidate
@@ -194,6 +196,8 @@ public final class LibraryStore {
   public internal(set) var rootUnavailable = false
   public internal(set) var selectionMissing = false
   public internal(set) var recentFolders: [RecentFolder] = []
+  var pinnedLocalFolders: [RecentFolder] = []
+  public internal(set) var folderPinsRevision = 0
   public internal(set) var selectedFolderPath = "" {
     didSet {
       if oldValue != selectedFolderPath, revealedFolder != selectedFolderPath { revealedFolder = nil }
@@ -952,6 +956,19 @@ public final class LibraryStore {
                      resolveSelectedFolder: !browseFolder && !preserveSelection)
   }
 
+  /// The address form and the catalog buttons share one explicit connection. Reuse the verified listing.
+  public func connectHost(_ target: HostTarget, folder: String?) async throws {
+    guard canLeaveForStartPage, showsRemoteFolders else { throw HostError("Finish the current operation first.") }
+    let feature = try await previews.connectLibrary()
+    let (location, tree) = try await feature.connectHost(target, folder: folder)
+    guard !Task.isCancelled, canLeaveForStartPage, showsRemoteFolders, feature.isActive else {
+      tree.stop()
+      throw CancellationError()
+    }
+    if let failure = await openPrepared(location, tree: tree, file: nil) { throw HostError(failure) }
+    await refreshRemoteLocations()
+  }
+
   /// Add Path…: the folder at an exact absolute path on a host from RelayBar's catalog, as a library.
   public func openRemotePath(_ source: HostSource, path: String) async {
     guard RemoteFileRules.validPath(path) else { return }
@@ -1043,7 +1060,7 @@ public final class LibraryStore {
     remoteSource = source; remotePath = path; remoteError = nil
     // A location opened anew, not a folder chosen in it, starts Back again, as the Remote Files window did.
     if newRoot { backLibrary = nil }
-    if (newRoot && remoteFolders?.rootPath != path) || remoteFolders?.source != source || !(remoteFolders.map { feature.owns($0) && (RemoteFolderIndex.contains(path, in: $0.rootPath) || RemoteFolderIndex.contains($0.rootPath, in: path)) } ?? false) {
+    if prepared != nil || (newRoot && remoteFolders?.rootPath.isSamePath(path) != true) || remoteFolders?.source != source || !(remoteFolders.map { feature.owns($0) && (RemoteFolderIndex.contains(path, in: $0.rootPath) || RemoteFolderIndex.contains($0.rootPath, in: path)) } ?? false) {
       cancelPendingDeletion()
       remoteFolders?.stop()
       let tree: RemoteFolderIndex

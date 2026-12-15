@@ -28,6 +28,16 @@ final class ReaderRemoteLibraryFeature {
         let (context, hosts) = try hosts()
         return try await context.perform { try await hosts.addHost(name: name, sshHost: sshHost) }
     }
+    func connectHost(_ target: HostTarget, folder: String?) async throws -> (HostLocation, RemoteFolderIndex) {
+        let (context, hosts) = try hosts()
+        let asked = Date()
+        let (location, result) = try await context.perform { try await hosts.connectHost(target, folder: folder) }
+        try Task.checkCancellation()
+        let tree = try makeIndex(source: location.source, path: location.path)
+        do { try tree.installRoot(result, asked: asked) }
+        catch { tree.stop(); throw error }
+        return (location, tree)
+    }
     func removeHost(_ source: HostSource) async throws {
         let (context, hosts) = try hosts()
         try await context.perform { try await hosts.removeHost(source) }

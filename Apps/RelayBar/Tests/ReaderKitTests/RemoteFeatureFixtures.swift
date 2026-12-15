@@ -77,6 +77,10 @@ struct FixtureRemoteTransfers: RemoteTransferring {
 }
 
 struct FixtureRemoteHosts: RemoteHostServing {
+    var connecting: @Sendable (HostTarget, String?) async throws -> (HostLocation, ScanResult) = { _, _ in throw HostError("Fixture hosts unavailable") }
+    func connectHost(_ target: HostTarget, folder: String?) async throws -> (HostLocation, ScanResult) {
+        try await connecting(target, folder)
+    }
     var adding: @Sendable (String, String) async throws -> HostSource = { _, _ in throw HostError("Fixture hosts unavailable") }
     var removing: @Sendable (HostSource) async throws -> Void = { _ in }
     var recording: @Sendable (HostSource, String) async -> Void = { _, _ in }

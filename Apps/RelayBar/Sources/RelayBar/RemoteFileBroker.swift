@@ -315,31 +315,117 @@ final class RemoteFileBroker {
                     throw HostError("Choose a saved host and an absolute folder path.")
                 }
                 if recheck { limited.remove(sourceID) }
-                let requested = ContinuousClock.now
-                let wasLimited = limited.contains(sourceID)
                 return try await broker.run(self, on: sourceID) { [self] service in
-                    var entries: [HostEntry], sftp: [PathKey: RemoteFileEntry]?
-                    if wasLimited { (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path) }
-                    else {
-                        do {
-                            entries = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: path)).entries ?? []
-                            sftp = nil
-                        } catch is ReaderHelperMissing {
-                            limited.insert(sourceID)
-                            (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path)
-                        }
-                    }
-                    try Task.checkCancellation()
-                    guard entries.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
-                    // Search and comments need the helper, so a host without one opens no library.
-                    let library = sftp == nil && openLibrary && !ReaderReservedNames.isReserved(path: path)
-                        ? broker.openLibrary(sourceID, path, id) : nil
-                    let reply = HostListing(id: UUID(), entries: entries, libraryID: library, limited: sftp != nil)
-                    broker.keep(Listing(session: id, sourceID: sourceID, path: path, entries: entries,
-                                        requested: requested, sftp: sftp, lease: reply.lease), id: reply.id)
-                    return reply
+                    try await listing(service, broker: broker, server: server, sourceID: sourceID, path: path, openLibrary: openLibrary)
                 }
             }
+        }
+
+        /// A typed host stays local to this request until the first listing succeeds. A catalog choice must still
+        /// exist, including its original SSH arguments. Merely viewing the suggestions never calls the service.
+        func connectHost(_ target: HostTarget, folder: String?) async throws(HostError) -> (HostLocation, HostListing) {
+            try await HostError.across {
+                let broker = try admitted()
+                let known = broker.catalog.servers(from: broker.tunnels())
+                let server: RemoteServer
+                let newName: String?
+                let start: String?
+                switch target {
+                case .known(let source):
+                    guard let current = known.first(where: { RemoteFileBroker.sourceID($0) == source.id }) else {
+                        throw HostError("This host is no longer available. Choose another host.")
+                    }
+                    server = current
+                    newName = nil
+                    start = folder
+                case .address(let address, let name):
+                    // Only :/ starts a folder. Leave colons in IPv6 addresses alone.
+                    let host: String
+                    if let separator = address.range(of: ":/") {
+                        guard !address.contains("://") else { throw RemoteServerCatalogError.invalidHost }
+                        host = String(address[..<separator.lowerBound])
+                        start = String(address[address.index(after: separator.lowerBound)...])
+                    } else {
+                        host = address
+                        start = folder
+                    }
+                    let draft = try broker.catalog.candidate(name: name, sshHost: host)
+                    let match = known.first { $0.connectionIdentity == draft.connectionIdentity }
+                    server = match ?? draft
+                    newName = match == nil ? name : nil
+                }
+                let sourceID = RemoteFileBroker.sourceID(server)
+                if let start { try Self.checkFolder(start) }
+                return try await broker.run(self, on: sourceID) { [self] service in
+                    let requested: String
+                    if let start { requested = start }
+                    else { requested = try await service.home(server: server) }
+                    try Task.checkCancellation()
+                    try Self.checkFolder(requested)
+                    var path = "/" + requested.pathParts().joined(separator: "/")
+                    let first: HostListing
+                    do {
+                        first = try await listing(service, broker: broker, server: server, sourceID: sourceID,
+                                                  path: path, openLibrary: true)
+                    } catch let error as HostError {
+                        // As in openRemote, follow one verified physical root before saving a new host.
+                        guard error.reason != .ended, let target = error.resolvedFolder, target != path else { throw error }
+                        try Task.checkCancellation()
+                        _ = try admitted()
+                        try Self.checkFolder(target)
+                        path = target
+                        first = try await listing(service, broker: broker, server: server, sourceID: sourceID,
+                                                  path: path, openLibrary: true)
+                    }
+                    try first.validateEntries(in: path)
+                    try Task.checkCancellation()
+                    _ = try admitted()
+                    // The available hosts can change during the handshake. Reuse a concurrently added address
+                    // and never recreate a removed host just because its connection finished late.
+                    let resolved: RemoteServer
+                    if let current = broker.catalog.servers(from: broker.tunnels()).first(where: {
+                        $0.connectionIdentity == server.connectionIdentity
+                    }) {
+                        resolved = current
+                    } else if let newName {
+                        resolved = try broker.catalog.add(name: newName, sshHost: server.sshHost)
+                    } else {
+                        throw HostError("This host is no longer available. Choose another host.")
+                    }
+                    return (HostLocation(id: UUID(), source: broker.source(resolved), path: path), first)
+                }
+            }
+        }
+
+        private static func checkFolder(_ path: String) throws {
+            guard RemoteFileRules.validPath(path), !ReaderReservedNames.isReserved(path: path) else {
+                throw HostError("Enter an absolute folder path such as /srv/projects.")
+            }
+        }
+
+        private func listing(_ service: any RemoteFileServing, broker: RemoteFileBroker, server: RemoteServer,
+                             sourceID: String, path: String, openLibrary: Bool) async throws -> HostListing {
+            let requested = ContinuousClock.now
+            var entries: [HostEntry], sftp: [PathKey: RemoteFileEntry]?
+            if limited.contains(sourceID) { (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path) }
+            else {
+                do {
+                    entries = try await service.readerAsset(server: server, input: HostAssetInput(action: "list", root: path)).entries ?? []
+                    sftp = nil
+                } catch is ReaderHelperMissing {
+                    limited.insert(sourceID)
+                    (entries, sftp) = try await RemoteFileBroker.sftpListing(service, server, path)
+                }
+            }
+            try Task.checkCancellation()
+            guard entries.count <= PreviewLimits.entries else { throw HostError("This folder exceeds 10,000 entries. Open a smaller folder.") }
+            // Search and comments need the helper, so a host without one opens no library.
+            let library = sftp == nil && openLibrary && !ReaderReservedNames.isReserved(path: path)
+                ? broker.openLibrary(sourceID, path, id) : nil
+            let reply = HostListing(id: UUID(), entries: entries, libraryID: library, limited: sftp != nil)
+            broker.keep(Listing(session: id, sourceID: sourceID, path: path, entries: entries,
+                                requested: requested, sftp: sftp, lease: reply.lease), id: reply.id)
+            return reply
         }
 
         func documentStats(sourceID: String, root: String, paths: [String]) async throws(HostError) -> [HostEntry] {

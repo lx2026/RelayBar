@@ -66,7 +66,7 @@ struct KeepAwakeShortcut: View {
 
     private var tint: Color {
         if session.closedLid.enabled == true { return HouseColor.retrying }
-        return session.mode == .normal || session.paused ? HouseColor.ink : HouseColor.running
+        return session.mode == .normal ? HouseColor.ink : (session.paused ? HouseColor.muted : HouseColor.running)
     }
 
     private var detail: String {

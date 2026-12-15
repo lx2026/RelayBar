@@ -5,9 +5,9 @@ separate app, in its own process; see Reader window below.
 
 ## Contract
 
-- The app runs as a menu-bar accessory with no Dock icon (`LSUIElement`), except while the reader window is open.
+- The app runs as a menu-bar accessory with no Dock icon (`LSUIElement`), except while Files or Screen is open.
 - Clicking the menu bar icon after a hidden launch shows the popover on the first click.
-- The popover is a 380 × 440 point window containing the tunnel list, Keep
+- The popover is a 380 × 500 point window containing the tunnel list, Keep
   Awake or the profile editor. Its size, header height and icon-button shape are defined
   once, in `RelayBarPopoverLayout`.
 - The popover, the Settings window and the Plugins window draw with the shared house palette ([House style](../shared/house-style.md)):
@@ -20,27 +20,24 @@ separate app, in its own process; see Reader window below.
   edge, then a 12-point secondary summary ("All stopped" when no tunnel is
   starting, retrying or running, "N active" otherwise, nothing when there are
   no tunnels), then, when any tunnel has failed, a red warning triangle with
-  "1 issue" or "N issues". Settings (gear, Command-comma) and Add (plus) sit 9
-  points from the trailing edge. The title, summary and issue count form one
+  "1 issue" or "N issues". The trailing controls are Settings (gear) and Add (plus). The title, summary and issue count form one
   accessibility header element labelled, for example, "RelayBar, 5 active, 1
   issue". The profile editor's header has the Back button (`chevron.left`) 9
   points from the leading edge and its title in 13-point semibold.
 - Header icon buttons are 26-point rounded squares (radius 7) with no resting
   fill, a faint fill under the pointer and a stronger one while pressed. A
-  row's buttons are 24-point versions of the same shape. The footer's text
-  buttons use the same shape and fills at 26 points high. Hover fills and
+  row's buttons are 24-point versions of the same shape. The footer uses compact text buttons with icons for Files, Screen and Keep Awake. Hover fills and
   hover-revealed controls are cleared when their window stops being key, so
   nothing is still highlighted when the popover next opens.
-- The list's footer is 40 points including the hairline above it: **Remote
-  Files…**, **VNC** and **Keep Awake** at the leading edge and **Quit** in
-  secondary text at the trailing edge, each inset 8 points.
+- With no tunnels, Get started shows two equally prominent choices, **Browse
+  Remote Files…** and **Add Tunnel…**. The 46-point footer keeps **Files** and **Screen** at the left even with no tunnels. Keep Awake, when enabled, and Quit stay on the right.
 - The list has no cards or dividers. Its content is inset 4 points at the top,
-  6 at each side and 16 at the bottom. Named group headers are 26 points high
-  with 6 points of extra space above every header but the first; rows are 46
+  6 at each side and 16 at the bottom. Named group headers are 28 points high
+  with 6 points of extra space above every header but the first; rows are 48
   points high with an 8-point corner radius, and the row under the pointer has
   a faint rounded fill. The list fades out over its last 16 points through an
   alpha mask; at the end of the list the bottom inset keeps the last row clear
-  of the fade. Six rows and two group headers fit without scrolling. Row and
+  of the fade. Six rows and three group headers fit without scrolling. Row and
   group-header contents are described in
   [Tunnel management](tunnel-management.md).
 - Every popover scroll view (the list and the profile editor) scrolls only
@@ -68,12 +65,12 @@ separate app, in its own process; see Reader window below.
   icon only; its accessibility label names the app and the counts, for example
   "RelayBar, 2 tunnels active, 1 failed", and is carried by the image's
   accessibility description, which is what the menu bar reads.
-- **Remote Files…** in the list's footer opens the reader on its start page
-  ([Reader](reader.md#start-page)), closes the popover and brings RelayBar
-  forward over the app in front, with the file window key. Its help reads "Open a folder on a
-  saved SSH server" and its accessibility hint "Opens the Remote Files window".
+- Both remote files buttons open the reader on its start page
+  ([Reader](reader.md#start-page)), close the popover and bring RelayBar
+  forward with the file window key. The help reads “Connect to an SSH host
+  or open a folder” and the accessibility hint reads “Opens the Remote Files window”.
 - Settings has a Plugins row whose button opens or focuses the Plugins window described in [Composition](../shared/composition.md).
-- The gear button in the list header, or Command-comma while the popover is
+- Settings in the header’s **…** menu, or Command-comma while the popover is
   open, opens the **RelayBar Settings** window, or focuses it when it is already
   open, and brings RelayBar forward over the app in front. The Plugins window
   does the same; it can be minimised, and when the reader is not running it
@@ -162,9 +159,11 @@ Duration defaults to one hour. The other choices are 15 or 30 minutes, 2, 4 or 8
 
 Selecting the fourth row shows the exact command, administrator requirement and effect on all users, including battery operation and persistence after restarting. Cancel and Back make no request. Confirming asks macOS to run `/usr/bin/pmset -a disablesleep 1` or, for **Restore Sleep…**, `/usr/bin/pmset -a disablesleep 0`. RelayBar receives no password. It checks the flag again before and after authorization, blocks duplicate requests, and disables the control if the flag is unreadable. A cancelled or failed operation has an inline message. Restoration can put a closed Mac to sleep immediately. The override has no effect on the screen lock policy.
 
-## Server viewer window
+## Screen window
 
-The footer viewer shortcut opens an independent window, or offers a choice among running loopback destinations. Selecting the same viewer and rule again raises its existing window. Each eligible forwarding rule offers the [server viewers](server-viewers.md) mounted by the app. A single rule exposes its actions directly in the profile menu. With multiple rules their address mappings identify the submenus. A viewer borrows the running tunnel. Closing the window leaves the tunnel running. Changing the destination or stopping the tunnel closes the window.
+**Screen** opens one resizable window with a search field, saved desktops and **Add Desktop…**. Each [provider](server-viewers.md) supplies its own form. The footer raises the same window, including from the Dock, without resetting the search, selection or draft. A row shortcut can select a specific forward. The sidebar hides during an embedded session and returns on disconnect. Closing Screen releases its forms and embedded session. The tunnel and external clients remain running.
+
+Screen and Files have separate window controllers. The key window determines the menus. Screen supplies Close, text editing and the standard Window menu. Switching back to Files restores the reader commands. The popover can dismiss independently.
 
 ## Reader window
 
@@ -176,8 +175,7 @@ including at login, never opens it. Dropping a folder on it opens the folder.
 The reader's store acts on this window, not on whichever of RelayBar's windows
 is key.
 
-- While the reader window is open RelayBar is a regular app with a Dock icon;
-  when the window closes it returns at once to the menu bar only.
+- RelayBar has a Dock icon while either Files or Screen is open. Closing the last of those windows restores menu-bar-only operation.
 - Closing the window (Command-W, the red button, File ▸ Close) hides it and
   nothing more ([Task 110](../../task-specs/110-closing-the-file-window-keeps-the-reader.md)):
   the reader keeps running until RelayBar quits, as the separate reader app
@@ -191,10 +189,10 @@ is key.
   sound pause, and a remote document is not polled while the window is
   closed. The reader's broker and its SSH services stay. Settings and
   Plugins act on the running reader at once.
-- Opening RelayBar again (the Dock icon, Finder, Spotlight or Launchpad) shows
-  the file window: an open one comes forward with its chooser (the start
+- Opening RelayBar again raises Screen if it is the last active workspace and still open. Otherwise it shows
+  the file window. An open one comes forward with its chooser (the start
   field, or Quick Open over a folder); a closed one comes back on its start
-  page by the same path as the popover's Remote Files…
+  page by the same path as the popover’s Files button
   (`RelayBarComposition.reopen()`), with the folder that was on show kept
   behind it ([Reader](reader.md#start-page)). Each way of
   showing the file window, Open Quickly… included, brings RelayBar forward
@@ -216,8 +214,7 @@ is key.
   submenu as the app menu is about to open, since some changes announce
   nothing. In the running app `servicesMenu` reads back as another, empty menu
   even right after RelayBar's was set, while AppKit fills RelayBar's; the
-  keeper sets it again only when something has changed it since. The app's previous menu returns when the reader
-  window closes. The app menu has About RelayBar, Settings… (Command-comma),
+  keeper sets it again only when something has changed it since. The previous menu returns when both workspace windows close. The app menu has About RelayBar, Settings… (Command-comma),
   Plugins…, Services (the app's `servicesMenu`, which AppKit fills), Hide,
   Hide Others, Show All and Quit RelayBar (Command-Q). File,
   Edit, View and Media are the reader's (`ReaderMenus`): Open Quickly…

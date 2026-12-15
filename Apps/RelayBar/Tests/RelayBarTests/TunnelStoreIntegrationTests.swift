@@ -711,7 +711,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         }
     }
 
-    /// The tunnel's master starts with the options it always had, and its control socket sits in a fresh folder only
+    /// The master requests the host fingerprint for a loopback forward. Its control socket sits in a fresh folder only
     /// this user can open, made as the remote-file session makes its own and removed when the tunnel stops (Task 115).
     func testMasterKeepsItsOptionsAndItsControlFolderIsFreshAndPrivate() async throws {
         let fixture = try makeFakeSSHFixture()
@@ -741,6 +741,7 @@ final class TunnelStoreIntegrationTests: XCTestCase {
             "-o", "ServerAliveCountMax=3",
             "-o", "StreamLocalBindMask=\(profile.streamLocalSettings.bindMaskArgument)",
             "-o", "StreamLocalBindUnlink=no",
+            "-o", "LogVerbose=sshconnect.c:verify_host_key():*",
             "-o", "PermitRemoteOpen=example.com:443",
             "-p", "2200",
             "server",
@@ -1298,6 +1299,26 @@ final class TunnelStoreIntegrationTests: XCTestCase {
         XCTAssertEqual(decoded.rules[0].destination, .tcp(host: "localhost", port: 3000))
         XCTAssertEqual(decoded.rules[1].listen, .unix(path: "/tmp/relaybar-saved.sock"))
         XCTAssertEqual(decoded.rules[1].destination, .unix(path: "/var/run/app.sock"))
+    }
+
+    func testScreenConnectStartsOneSavedTunnelAndRejectsAStaleRule() async throws {
+        let fixture = try makeFakeSSHFixture()
+        defer { fixture.cleanup() }
+        let store = makeFakeStore(fixture: fixture)
+        let tunnel = makeLocalProfile()
+        store.add(tunnel)
+        let rule = try XCTUnwrap(tunnel.rules.first)
+        try await ScreenRoute.prepare(tunnel, rule: rule, store: store)
+        XCTAssertEqual(store.phase(for: tunnel), .running)
+        try await ScreenRoute.prepare(tunnel, rule: rule, store: store)
+        let log = try String(contentsOf: fixture.logURL, encoding: .utf8)
+        XCTAssertEqual(masterInvocationCount(log), 1)
+        store.delete(tunnel)
+        do {
+            try await ScreenRoute.prepare(tunnel, rule: rule, store: store)
+            XCTFail("Removed route started")
+        } catch is CancellationError {}
+        await store.shutdown()
     }
 
     func testBrowserOpenWaitsUntilAllRulesAreInstalled() async throws {

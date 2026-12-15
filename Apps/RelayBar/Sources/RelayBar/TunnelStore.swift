@@ -104,6 +104,11 @@ final class TunnelStore: ObservableObject {
         phases[tunnel.id] ?? .stopped
     }
 
+    func hostKey(for tunnel: Tunnel) -> String? {
+        guard tunnels.contains(tunnel) else { return nil }
+        return profiles[tunnel.id]?.hostKey
+    }
+
 #if DEBUG
     /// Gives deterministic previews and snapshot tests lifecycle state without
     /// creating an SSH process. Production builds cannot call this seam.
@@ -141,6 +146,7 @@ final class TunnelStore: ObservableObject {
         let wasActive = profiles[tunnel.id]?.isRequested == true
         if wasActive { stop(tunnel) }
         retireProfile(tunnel.id)
+        ScreenLogins.removeObsolete(from: previous, keeping: tunnel)
         tunnels[index] = tunnel
         phases[tunnel.id] = .stopped
         save()
@@ -205,6 +211,9 @@ final class TunnelStore: ObservableObject {
 
     func delete(_ tunnel: Tunnel) {
         guard !isClosed else { return }
+        if let current = tunnels.first(where: { $0.id == tunnel.id }) {
+            ScreenLogins.removeObsolete(from: current, keeping: nil)
+        }
         stop(tunnel)
         tunnels.removeAll { $0.id == tunnel.id }
         retireProfile(tunnel.id)

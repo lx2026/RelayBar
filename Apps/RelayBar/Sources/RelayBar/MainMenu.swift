@@ -36,8 +36,11 @@ final class RelayBarMainMenu: NSObject {
     private let plugins: @MainActor () -> Void
     private let quit: @MainActor () -> Void
 
-    init(reader: ReaderMenus, about: @escaping @MainActor () -> Void, settings: @escaping @MainActor () -> Void,
+    let isScreenMenu: Bool
+
+    init(reader: ReaderMenus?, about: @escaping @MainActor () -> Void, settings: @escaping @MainActor () -> Void,
          plugins: @escaping @MainActor () -> Void, quit: @escaping @MainActor () -> Void) {
+        isScreenMenu = reader == nil
         self.about = about; self.settings = settings; self.plugins = plugins; self.quit = quit
         super.init()
         let app = appMenu
@@ -56,7 +59,21 @@ final class RelayBarMainMenu: NSObject {
         app.addItem(item("Quit RelayBar", #selector(quitRelayBar(_:)), "q"))
         appItems = app.items
         add(app, title: "RelayBar")
-        for top in reader.menus() { menu.addItem(top) }
+        if let reader {
+            for top in reader.menus() { menu.addItem(top) }
+        } else {
+            let file = NSMenu(title: "File")
+            file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+            add(file, title: "File")
+            let edit = NSMenu(title: "Edit")
+            for (title, selector, key) in [
+                ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
+                ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")
+            ] {
+                edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
+            }
+            add(edit, title: "Edit")
+        }
         windows.addItem(standard(.minimize, "Minimize", "m"))
         windows.addItem(standard(.zoom, "Zoom", ""))
         windows.addItem(.separator())

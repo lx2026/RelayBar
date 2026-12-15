@@ -52,12 +52,12 @@ struct RelayBarMenuContent: View {
                 RelayBarRootView(onRemoteFiles: { composition.remoteFiles(); dismiss() }, onSettings: composition.showSettings,
                     serviceLabels: composition.serviceLabels?.labels ?? [:]).environmentObject(store)
                     .modifier(KeepAwakeHost(port: composition.runtime.port(KeepAwakeService.self)))
-                    .environment(\.serverViewerMenu, ServerViewerMenu(viewers: composition.mountedPlugins.serverViewers) {
-                        viewer, tunnel, rule in
-                        composition.serverViewerWindow.show(viewer, tunnel: tunnel, rule: rule,
-                                                            store: store, shell: composition.environment.shell)
-                        dismiss()
-                    })
+                    .environment(\.screenMenu, ScreenMenu(
+                        providers: composition.screenProviders,
+                        open: { provider, route in
+                            composition.showScreen(provider: provider, route: route)
+                            dismiss()
+                        }))
             } else {
                 VStack(spacing: 12) {
                     Text(composition.errorMessage ?? "Starting RelayBar…")
@@ -139,8 +139,7 @@ final class RelayBarAppDelegate: NSObject, NSApplicationDelegate {
         RemoteSessionStorage.start()
     }
 
-    /// Opening RelayBar again shows the file window: the open reader comes forward, a closed one opens on its start
-    /// page. AppKit's own handling has nothing to add.
+    /// Raise the last active workspace or reopen Files when both are closed.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         composition.reopen()
         return false

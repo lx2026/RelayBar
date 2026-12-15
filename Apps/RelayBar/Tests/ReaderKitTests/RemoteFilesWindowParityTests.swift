@@ -301,8 +301,8 @@ extension RemoteFilesWindowParityTests {
     let notes = try node(store, "notes.md"), folder = FileTree.Coordinator.Node(path: "/photos/sub", name: "sub")
     XCTAssertEqual(tree.rowActions(notes).map(\.title), ["Open", "Export Exact Copy…", "Delete"])
     XCTAssertEqual(tree.rowActions(notes).map(\.enabled), [true, true, true])
-    XCTAssertEqual(tree.rowActions(folder).map(\.title), ["Open", "Download Folder…"])
-    XCTAssertEqual(tree.rowActions(folder).map(\.enabled), [true, true])
+    XCTAssertEqual(tree.rowActions(folder).map(\.title), ["Open", "Download Folder…", "Pin Folder"])
+    XCTAssertEqual(tree.rowActions(folder).map(\.enabled), [true, true, true])
     // The same actions are the row's accessibility actions.
     let outline = FileOutline()
     let cell = try XCTUnwrap(tree.outlineView(outline, viewFor: nil, item: notes))

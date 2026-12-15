@@ -4,12 +4,18 @@ import Foundation
 
 enum VNCError: LocalizedError, Equatable {
     case ended, invalid, unsupported, password, rejected, size, stalled
+    case macUserRequired, macUserUnavailable, macCredentials, macRejected, savedLoginUnavailable
 
     var errorDescription: String? {
         switch self {
         case .ended: "The server closed the connection."
         case .invalid: "The server sent an invalid VNC response. Check the port."
         case .unsupported: "This server needs a different VNC version or authentication method."
+        case .macUserRequired: "This server uses Mac User. Sign in with an account allowed to share this Mac’s screen."
+        case .macUserUnavailable: "This server doesn’t offer Mac User sign-in. Check the host and port."
+        case .macCredentials: "Enter a Mac username and password, each up to 63 UTF-8 bytes."
+        case .macRejected: "The Mac refused sign-in. Check the account, password and Screen Sharing access."
+        case .savedLoginUnavailable: "Couldn’t verify the saved login. Check the SSH host and enter the password again."
         case .password: "Enter the server’s VNC password."
         case .rejected: "The server refused the VNC connection. Check its password and access settings."
         case .stalled: "The connection couldn’t keep up with input. Reconnect to resume."
@@ -75,12 +81,14 @@ final class VNCInput {
 /// RFB 3.3, 3.7 and 3.8 (RFC 6143). The client requests a shared desktop and
 /// keeps one framebuffer request in flight. Pointer events share its ordered writer.
 enum VNCSession {
-    static func watch(_ stream: ServerStream, password: String,
+    static func watch(_ stream: ServerStream, password: String, macUser: String? = nil,
+                      authenticated: @Sendable (Bool) async -> Void = { _ in },
                       layout: @Sendable (VNCLayout) async -> Void = { _ in },
                       clipboard: @Sendable (Data) async -> Void = { _ in },
                       display: @Sendable (CGImage) async throws -> Void) async throws {
         let input = VNCInput(stream)
-        try await negotiate(input, stream, password)
+        let usedPassword = try await negotiate(input, stream, password, macUser: macUser)
+        await authenticated(usedPassword)
         try await stream.write(Data([1])) // Shared ClientInit
         var frame = try await Framebuffer(width: input.number(2), height: input.number(2))
         _ = try await input.take(16) // Replace the server's pixel format.
@@ -107,8 +115,16 @@ enum VNCSession {
         }
     }
 
-    private static func negotiate(_ input: VNCInput, _ stream: ServerStream, _ password: String) async throws {
-        let version = String(decoding: try await input.take(12), as: UTF8.self)
+    #if os(macOS)
+    private static let supportsMacUser = true
+    #else
+    private static let supportsMacUser = false
+    #endif
+
+    private static func negotiate(_ input: VNCInput, _ stream: ServerStream, _ password: String,
+                                  macUser: String?) async throws -> Bool {
+        let greeting = String(decoding: try await input.take(12), as: UTF8.self)
+        let version = supportsMacUser && greeting == "RFB 003.889\n" ? "RFB 003.008\n" : greeting
         guard ["RFB 003.003\n", "RFB 003.007\n", "RFB 003.008\n"].contains(version)
         else { throw VNCError.unsupported }
         try await stream.write(Data(version.utf8))
@@ -119,23 +135,40 @@ enum VNCSession {
             let count = try await input.number(1)
             guard count > 0 else { throw VNCError.rejected }
             let offered = try await input.take(count)
-            if offered.contains(2), !password.isEmpty || !offered.contains(1) { authentication = 2 }
+            if macUser != nil {
+                guard offered.contains(30) else { throw VNCError.macUserUnavailable }
+                authentication = 30
+            } else if supportsMacUser && offered.contains(30), password.isEmpty || !offered.contains(2) {
+                throw VNCError.macUserRequired
+            } else if offered.contains(2), !password.isEmpty || !offered.contains(1) { authentication = 2 }
             else if offered.contains(1) { authentication = 1 }
             else { throw VNCError.unsupported }
             try await stream.write(Data([UInt8(authentication)]))
         }
+        // In 3.3 the server picks the method. A Mac password must never enter classic VNC.
+        if authentication == 0 { throw VNCError.rejected }
+        if macUser != nil && authentication != 30 { throw VNCError.macUserUnavailable }
         switch authentication {
+        #if os(macOS)
+        case 30:
+            guard let macUser else { throw VNCError.macUserRequired }
+            let reply = try await MacScreenSharing.reply(input, username: macUser, password: password)
+            try Task.checkCancellation()
+            try await stream.write(reply)
+        #endif
         case 1: break
         case 2:
             let challenge = try await input.take(16)
             try Task.checkCancellation()
             try await stream.write(response(to: challenge, password: password))
-        case 0: throw VNCError.rejected
         default: throw VNCError.unsupported
         }
-        if authentication == 2 || version == "RFB 003.008\n" {
-            guard try await input.number(4) == 0 else { throw VNCError.rejected }
+        if authentication != 1 || version == "RFB 003.008\n" {
+            guard try await input.number(4) == 0 else {
+                throw authentication == 30 ? VNCError.macRejected : VNCError.rejected
+            }
         }
+        return authentication != 1
     }
 
     /// Classic VNC uses a bit-reversed eight-byte DES key for its two challenge blocks.

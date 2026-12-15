@@ -57,22 +57,19 @@ enum RemoteFilesCheck {
 
         mutating func perform(session: RemoteFileBroker.Session, sshHost: String, folder: String, local: URL) async -> Bool {
             let source: HostSource
-            do { source = try session.addHost(name: sshHost, sshHost: sshHost) } catch {
-                print("host failed: \(Self.message(error))"); return false
-            }
             var start = Date()
-            let home: String
-            do { home = try await session.home(sourceID: source.id) } catch {
-                print("home failed in \(Self.seconds(since: start)): the host did not answer (\(Self.message(error)))")
-                return false
-            }
-            // Add Path…'s first list. The output is copied into a public repository, so the path is never printed.
             do {
-                let listing = try await session.list(sourceID: source.id, path: home, openLibrary: false, recheck: false)
+                let (home, listing) = try await session.connectHost(.address(sshHost, name: ""), folder: nil)
+                source = home.source
+                let catalog = try session.catalog()
+                guard catalog.removableSources.contains(source.id) else {
+                    print("home failed: the verified host was not saved in the test catalog")
+                    return false
+                }
                 let folders = listing.entries.filter { $0.directory && !ReaderReservedNames.isReserved($0.name) }.count
                 line("home", start, true, "\(folders) folder\(folders == 1 ? "" : "s") listed")
             } catch {
-                line("home", start, false, Self.message(error).replacingOccurrences(of: home, with: "the home folder"))
+                print("home failed in \(Self.seconds(since: start)): the host did not answer or could not list its home folder")
                 return false
             }
 

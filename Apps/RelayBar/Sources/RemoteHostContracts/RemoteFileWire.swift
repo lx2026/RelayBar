@@ -192,6 +192,15 @@ public final class HostListingLease: Hashable, Sendable {
 
 /// One folder as RelayBar listed it. Later calls name the listing to say which entries they mean.
 public struct HostListing: Sendable {
+  /// The broker checks this before saving a new host. The reader checks every listing it receives.
+  public func validateEntries(in expectedParent: String) throws {
+    guard Set(entries.map(\.name)).count == entries.count,
+          entries.allSatisfy({ RemoteFileRules.validName($0.name) && $0.size >= 0
+            && $0.path == (expectedParent == "/" ? "/" : expectedParent + "/") + $0.name }) else {
+      throw HostError("The remote listing contains invalid or ambiguous paths.")
+    }
+  }
+
   public let lease = HostListingLease()
   public init(id: UUID, entries: [HostEntry], libraryID: UUID? = nil, limited: Bool = false) {
     self.id = id; self.entries = entries; self.libraryID = libraryID; self.limited = limited

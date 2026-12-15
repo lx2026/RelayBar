@@ -32,6 +32,7 @@
 		400000000000000000000032 /* ReaderRemoteHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000032 /* ReaderRemoteHelper.swift */; };
 		400000000000000000000099 /* ReaderRemoteReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000099 /* ReaderRemoteReview.swift */; };
 		4000000000000000000000A1 /* ReaderWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A1 /* ReaderWindow.swift */; };
+		4000000000000000000000D1 /* ScreenWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000D1 /* ScreenWindow.swift */; };
 		4000000000000000000000A2 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A2 /* MainMenu.swift */; };
 		4000000000000000000000A7 /* RemoteFilesCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000A7 /* RemoteFilesCheck.swift */; };
 		4000000000000000000000B1 /* InterfaceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3000000000000000000000B1 /* InterfaceCheck.swift */; };
@@ -81,6 +82,7 @@
 		300000000000000000000032 /* ReaderRemoteHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRemoteHelper.swift; sourceTree = "<group>"; };
 		300000000000000000000099 /* ReaderRemoteReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRemoteReview.swift; sourceTree = "<group>"; };
 		3000000000000000000000A1 /* ReaderWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderWindow.swift; sourceTree = "<group>"; };
+		3000000000000000000000D1 /* ScreenWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWindow.swift; sourceTree = "<group>"; };
 		3000000000000000000000A2 /* MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		3000000000000000000000A7 /* RemoteFilesCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteFilesCheck.swift; sourceTree = "<group>"; };
 		3000000000000000000000B1 /* InterfaceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceCheck.swift; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				3000000000000000000000B1 /* InterfaceCheck.swift */,
 				3000000000000000000000B2 /* InterfaceCheckDriver.swift */,
 				3000000000000000000000A1 /* ReaderWindow.swift */,
+				3000000000000000000000D1 /* ScreenWindow.swift */,
 				3000000000000000000000A2 /* MainMenu.swift */,
 		300000000000000000000035 /* RelayBarComposition.swift */,
 		300000000000000000000036 /* RelayPreferences.swift */,
@@ -335,6 +338,7 @@
 				4000000000000000000000B1 /* InterfaceCheck.swift in Sources */,
 				4000000000000000000000B2 /* InterfaceCheckDriver.swift in Sources */,
 				4000000000000000000000A1 /* ReaderWindow.swift in Sources */,
+				4000000000000000000000D1 /* ScreenWindow.swift in Sources */,
 				4000000000000000000000A2 /* MainMenu.swift in Sources */,
 		400000000000000000000035 /* RelayBarComposition.swift in Sources */,
 		400000000000000000000036 /* RelayPreferences.swift in Sources */,
@@ -431,7 +435,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 79;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -440,7 +444,7 @@
 				INFOPLIST_FILE = Packaging/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lx2026.RelayBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -456,7 +460,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 79;
 				DEAD_CODE_STRIPPING = YES;
 				DEPLOYMENT_POSTPROCESSING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -464,7 +468,7 @@
 				INFOPLIST_FILE = Packaging/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lx2026.RelayBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

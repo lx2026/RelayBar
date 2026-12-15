@@ -27,6 +27,8 @@ struct QuickOpenPalette: View {
     var host: Int
     var recent: [UUID]
     var remote: [HostLocation]
+    var hosts: [HostSource]
+    var pins: Int
   }
   private struct IndexRequest: Equatable {
     var grant: UUID?
@@ -38,7 +40,8 @@ struct QuickOpenPalette: View {
   }
   private var revision: Revision {
     Revision(query: query, root: store.activeRootID, tree: store.remoteFolders?.revision ?? store.localFolders?.revision ?? 0,
-      scan: store.libraryScan.revision, host: store.namesRevision, recent: store.recentFolders.map(\.id), remote: store.remoteLocations)
+      scan: store.libraryScan.revision, host: store.namesRevision, recent: store.recentFolders.map(\.id),
+      remote: store.remoteLocations, hosts: store.remoteHosts, pins: store.folderPinsRevision)
   }
   private func enabled(_ row: QuickOpenRow) -> Bool {
     switch row.destination {
@@ -90,7 +93,7 @@ struct QuickOpenPalette: View {
                 if index == 0 || rows[index - 1].section != row.section {
                   SectionLabel(row.section).padding(.leading, 7).padding(.top, 5)
                 }
-                QuickOpenRowView(row: row, query: query, selected: row.id == selection) {
+                QuickOpenRowView(row: row, query: query, selected: row.id == selection, store: store) {
                   if query == appliedQuery { store.openQuickRow(row) }
                 }
                 .disabled(!enabled(row))
@@ -148,6 +151,30 @@ struct QuickOpenPalette: View {
   }
 }
 
+struct FolderPinButton: View {
+  let row: QuickOpenRow
+  let store: LibraryStore
+
+  var body: some View {
+    switch row.destination {
+    case .recent(let id): button(row.isPinnedFolder) { store.toggleFolderPin(.local(id)) }
+    case .remote(let location): button(row.isPinnedFolder) { store.toggleFolderPin(.remote(location)) }
+    case .folder(let path): button(store.isFolderPinned(path)) { store.toggleFolderPin(path) }
+    default: EmptyView()
+    }
+  }
+
+  private func button(_ pinned: Bool, action: @escaping () -> Void) -> some View {
+    let title = pinned ? "Unpin Folder" : "Pin Folder"
+    return Button(action: action) {
+      Label(title, systemImage: pinned ? "pin.fill" : "pin")
+        .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+    }
+      .help(title).accessibilityLabel(title + " " + row.title)
+      .disabled(store.isFileOperation)
+  }
+}
+
 /// One row of the palette and of the start page: the glyph, the name with its matched letters emphasised, then on the
 /// same line where it is (its host, then its path) in the secondary colour. The selected row is filled with the accent
 /// and drawn in white; an unavailable folder is dimmed. VoiceOver reads the name and the place.
@@ -155,9 +182,27 @@ struct QuickOpenRowView: View {
   let row: QuickOpenRow
   let query: String
   let selected: Bool
+  var store: LibraryStore?
   let action: () -> Void
+  @State private var hovered = false
 
   var body: some View {
+    HStack(spacing: 0) {
+      openButton
+      if let store {
+        FolderPinButton(row: row, store: store)
+          .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 12))
+          .foregroundStyle(selected ? Color.white : row.isPinnedFolder ? ReaderPalette.amber : ReaderPalette.muted)
+          .padding(.trailing, 5)
+          .opacity(row.isPinnedFolder || selected || hovered ? 1 : 0)
+      }
+    }
+    .contentShape(Rectangle()).onHover { hovered = $0 }
+    .background(selected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .animation(Motion.fade(Motion.state), value: selected)
+  }
+
+  private var openButton: some View {
     Button(action: action) {
       HStack(spacing: 8) {
         LibraryIcon(row.symbol, size: 16, selected: selected).frame(width: 18)
@@ -179,8 +224,6 @@ struct QuickOpenRowView: View {
     }
     .buttonStyle(.plain)
     .foregroundStyle(selected ? Color.white : ReaderPalette.ink)
-    .background(selected ? Color(nsColor: .selectedContentBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
-    .animation(Motion.fade(Motion.state), value: selected)
     .accessibilityLabel(row.spokenLabel)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }

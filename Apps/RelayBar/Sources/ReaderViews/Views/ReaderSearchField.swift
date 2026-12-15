@@ -8,6 +8,7 @@ struct ReaderSearchField: NSViewRepresentable {
   var identifier: NSUserInterfaceItemIdentifier
   var value: String
   var focusRequest: Int
+  var symbol = "magnifyingglass"
   var focusOnMount = false
   var restoreFocus = false
   var preserveActiveSelection = false
@@ -74,7 +75,7 @@ struct ReaderSearchField: NSViewRepresentable {
     field.lineBreakMode = .byTruncatingTail
     field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     field.delegate = context.coordinator
-    view.glyph.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+    view.glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
     view.glyph.contentTintColor = .secondaryLabelColor
     view.clear.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Clear")
     view.clear.setAccessibilityLabel("Clear")

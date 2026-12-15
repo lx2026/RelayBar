@@ -114,7 +114,7 @@ final class ActionPlacementGoldenTests: XCTestCase {
       "menu.media=previous@g0:0[-],next@g0:1[-],pin-and-next@g1:0[-],contact-sheet@g1:1[-],open-viewer@g1:2[-],full-screen@g1:3[⌃⌘f/menu],play@g1:4[-],archive@g2:0[-],delete@g2:1[-],export@g2:2[⇧⌘e/menu]",
       "menu.verification=verification-library@g0:0[-],verification-light@g0:1[-],verification-dark@g0:2[-],verification-system@g0:3[-],verification-minimum@g1:0[-],verification-default@g1:1[-]",
       "primary=open",
-      "listMenu=open-quickly:0,parent-folder:1,refresh:2,add-path:3,upload:4|sep,download-folder:5",
+      "listMenu=open-quickly:0,parent-folder:1,refresh:2,add-path:3,upload:4|sep,download-folder:5,pin-folder:6|sep",
       "viewerBar=pin-and-next:0,archive:1,delete:2",
       "viewerMenu=find:0,add-comment:2,export:4,original:5,full-screen:6,page-back:7,page-forward:8,open-in-default-app:9,details:10|sep",
       "navigation=previous:0,next:1",
@@ -132,6 +132,6 @@ final class ActionPlacementGoldenTests: XCTestCase {
     let localWithoutRow = local.filter { !$0.hasPrefix("rowMenu=") }
     XCTAssertEqual(localWithoutRow, expected)
     let rowMenu = local.first { $0.hasPrefix("rowMenu=") } ?? ""
-    XCTAssertTrue(rowMenu == "rowMenu=download-folder:1,export:1,delete:3|sep" || rowMenu == "rowMenu=export:1,download-folder:1,delete:3|sep", rowMenu)
+    XCTAssertTrue(rowMenu == "rowMenu=download-folder:1,export:1,pin-folder:2,delete:3|sep" || rowMenu == "rowMenu=export:1,download-folder:1,pin-folder:2,delete:3|sep", rowMenu)
   }
 }

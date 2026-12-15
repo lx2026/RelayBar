@@ -161,15 +161,15 @@ public actor RelayRemoteClient: RemoteLibraryServing, RemoteFileReading, RemoteP
   private func listDirectory(source: HostSource, path: String, openLibrary: Bool = false) async throws -> ScanResult {
     let recheck = rechecks.remove(source.id) != nil
     let listing = try await call(lane: .listings, deadline: listingDeadline) { try await $0.list(sourceID: source.id, path: path, openLibrary: openLibrary, recheck: recheck) }
+    return try scan(listing, source: source, path: path, openLibrary: openLibrary)
+  }
+
+  func scan(_ listing: HostListing, source: HostSource, path: String, openLibrary: Bool) throws -> ScanResult {
     let listingID = listing.id, entries = listing.entries
     guard entries.count <= PreviewLimits.entries else { throw HostError("Invalid remote folder response.") }
     let prefix = path == "/" ? "/" : path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     let expectedParent = path == "/" ? "/" : "/" + prefix
-    guard Set(entries.map(\.name)).count == entries.count,
-          entries.allSatisfy({ RemoteFileRules.validName($0.name) && $0.size >= 0
-            && $0.path == (expectedParent == "/" ? "/" : expectedParent + "/") + $0.name }) else {
-      throw HostError("The remote listing contains invalid or ambiguous paths.")
-    }
+    try listing.validateEntries(in: expectedParent)
     let rootID = Self.rootID(source.id)
     let limited = listing.limited
     // The reserved comments folder is never listed, whatever the helper returns.

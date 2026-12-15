@@ -22,6 +22,7 @@ public protocol RemoteTransferring: Sendable {
 
 /// The hosts RelayBar keeps and the history it records.
 public protocol RemoteHostServing: Sendable {
+  func connectHost(_ target: HostTarget, folder: String?) async throws -> (HostLocation, ScanResult)
   /// Saves a host in RelayBar, which checks it as its own Add SSH Host does.
   func addHost(name: String, sshHost: String) async throws -> HostSource
   func removeHost(_ source: HostSource) async throws
@@ -72,6 +73,14 @@ extension RelayRemoteClient: RemoteTransferring, RemoteHostServing {
   }
 
   /// RelayBar names the saved host by a digest of how it reaches it, so the source is valid by construction.
+  public func connectHost(_ target: HostTarget, folder: String?) async throws -> (HostLocation, ScanResult) {
+    let (location, listing) = try await call(lane: .listings) { try await $0.connectHost(target, folder: folder) }
+    guard RemoteFileRules.validSource(location.source), RemoteFileRules.validPath(location.path) else {
+      throw HostError("Invalid host or folder response.")
+    }
+    return (location, try scan(listing, source: location.source, path: location.path, openLibrary: true))
+  }
+
   public func addHost(name: String, sshHost: String) async throws -> HostSource {
     try await call { try await $0.addHost(name: name, sshHost: sshHost) }
   }
