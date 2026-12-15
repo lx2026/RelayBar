@@ -56,6 +56,11 @@ for argument in "$@"; do
 done
 
 if [ "$is_master" -eq 1 ]; then
+    # A crashed or timed-out test must not leave a master holding CI's pipes open.
+    owner=$PPID
+    owner_alive() {
+        [ "$owner" -gt 1 ] && kill -0 "$owner" 2>/dev/null
+    }
     if [ "${RELAYBAR_FAKE_SSH_FAIL_MASTER:-}" = "1" ]; then
         printf 'fake connection failure\n' >&2
         exit 255
@@ -75,13 +80,15 @@ if [ "$is_master" -eq 1 ]; then
     fi
     if [ -n "$ready_file" ]; then
         while [ ! -f "$ready_file" ]; do
-            :
+            owner_alive || exit 0
+            sleep 0.01
         done
     fi
     : > "$control_socket"
-    while :; do
+    while owner_alive; do
         sleep 1
     done
+    exit 0
 fi
 
 if [ "$operation" = "forward" ]; then

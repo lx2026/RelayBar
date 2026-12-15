@@ -2,28 +2,41 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# Share one optional compiler job limit across package tests and the mobile WebKit check.
 jobs=()
 [[ -n "${SWIFT_JOBS:-}" ]] && jobs=(--jobs "$SWIFT_JOBS")
-# The reader's targets are part of RelayBar's package: `relaybar` runs both of its test targets, `reader` only the reader's.
-filter=()
+
+test_package() {
+  local package="$1"
+  shift
+  swift test --package-path "$ROOT/$package" ${jobs[@]+"${jobs[@]}"} -Xswiftc -warnings-as-errors "$@"
+}
+
+run_stage() {
+  case "$1" in
+    scripts) python3 -m unittest discover -s "$ROOT/scripts/tests" ;;
+    # Transport fixtures share the loopback port space.
+    transport) test_package Packages/RelayTransport --no-parallel ;;
+    shared) test_package Packages/AppComposition ;;
+    relaybar) test_package Apps/RelayBar ;;
+    reader) test_package Apps/RelayBar --filter 'ReaderKitTests\.' ;;
+    mobile-package) test_package Apps/RelayBarMobile ;;
+    webkit)
+      local mobile="$ROOT/Apps/RelayBarMobile"
+      python3 "$mobile/Tests/WebFixtures/private_tls.py" swift run --package-path "$mobile" ${jobs[@]+"${jobs[@]}"} WebViewCheck
+      ;;
+    *) echo "Unknown test stage: $1" >&2; exit 2 ;;
+  esac
+}
+
+# CI uses one stage per step. Keep the existing local shortcuts and their prerequisites.
 case "${1:-all}" in
-  relaybar) packages=(Apps/RelayBar) ;;
-  reader) packages=(Apps/RelayBar); filter=(--filter 'ReaderKitTests\.') ;;
+  all) stages=(scripts transport shared relaybar mobile-package webkit) ;;
+  mobile) stages=(scripts mobile-package webkit) ;;
+  relaybar|reader|shared|transport) stages=(scripts "$1") ;;
   parity) exec python3 "$ROOT/scripts/parity.py" ;;
-  shared) packages=(Packages/AppComposition) ;;
-  mobile) packages=(Apps/RelayBarMobile) ;;
-  transport) packages=(Packages/RelayTransport) ;;
-  all) packages=(Packages/RelayTransport Packages/AppComposition Apps/RelayBar Apps/RelayBarMobile) ;;
-  *) echo "Usage: $0 [all|relaybar|reader|shared|transport|mobile|parity]" >&2; exit 2 ;;
+  --stage) stages=("${2:?Specify one test stage}") ;;
+  *) echo "Usage: $0 [all|relaybar|reader|shared|transport|mobile|parity|--stage NAME]" >&2; exit 2 ;;
 esac
-python3 -m unittest discover -s "$ROOT/scripts/tests"
-for package in "${packages[@]}"; do
-  # The transport tests bind chosen port numbers on the one loopback port space, so they run one at a time.
-  serial=()
-  [[ "$package" == Packages/RelayTransport ]] && serial=(--no-parallel)
-  swift test --package-path "$ROOT/$package" ${jobs[@]+"${jobs[@]}"} -Xswiftc -warnings-as-errors ${serial[@]+"${serial[@]}"} ${filter[@]+"${filter[@]}"}
-  if [[ "$package" == Apps/RelayBarMobile ]]; then
-    python3 "$ROOT/$package/Tests/WebFixtures/private_tls.py" swift run --package-path "$ROOT/$package" ${jobs[@]+"${jobs[@]}"} WebViewCheck
-  fi
+for stage in "${stages[@]}"; do
+  run_stage "$stage"
 done

@@ -1,35 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The reader's package requires Swift 6.2. Runner defaults may lag an installed compatible Xcode.
-supports_packages() {
-  local version
-  [[ -d "$1/Platforms/MacOSX.platform" ]] || return 1
-  version="$(DEVELOPER_DIR="$1" /usr/bin/xcrun swift --version 2>/dev/null)" || return 1
-  if [[ "$version" =~ Swift\ version\ ([0-9]+)\.([0-9]+) ]]; then
-    (( BASH_REMATCH[1] > 6 || (BASH_REMATCH[1] == 6 && BASH_REMATCH[2] >= 2) ))
-  else
-    return 1
+# GitHub ships 27C47 under both the release-candidate name and a versioned link.
+# The compiler and build ID are authoritative, including for local verification.
+candidates=(
+  /Applications/Xcode_27.3.app/Contents/Developer
+  /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
+  /Applications/Xcode.app/Contents/Developer
+)
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then candidates=("$DEVELOPER_DIR"); fi
+
+for candidate in "${candidates[@]}"; do
+  [[ -d "$candidate/Platforms/MacOSX.platform" ]] || continue
+  export DEVELOPER_DIR="$candidate"
+  echo "Inspecting $candidate"
+  xcode="$(xcodebuild -version)" || continue
+  swift="$(xcrun swift --version)" || continue
+  printf '%s\n%s\n' "$xcode" "$swift"
+  [[ "$xcode" == $'Xcode 27.3\nBuild version 27C47' ]] || continue
+  [[ "$swift" =~ Swift\ version\ 6\.4\.4([[:space:]]|$) ]] || continue
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    echo "DEVELOPER_DIR=$candidate" >> "$GITHUB_ENV"
   fi
-}
+  echo "Selected Xcode 27.3 (27C47), Apple Swift 6.4.4"
+  exit 0
+done
 
-selected="$(/usr/bin/xcode-select -p)"
-if ! supports_packages "$selected"; then
-  selected=""
-  for candidate in /Applications/Xcode*.app/Contents/Developer; do
-    if [[ -d "$candidate" ]] && supports_packages "$candidate"; then
-      selected="$candidate"
-      break
-    fi
-  done
-fi
-
-if [[ -z "$selected" ]]; then
-  echo "No installed Xcode provides Swift 6.2 or newer for the monorepo." >&2
-  exit 1
-fi
-if [[ -n "${GITHUB_ENV:-}" ]]; then
-  printf 'DEVELOPER_DIR=%s\n' "$selected" >> "$GITHUB_ENV"
-fi
-printf 'Selected Xcode: %s\n' "$selected"
-DEVELOPER_DIR="$selected" /usr/bin/xcrun swift --version
+echo "::error::Xcode 27.3 (27C47) with Swift 6.4.4 is missing. Check the xcode-27 runner image." >&2
+exit 1
