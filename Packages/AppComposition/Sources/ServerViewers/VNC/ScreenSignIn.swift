@@ -68,7 +68,7 @@ struct ScreenSignIn: View {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
                         Text("Login").frame(minWidth: 74, alignment: .leading)
-                        Picker("Login", selection: Binding(get: { form.macUser }, set: chooseLogin)) {
+                        Picker("Login", selection: Binding(get: { form.macUser }, set: { chooseLogin($0) })) {
                             Text("Mac User").tag(true)
                             Text("VNC Password").tag(false)
                         }
