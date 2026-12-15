@@ -119,7 +119,7 @@ final class ForwardDesktops: ScreenSource {
         ScreenLogins(route: route, hostKey: { [weak store] in store?.hostKey(for: route.tunnel) })
     }
     private var labels: [String: String]
-    private var logins: [String: Bool]
+    private var macUserByRoute: [String: Bool]
     private var labelKey: String { "screen.\(viewer.id).labels" }
     private var loginKey: String { "screen.\(viewer.id).login" }
     private(set) var current: ScreenRoute?
@@ -138,13 +138,13 @@ final class ForwardDesktops: ScreenSource {
         self.viewer = viewer
         self.context = context
         labels = context.defaults.dictionary(forKey: "screen.\(viewer.id).labels") as? [String: String] ?? [:]
-        logins = context.defaults.dictionary(forKey: "screen.\(viewer.id).login") as? [String: Bool] ?? [:]
+        macUserByRoute = context.defaults.dictionary(forKey: "screen.\(viewer.id).login") as? [String: Bool] ?? [:]
     }
 
     var desktops: [ScreenDesktop] {
         routes.compactMap { item in
             guard labels[item.id] != nil || viewer.suggests(item.rule) else { return nil }
-            let mac = logins[item.id] ?? true
+            let mac = macUserByRoute[item.id] ?? true
             let title = labels[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? item.tunnel.displayName
             let login = viewer.hasMacLogin ? (mac ? "Mac User" : "VNC Password") : viewer.serviceName
             let suffix = item.tunnel.rules.count > 1 ? " · \(item.rule.listen.tcp?.port ?? 0)" : ""
@@ -171,7 +171,7 @@ final class ForwardDesktops: ScreenSource {
         let suggested = routes.filter { viewer.suggests($0.rule) }
         draft = route ?? (suggested.count == 1 ? suggested.first : nil)
         name = route.flatMap { labels[$0.id] } ?? ""
-        macUser = route.flatMap { logins[$0.id] } ?? true
+        macUser = route.flatMap { macUserByRoute[$0.id] } ?? true
         isNew = route == nil
         editing = true
     }
@@ -185,9 +185,9 @@ final class ForwardDesktops: ScreenSource {
         guard canForget, let current else { return }
         if viewer.hasMacLogin { ScreenLogins.remove(for: current) }
         labels[current.id] = nil
-        logins[current.id] = nil
+        macUserByRoute[current.id] = nil
         context.defaults.set(labels, forKey: labelKey)
-        context.defaults.set(logins, forKey: loginKey)
+        context.defaults.set(macUserByRoute, forKey: loginKey)
         self.current = nil
         observation = nil
         edit(nil)
@@ -196,9 +196,9 @@ final class ForwardDesktops: ScreenSource {
     func save() {
         guard let draft, routes.contains(draft) else { return }
         labels[draft.id] = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        logins[draft.id] = macUser
+        macUserByRoute[draft.id] = macUser
         context.defaults.set(labels, forKey: labelKey)
-        context.defaults.set(logins, forKey: loginKey)
+        context.defaults.set(macUserByRoute, forKey: loginKey)
         show(draft)
     }
 
@@ -233,14 +233,14 @@ final class ForwardDesktops: ScreenSource {
                 description: Text("The previous tunnel changed or stopped.")))
         }
         let label = labels[current.id].flatMap { $0.isEmpty ? nil : $0 } ?? current.tunnel.displayName
-        let info = ScreenLogin(name: label, macUser: logins[current.id] ?? true, chooseLogin: { [weak self] mac in
+        let info = ScreenLogin(name: label, macUser: macUserByRoute[current.id] ?? true, chooseLogin: { [weak self] mac in
             guard let self, self.current == current else { return }
-            logins[current.id] = mac
-            context.defaults.set(logins, forKey: loginKey)
+            macUserByRoute[current.id] = mac
+            context.defaults.set(macUserByRoute, forKey: loginKey)
         }, edit: { [weak self] in self?.edit(current) })
-        let logins = viewer.hasMacLogin ? makeLogins(current, store) : nil
+        let loginStore = viewer.hasMacLogin ? makeLogins(current, store) : nil
         return AnyView(viewer.render(connection).environment(\.screenLogin, info)
-            .environment(\.screenLoginStore, logins).id(revision))
+            .environment(\.screenLoginStore, loginStore).id(revision))
     }
 }
 
