@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/ci-swift-6-4-4]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
       - name: Verify Xcode 27.3 and Swift 6.4.4
+        timeout-minutes: 2
         run: python3 scripts/ci.py setup
       - name: Compile Mac app and tests
         timeout-minutes: 15

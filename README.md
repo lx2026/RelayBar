@@ -117,7 +117,7 @@ Markdown pages run no document script; they can load images and follow neighbour
 
 ## Build and test
 
-Use full Xcode with Swift 6.2 or newer and the macOS SDK. The source builds one app for macOS 14+ on Apple silicon and Intel. Signed app bundles require a Developer ID Application certificate.
+Use Xcode 27.3 (27C47) with Swift 6.4.4 to match [CI and release builds](docs/designs/continuous-integration.md). The source builds one app for macOS 14+ on Apple silicon and Intel. Signed app bundles require a Developer ID Application certificate.
 
 From the repository root:
 

@@ -3,8 +3,10 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 TESTS = ("scripts", "transport", "shared", "relaybar", "mobile-package", "webkit")
@@ -19,17 +21,74 @@ COMMANDS = {
 }
 
 
-def run(directory, stage):
+def active_tests(pid):
+    """Look for a test on a stuck runner's stack, even when SwiftPM buffers stdout."""
+    table = subprocess.check_output(["ps", "-axo", "pid=,ppid=,comm="], text=True, timeout=4)
+    processes = {int(child): (int(parent), Path(cmd).name)
+                 for child, parent, cmd in (line.split(None, 2) for line in table.splitlines())}
+    for child, (_, name) in processes.items():
+        if name != "xctest":
+            continue
+        parent = child
+        while parent in processes and parent != pid and parent > 1:
+            parent = processes[parent][0]
+        if parent != pid:
+            continue
+        # No raw stack traces or paths in the job summary.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace"
+            subprocess.run(["sample", str(child), "1", "10", "-file", str(path)],
+                           capture_output=True, check=True, timeout=6)
+            return sorted(set(re.findall(r"\b\w+Tests[. ]test\w+", path.read_text(errors="replace"))))[:5]
+    return []
+
+
+def expired(*_):
+    raise TimeoutError("CI stage exceeded its time budget")
+
+
+def cancelled(signum, _):
+    raise SystemExit(128 + signum)
+
+
+def run(directory, stage, timeout=14 * 60):
     # A start marker with no exit status identifies an interrupted step.
+    if stage == "setup":
+        timeout = min(timeout, 90)
     (directory / f"{stage}.start").write_text(str(time.time()))
     with (directory / f"{stage}.log").open("wb") as log:
-        with subprocess.Popen(COMMANDS[stage], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
-            for line in child.stdout:
-                log.write(line)
-                log.flush()
-                sys.stdout.buffer.write(line)
-                sys.stdout.buffer.flush()
-            status = child.wait()
+        with subprocess.Popen(COMMANDS[stage], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              start_new_session=True, env=dict(os.environ, NSUnbufferedIO="YES")) as child:
+            previous = signal.signal(signal.SIGALRM, expired)
+            previous_term = signal.signal(signal.SIGTERM, cancelled)
+            signal.alarm(timeout)
+            try:
+                for line in child.stdout:
+                    log.write(line)
+                    log.flush()
+                    sys.stdout.buffer.write(line)
+                    sys.stdout.buffer.flush()
+                status = child.wait()
+            except TimeoutError:
+                print(f"::error::{stage} timed out after {timeout}s", flush=True)
+                try:
+                    names = active_tests(child.pid)
+                    if names:
+                        print("Sampled tests:", *names, flush=True)
+                        (directory / f"{stage}.sample").write_text(", ".join(names))
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    print("Could not sample the test process", flush=True)
+                status = 124
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
+                signal.signal(signal.SIGTERM, previous_term)
+                # Only this stage's isolated process group, including stuck grandchildren.
+                if child.returncode is None:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
     (directory / f"{stage}.exit").write_text(str(status))
     return status
 
@@ -53,7 +112,8 @@ def counts(log):
 
 def summary(directory, out):
     print("## RelayBar checks", file=out)
-    print(f"Head `{os.getenv('HEAD_SHA', '')}` · Tested `{os.getenv('GITHUB_SHA', '')}`\n", file=out)
+    revision = os.getenv("GITHUB_SHA", "local")
+    print(f"Head `{os.getenv('HEAD_SHA') or revision}` · Tested `{revision}`\n", file=out)
     print("| Stage | Result | Time | Passed | Skipped |\n|---|---|---:|---:|---:|", file=out)
     for name, command in COMMANDS.items():
         start = directory / f"{name}.start"
@@ -62,7 +122,9 @@ def summary(directory, out):
             print(f"| {name} | Did not run | — | — | — |", file=out)
             continue
         elapsed = (end.stat().st_mtime if end.exists() else time.time()) - float(start.read_text())
-        status = ("Passed" if end.read_text() == "0" else "Failed") if end.exists() else "Interrupted"
+        status = "Interrupted"
+        if end.exists():
+            status = {"0": "Passed", "124": "Timed out"}.get(end.read_text(), "Failed")
         path = directory / f"{name}.log"
         log = path.read_text(errors="replace") if path.exists() else ""
         passed, skipped = counts(log) if name in TESTS and status == "Passed" else ("—", "—")
@@ -73,12 +135,16 @@ def summary(directory, out):
         print(f"| Reproduce | `{shlex.join(command)}` | | | |", file=out)
         lines = log.splitlines()
         errors = (": error:", "error:", "::error::", "FAIL ", "FAIL:", " failed at ")
-        first = next((i for i, line in enumerate(lines, 1) if any(e in line for e in errors)), None)
+        first = next((i for i, line in enumerate(lines, 1)
+                      if "CoreData: error:" not in line and any(e in line for e in errors)), None)
         if first:
             print(f"| First error | See {name} log, output line {first} | | | |", file=out)
         tests = re.findall(r"(?:Test Case '-\[\S+ |Test )([a-zA-Z0-9_]+)(?:\]'|\([^\n]*?\)) started", log)
         if tests:
             print(f"| Last test started | `{tests[-1]}` | | | |", file=out)
+        sample = directory / f"{name}.sample"
+        if sample.exists():
+            print(f"| Sampled tests | `{sample.read_text()}` | | | |", file=out)
 
 
 if __name__ == "__main__":

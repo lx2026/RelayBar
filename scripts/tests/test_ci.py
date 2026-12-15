@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("ci", ROOT / "scripts/ci.py")
@@ -16,6 +17,26 @@ SPEC.loader.exec_module(ci)
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_deadline_stops_stuck_stage_and_keeps_its_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            command = [sys.executable, "-c", "import time; time.sleep(60)"]
+            with patch("builtins.print"), patch.dict(ci.COMMANDS, relaybar=command), \
+                    patch.object(ci, "active_tests", return_value=["PlugInTests.testLaunch"]) as sample:
+                self.assertEqual(ci.run(path, "relaybar", timeout=1), 124)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(sample.call_args.args[0], 0)
+            out = io.StringIO()
+            ci.summary(path, out)
+            self.assertIn("relaybar | Timed out", out.getvalue())
+            self.assertIn("PlugInTests.testLaunch", out.getvalue())
+
+    def test_stage_preserves_the_command_exit_status(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(ci.COMMANDS, shared=[sys.executable, "-c", "raise SystemExit(7)"]):
+            self.assertEqual(ci.run(Path(tmp), "shared"), 7)
+            self.assertEqual((Path(tmp) / "shared.exit").read_text(), "7")
+
     def test_workflow_runs_every_stage_once_in_order(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         commands = [line.split()[-1] for line in workflow.splitlines()

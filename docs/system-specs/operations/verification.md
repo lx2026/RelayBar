@@ -1,5 +1,11 @@
 # Verification
 
+## Continuous integration
+
+The [workflow](../../../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. A newer run for the same PR or ref supersedes the previous run. `./scripts/test.sh` runs all test stages locally. Use `./scripts/test.sh --stage NAME` for one stage from the [CI guide](../../designs/continuous-integration.md). The original focused commands below still include the script tests.
+
+The job has a 35-minute limit after it starts. Each test step has a 15-minute limit. After 14 minutes the stage runner attempts a short sample of a descendant XCTest process, reports only test symbols and stops its process group. The summary records durations, available counts, the first error line and the last test reported on failure. An interrupted stage and a stage that never started have distinct results. The fake SSH master exits when the process that launched it disappears.
+
 ## Required checks
 
 - Run `./scripts/test.sh relaybar` for the complete forwarding parser matrix, migration,
