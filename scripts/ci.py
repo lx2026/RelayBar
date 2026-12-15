@@ -11,7 +11,7 @@ import time
 
 TESTS = ("scripts", "transport", "shared", "relaybar", "mobile-package", "webkit")
 COMMANDS = {
-    "setup": ["bash", "scripts/select-ci-xcode.sh"],
+    "setup": ["bash", "scripts/select-ci-xcode.sh", "--hosted"],
     "compile": ["xcrun", "swift", "build", "--package-path", "Apps/RelayBar",
                 "--build-tests", "-Xswiftc", "-warnings-as-errors"],
     **{name: ["./scripts/test.sh", "--stage", name] for name in TESTS},
@@ -21,18 +21,47 @@ COMMANDS = {
 }
 
 
-def active_tests(pid):
-    """Look for a test on a stuck runner's stack, even when SwiftPM buffers stdout."""
-    table = subprocess.check_output(["ps", "-axo", "pid=,ppid=,comm="], text=True, timeout=4)
-    processes = {int(child): (int(parent), Path(cmd).name)
-                 for child, parent, cmd in (line.split(None, 2) for line in table.splitlines())}
-    for child, (_, name) in processes.items():
-        if name != "xctest":
+def stage_processes(session):
+    """SwiftPM puts XCTest in a separate process group within our private session."""
+    table = subprocess.check_output(["ps", "-axo", "pid=,comm="], text=True, errors="replace", timeout=4)
+    for line in table.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) != 2 or not fields[0].isdigit():
             continue
-        parent = child
-        while parent in processes and parent != pid and parent > 1:
-            parent = processes[parent][0]
-        if parent != pid:
+        pid = int(fields[0])
+        try:
+            if os.getsid(pid) == session:
+                yield pid, Path(fields[1]).name
+        except (ProcessLookupError, PermissionError):
+            continue
+
+
+def stop_stage(child):
+    # Stop the launcher first so it can't start more work. Session membership survives reparenting.
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        # macOS can return EPERM when the group's only member has already exited.
+        # Popen checks for exit before signalling. Still collect workers holding the pipe open.
+        child.kill()
+    try:
+        for pid, _ in stage_processes(child.pid):
+            if pid == child.pid:
+                continue
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                print("::warning::Could not stop a CI session worker", flush=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"::warning::Could not finish CI session cleanup: {error}", flush=True)
+
+
+def active_tests(session):
+    """Look for a test on a stuck runner's stack, even when SwiftPM buffers stdout."""
+    for child, name in stage_processes(session):
+        if name != "xctest":
             continue
         # No raw stack traces or paths in the job summary.
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,12 +112,8 @@ def run(directory, stage, timeout=14 * 60):
                 signal.alarm(0)
                 signal.signal(signal.SIGALRM, previous)
                 signal.signal(signal.SIGTERM, previous_term)
-                # Only this stage's isolated process group, including stuck grandchildren.
                 if child.returncode is None:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    stop_stage(child)
     (directory / f"{stage}.exit").write_text(str(status))
     return status
 

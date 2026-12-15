@@ -19,7 +19,8 @@ run_stage() {
     shared) test_package Packages/AppComposition ;;
     relaybar) test_package Apps/RelayBar ;;
     reader) test_package Apps/RelayBar --filter 'ReaderKitTests\.' ;;
-    mobile-package) test_package Apps/RelayBarMobile ;;
+    # WebKit, comment reads and the SSH desktop fixture share the main actor and have live deadlines.
+    mobile-package) test_package Apps/RelayBarMobile --no-parallel ;;
     webkit)
       local mobile="$ROOT/Apps/RelayBarMobile"
       python3 "$mobile/Tests/WebFixtures/private_tls.py" swift run --package-path "$mobile" ${jobs[@]+"${jobs[@]}"} WebViewCheck

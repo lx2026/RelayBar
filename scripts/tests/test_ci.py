@@ -17,6 +17,47 @@ SPEC.loader.exec_module(ci)
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_timeout_cleans_up_a_second_process_group_only_in_the_stage_session(self):
+        # SwiftPM starts XCTest in its own group. Reproduce that layout without launching Xcode.
+        for launcher in ("running", "exited"):
+            with self.subTest(launcher=launcher):
+                self.check_worker_cleanup(launcher)
+
+    def check_worker_cleanup(self, state):
+        launcher = """
+import os, sys, time
+if os.fork() == 0:
+    os.setpgrp()
+    with open(sys.argv[1], "w") as marker:
+        print(os.getpid(), os.getsid(0), file=marker)
+elif sys.argv[2] == "exited":
+    sys.exit(0)
+time.sleep(15)
+"""
+        with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(20)"], start_new_session=True
+        ) as unrelated:
+            marker = Path(tmp) / "worker"
+            command = [sys.executable, "-c", launcher, str(marker), state]
+            try:
+                with patch("builtins.print"), patch.dict(ci.COMMANDS, relaybar=command):
+                    self.assertEqual(ci.run(Path(tmp), "relaybar", timeout=2), 124)
+                worker, session = map(int, marker.read_text().split())
+                self.assertNotEqual(worker, session)
+                self.assertIsNone(unrelated.poll())
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    try:
+                        if os.getsid(worker) != session:
+                            return
+                    except ProcessLookupError:
+                        return
+                    time.sleep(0.02)
+                os.kill(worker, signal.SIGKILL)
+                self.fail("the test worker outlived its stage")
+            finally:
+                unrelated.terminate()
+
     def test_deadline_stops_stuck_stage_and_keeps_its_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -47,12 +88,28 @@ class WorkflowTests(unittest.TestCase):
         for name in ci.TESTS:
             self.assertIn("timeout-minutes: 15\n        run: python3 scripts/ci.py " + name, workflow)
 
+    def test_mobile_stage_serializes_tests_without_filtering_them_or_limiting_build_jobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            swift = Path(tmp) / "swift"
+            swift.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+            swift.chmod(0o755)
+            env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], SWIFT_JOBS="4")
+            result = subprocess.run(ci.COMMANDS["mobile-package"], cwd=ROOT, env=env,
+                                    capture_output=True, text=True, check=True, timeout=5)
+            args = result.stdout.splitlines()
+            self.assertEqual(args[args.index("--jobs") + 1], "4")
+            self.assertIn("--no-parallel", args)
+            self.assertNotIn("--parallel", args)
+            self.assertNotIn("--filter", args)
+            self.assertNotIn("--skip", args)
+
     def test_selector_requires_exact_build_and_swift_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "Platforms/MacOSX.platform").mkdir(parents=True)
             env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"],
-                       GITHUB_ENV=str(path / "selected"), DEVELOPER_DIR=tmp)
+                       GITHUB_ENV=str(path / "selected"), GITHUB_STEP_SUMMARY=str(path / "summary"),
+                       DEVELOPER_DIR=tmp)
             for tool, command in (("xcodebuild", 'echo "Xcode 27.3"; echo "Build version $BUILD"'),
                                   ("xcrun", 'echo "Apple Swift version $SWIFT (test)"')):
                 (path / tool).write_text("#!/bin/sh\n" + command + "\n")
@@ -64,6 +121,54 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, good, result.stderr)
                 self.assertEqual((path / "selected").exists(), good)
             self.assertEqual((path / "selected").read_text(), f"DEVELOPER_DIR={tmp}\n")
+
+    def test_hosted_image_prefers_release_and_only_accepts_a_verified_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apps = Path(tmp)
+            selected, summary = apps / "selected", apps / "summary"
+            for name in ("xcodebuild", "xcrun"):
+                tool = apps / name
+                tool.write_text(f'#!/bin/sh\ncat "$DEVELOPER_DIR/{name}"\n')
+                tool.chmod(0o755)
+
+            def install(name, version, build, swift):
+                developer = apps / f"Xcode{name}.app/Contents/Developer"
+                (developer / "Platforms/MacOSX.platform").mkdir(parents=True, exist_ok=True)
+                (developer / "xcodebuild").write_text(f"Xcode {version}\nBuild version {build}\n")
+                (developer / "xcrun").write_text(f"Apple Swift version {swift} (test)\n")
+                return developer
+
+            # Reproduce GitHub's 20261123.0387 image, including its older default.
+            default = install("", "27.1", "27A9275", "6.4")
+            fallback = install("_27.2", "27.2", "27B52", "6.4.2")
+
+            def select(*args, developer=default):
+                selected.unlink(missing_ok=True)
+                summary.unlink(missing_ok=True)
+                env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"],
+                           GITHUB_ENV=str(selected), GITHUB_STEP_SUMMARY=str(summary),
+                           DEVELOPER_DIR=str(developer))
+                return subprocess.run([*ci.COMMANDS["setup"][:2], *args], cwd=ROOT, env=env,
+                                      capture_output=True, text=True)
+
+            self.assertNotEqual(select(developer=fallback).returncode, 0)
+            hosted = [*ci.COMMANDS["setup"][2:], apps]
+            result = select(*hosted)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(selected.read_text(), f"DEVELOPER_DIR={fallback}\n")
+            self.assertIn("6.4.2", summary.read_text())
+            self.assertIn("::notice::", result.stdout)
+
+            release = install("_27.3", "27.3", "27C47", "6.4.4")
+            self.assertEqual(select(*hosted).returncode, 0)
+            self.assertEqual(selected.read_text(), f"DEVELOPER_DIR={release}\n")
+            self.assertIn("6.4.4", summary.read_text())
+
+            install("_27.3", "27.3", "27C47", "6.4.40")
+            for build, swift in [("27B52", "6.4.20"), ("27B53", "6.4.2")]:
+                install("_27.2", "27.2", build, swift)
+                self.assertNotEqual(select(*hosted).returncode, 0)
+                self.assertFalse(selected.exists())
 
     def test_counts_include_only_completed_top_level_suites(self):
         log = """Test Suite 'Example' passed at 12

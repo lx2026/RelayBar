@@ -2,7 +2,7 @@
 
 Maintainer guide and rollout proposal · 15 December 2026
 
-**Use the release compiler for every code review.** RelayBar 2.0.1 shipped with Xcode 27.3 (27C47) and Swift 6.4.4. The workflow checks both versions, gives each test suite its own step and limits execution time. [The rollout plan](#a-practical-rollout) covers the remaining decisions about merge requirements and reliability.
+**Prefer the release compiler and report the one actually used.** RelayBar 2.0.1 shipped with Xcode 27.3 (27C47) and Swift 6.4.4. The workflow checks both versions, gives each test suite its own step and limits execution time. [The rollout plan](#a-practical-rollout) covers the remaining decisions about merge requirements and reliability.
 
 ## Start with one change
 
@@ -24,13 +24,13 @@ The [workflow](../../.github/workflows/ci.yml) starts on a pull request, a push 
 
 | Step | Question | Reproduce from the repository root |
 | --- | --- | --- |
-| Verify Xcode | Does the compiler match the release? | `bash scripts/select-ci-xcode.sh` |
+| Verify Xcode | Which verified compiler did this image provide? | `bash scripts/select-ci-xcode.sh --hosted` |
 | Compile | Does the Mac app and its test code build with warnings as errors? | `xcrun swift build --package-path Apps/RelayBar --build-tests -Xswiftc -warnings-as-errors` |
 | Scripts | Do CI, packaging, feed and parity checks work? | `./scripts/test.sh --stage scripts` |
 | SSH | Can the transport pass its serialized loopback checks? | `./scripts/test.sh --stage transport` |
 | Shared packages | Do the libraries used by both apps pass? | `./scripts/test.sh --stage shared` |
 | Mac and reader | Do the status bar, file browser and desktop viewers work together? | `./scripts/test.sh --stage relaybar` |
-| Mobile packages | Do the mobile libraries pass on macOS? | `./scripts/test.sh --stage mobile-package` |
+| Mobile packages | Do the mobile libraries pass when tested one at a time on macOS? | `./scripts/test.sh --stage mobile-package` |
 | WebKit | Are the preview and network boundaries intact? | `./scripts/test.sh --stage webkit` |
 | Release | Can Xcode build the unsigned Mac target? | Use the `release` command in [ci.py](../../scripts/ci.py). |
 
@@ -54,9 +54,11 @@ The [feed](https://github.com/lx2026/RelayBar/actions/runs/49225384488/job/15143
 
 These commits change app and test code. The CI workflow and selector are unchanged in PR 44. Warnings still fail the build. The two red PR runs were at different commits. The second passed the earlier picker compilation and reached the next file. Retrying either old commit would leave its source error in place.
 
-### Match CI to the release compiler
+### Which Xcode runs the suite
 
-The [runner image configuration](https://github.com/actions/runner-images/blob/main/images/macos/toolsets/toolset-xcode-27.json) lists 27C47 with a version link and a release candidate path. Installed images can lag that file. The [selector](../../scripts/select-ci-xcode.sh) examines both paths and the default Xcode. It verifies the build ID and Swift patch before exporting `DEVELOPER_DIR` for the job. A missing or wrong compiler stops setup. Reproduce locally with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/select-ci-xcode.sh`.
+[The failed setup on main](https://github.com/lx2026/RelayBar/actions/runs/49625950339/job/152833654222) showed why the runner label alone is insufficient. [The image GitHub assigned](https://github.com/actions/runner-images/blob/xcode-27-arm64/20261123.0387/images/macos/xcode-27-arm64-Readme.md) defaulted to 27.1 and had 27.2 installed. Xcode 27.3 was in the image build configuration but absent from the deployed image.
+
+The [selector](../../scripts/select-ci-xcode.sh) prefers Xcode 27.3 (27C47) and Swift 6.4.4. Only the hosted job can also use Xcode 27.2 (27B52) and Swift 6.4.2. Both paths run the same tests and unsigned build. The setup summary names the selected pair. If neither matches, setup fails before compilation. Local release verification remains strict. Run `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/select-ci-xcode.sh` to check the release toolchain.
 
 When changing the release compiler, update the selector and its [tests](../../scripts/tests/test_ci.py), confirm the exact build is on a hosted runner and run the full workflow. Update the [build guide](../system-specs/operations/build-and-release.md#requirements) in the same change. The deployment target remains macOS 14.
 
@@ -66,11 +68,17 @@ The [first attempt at 912c9631](https://github.com/lx2026/RelayBar/actions/runs/
 
 **Queued.** Open the job details. If setup has never started, report the queue time and the job link after ten minutes. Check GitHub’s capacity notice. If GitHub cancels for lack of capacity, retry once at the same revision and keep both links. A queue delay tells us nothing about source compatibility.
 
-**Running.** Open the named stage. The job has a 35-minute execution limit. A stage has 14 minutes before [ci.py](../../scripts/ci.py) attempts to identify an active test on a descendant XCTest stack, records test names if available and stops the stage’s process group. Actions provides a [15-minute step limit](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepssteptimeout-minutes) as a backup. The queue is outside these limits. Use the last reported test or sampled symbols as leads. A named test may be waiting on another process.
+**Running.** Open the named stage. The job has a 35-minute execution limit. After 14 minutes in a test stage, [ci.py](../../scripts/ci.py) samples XCTest for active test names and stops the processes in that stage’s private session. SwiftPM can put XCTest in a separate process group, so stopping the launcher alone can leave tests running. Actions provides a [15-minute step limit](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepssteptimeout-minutes) as a backup. The queue is outside these limits. Use the last reported test or sampled symbols as leads. A named test may be waiting on another process.
 
 **Interrupted.** A stage with a start marker and no exit status was interrupted. Later stages that never started have no result. Run the failing step using the command in the summary. Keep the first error and skipped coverage visible in the release record.
 
 ### How to recognize a flaky test
+
+[A hosted mobile run](https://github.com/lx2026/RelayBar/actions/runs/49634210947/job/152863575688) logged all 201 Swift Testing starts within half a second. The comment reader shares the main actor with other tests and falls back to rendered content after 400 ms. Running the mobile tests one at a time keeps unrelated WebKit and UI work out of that interval. The app keeps its normal deadline and the compiler still builds in parallel.
+
+The same run reported four failures in one SSH desktop test. Pausing for 5.25 seconds after the handshake reproduced all four. The fixture closed the socket five seconds after acceptance, even while the desktop was meant to be idle. Each expected packet now gets a five-second deadline. A short packet stops the test at that read. The test still checks two successive channels on the same SSH session.
+
+[The first hosted run of the new selector](https://github.com/lx2026/RelayBar/actions/runs/49629271526/job/152845564444) compiled with Swift 6.4.2 and found a PDF margin of 18.99999999999998 points. The allowed range started at 19. [The test](../../Apps/RelayBar/Tests/ReaderKitTests/PDFViewerTests.swift) now accounts for a single floating-point rounding step at the window’s scale, both while waiting for layout and when checking it. A regression case verifies that 18.999 points still fails. Running the same assertion again on a different screen could have hidden the cause.
 
 A **flaky test** can pass and fail on unchanged code under comparable conditions. [PR 40](https://github.com/lx2026/RelayBar/pull/40) documents a filename query that took 71 ms in one run and 110 ms in another against a 100 ms budget. Both runs could find the right file. Today [the test](../../Apps/RelayBarMobile/Tests/MobileCoreTests/FileSearchPerformanceTests.swift) always checks results and reserves the performance budget for an explicit benchmark run. [PR 43](https://github.com/lx2026/RelayBar/pull/43) describes a different timing issue. Wait for the PDF page to exist before inspecting the picture.
 
@@ -109,7 +117,7 @@ Run `./scripts/test.sh` for the entire local suite. The original focused shortcu
 
 ## A practical rollout
 
-1. **Check the rollout.** Confirm the [hosted trial](https://github.com/lx2026/RelayBar/actions/runs/49623717777) actually acquired a runner. Verify its compiler banner, step results, and duration against the local run. Test a mismatched compiler and a stalled process with `python3 -m unittest discover -s scripts/tests -p test_ci.py`.
+1. **Check the rollout.** Use the [latest main run](https://github.com/lx2026/RelayBar/actions/workflows/ci.yml?query=branch%3Amain). Verify its compiler banner, step results and duration against the local run. Test the deployed image layout, mismatched compilers and a stalled process with `python3 -m unittest discover -s scripts/tests -p test_ci.py`.
 2. **Next ten code PRs.** Keep a short log of first-attempt failures with links, cause, owner and disposition. Count pass-after-retry on unchanged code separately from passes after a fix. Measure median and slowest time to useful feedback. Split independent jobs only if their time savings justify repeated setup and Mac runner cost.
 3. **Adopt a merge rule.** Once the team can explain every failure in the trial and the check consistently runs, require the named correctness check on the current PR revision. Resolve review findings before merging. A missing check needs investigation. GitHub can [enforce required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks) after the repository owner approves the rule.
 4. **Maintain it.** If a test is genuinely intermittent, the change author owns the diagnosis until someone accepts it. Quarantine only the smallest affected test with a linked issue, owner, expiry and alternate evidence. Keep running it visibly. Never quarantine a credential, data-loss or release integrity failure just to get a green badge.
