@@ -33,7 +33,6 @@ import Testing
       socket.start(queue: .global())
       socket.send(content: desktop, completion: .idempotent)
       sockets.continuation.yield(socket)
-      DispatchQueue.global().asyncAfter(deadline: .now() + 5) { socket.cancel() }
     }
     let port = try await withCheckedThrowingContinuation { (ready: CheckedContinuation<UInt16, Error>) in
       listener.stateUpdateHandler = { state in
@@ -64,8 +63,8 @@ import Testing
       let socket = try #require(await accepted.next())
       defer { socket.cancel() }
       // Banner, authentication, shared flag, pixel format, encodings and three update requests (including layout discovery).
-      let handshake = await receive(socket, count: 88)
-      #expect(handshake.suffix(10) == Data([3, 1, 0, 0, 0, 0, 0, 1, 0, 1]))
+      let handshake = try await receive(socket, count: 88)
+      try #require(handshake.suffix(10) == Data([3, 1, 0, 0, 0, 0, 0, 1, 0, 1]))
       let start = ContinuousClock.now
       await MainActor.run {
         pointer.setEnabled(true)
@@ -73,7 +72,7 @@ import Testing
         touch.begin([.zero], pointer: pointer)
         touch.end(in: CGSize(width: 1, height: 1), pointer: pointer)
       }
-      let tap = await receive(socket, count: 12)
+      let tap = try await receive(socket, count: 12)
       #expect(tap == Data([5, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0]))
       print("Idle desktop tap through local SSH in \(start.duration(to: .now))")
       // Key events and paste share the same writer as the touch. Neither waits for a new frame.
@@ -81,7 +80,7 @@ import Testing
         pointer.keyboard.type("hi")
         pointer.keyboard.paste("ok")
       }
-      let input = await receive(socket, count: 74)
+      let input = try await receive(socket, count: 74)
       let key: (UInt8) -> Data = { Data([4, 1, 0, 0, 0, 0, 0, $0, 4, 0, 0, 0, 0, 0, 0, $0]) }
       let text = key(104) + key(105) + Data([6, 0, 0, 0, 0, 0, 0, 2, 111, 107])
       let paste = Data([4, 1, 0, 0, 0, 0, 255, 227]) + key(118) + Data([4, 0, 0, 0, 0, 0, 255, 227])
@@ -90,7 +89,7 @@ import Testing
       await MainActor.run {
         pointer.resolution.choose(.fixed(VNCSize(1920, 1080)!))
       }
-      let request = await receive(socket, count: 24)
+      let request = try await receive(socket, count: 24)
       #expect(request == Data([251, 0, 7, 128, 4, 56, 1, 0, 0, 0, 0, 7, 0, 0, 0, 0, 7, 128, 4, 56, 0, 0, 0, 0]))
       await pointer.finish()
       try await viewer
@@ -102,11 +101,24 @@ import Testing
   }
 }
 
-private func receive(_ socket: NWConnection, count: Int) async -> Data {
-  await withCheckedContinuation { reply in
-    socket.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
-      reply.resume(returning: data ?? Data())
-    }
+private func receive(_ socket: NWConnection, count: Int) async throws -> Data {
+  // The desktop is allowed to sit idle between actions. Bound only the wait for the expected packet.
+  let timeout = Task {
+    try await Task.sleep(for: .seconds(5))
+    socket.cancel()
   }
+  defer { timeout.cancel() }
+  let packet: Data = try await withTaskCancellationHandler {
+    try await withCheckedThrowingContinuation { reply in
+      socket.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
+        if let error { reply.resume(throwing: error) }
+        else { reply.resume(returning: data ?? Data()) }
+      }
+    }
+  } onCancel: {
+    socket.cancel()
+  }
+  try #require(packet.count == count, "The test socket closed before the packet was complete")
+  return packet
 }
 #endif

@@ -58,6 +58,8 @@ On a busy Mac, `SWIFT_JOBS=2 nice -n 12 ./scripts/test.sh all` caps Swift build 
 
 CI runs on `xcode-27`. Before testing, `scripts/select-ci-xcode.sh --hosted` prefers the release toolchain. It can also select Xcode 27.2 (27B52) with Swift 6.4.2 on older images. The setup step reports the selected versions. Without `--hosted`, the selector requires the release toolchain. The selected `DEVELOPER_DIR` applies to this job alone. The Mac app and its tests compile first. Separate steps run script tests, transport, shared code, Mac and reader, mobile packages and WebKit before building the unsigned Release target. The application deployment target remains macOS 14. [CI guide](../../designs/continuous-integration.md)
 
+The mobile package stage runs tests serially on macOS so unrelated WebKit and UI work cannot delay the main actor during time-sensitive checks. Build parallelism is unchanged. The SSH desktop fixture limits each packet read to five seconds and permits the connection to stay idle between actions.
+
 The job has a 35-minute execution limit. Each test stage runs in its own process session. On a 14-minute timeout, the runner attempts to record the active XCTest names before stopping that session, including any separate process groups SwiftPM started. GitHub Actions enforces a 15-minute backup limit per test step. Time waiting for a runner is separate.
 
 The Xcode target pins Sparkle 2.9.4 exactly. SwiftPM deliberately omits it so

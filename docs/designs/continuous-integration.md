@@ -30,7 +30,7 @@ The [workflow](../../.github/workflows/ci.yml) starts on a pull request, a push 
 | SSH | Can the transport pass its serialized loopback checks? | `./scripts/test.sh --stage transport` |
 | Shared packages | Do the libraries used by both apps pass? | `./scripts/test.sh --stage shared` |
 | Mac and reader | Do the status bar, file browser and desktop viewers work together? | `./scripts/test.sh --stage relaybar` |
-| Mobile packages | Do the mobile libraries pass on macOS? | `./scripts/test.sh --stage mobile-package` |
+| Mobile packages | Do the mobile libraries pass when tested one at a time on macOS? | `./scripts/test.sh --stage mobile-package` |
 | WebKit | Are the preview and network boundaries intact? | `./scripts/test.sh --stage webkit` |
 | Release | Can Xcode build the unsigned Mac target? | Use the `release` command in [ci.py](../../scripts/ci.py). |
 
@@ -73,6 +73,10 @@ The [first attempt at 912c9631](https://github.com/lx2026/RelayBar/actions/runs/
 **Interrupted.** A stage with a start marker and no exit status was interrupted. Later stages that never started have no result. Run the failing step using the command in the summary. Keep the first error and skipped coverage visible in the release record.
 
 ### How to recognize a flaky test
+
+[A hosted mobile run](https://github.com/lx2026/RelayBar/actions/runs/49634210947/job/152863575688) logged all 201 Swift Testing starts within half a second. The comment reader shares the main actor with other tests and falls back to rendered content after 400 ms. Running the mobile tests one at a time keeps unrelated WebKit and UI work out of that interval. The app keeps its normal deadline and the compiler still builds in parallel.
+
+The same run reported four failures in one SSH desktop test. Pausing for 5.25 seconds after the handshake reproduced all four. The fixture closed the socket five seconds after acceptance, even while the desktop was meant to be idle. Each expected packet now gets a five-second deadline. A short packet stops the test at that read. The test still checks two successive channels on the same SSH session.
 
 [The first hosted run of the new selector](https://github.com/lx2026/RelayBar/actions/runs/49629271526/job/152845564444) compiled with Swift 6.4.2 and found a PDF margin of 18.99999999999998 points. The allowed range started at 19. [The test](../../Apps/RelayBar/Tests/ReaderKitTests/PDFViewerTests.swift) now accounts for a single floating-point rounding step at the window’s scale, both while waiting for layout and when checking it. A regression case verifies that 18.999 points still fails. Running the same assertion again on a different screen could have hidden the cause.
 

@@ -88,6 +88,21 @@ time.sleep(15)
         for name in ci.TESTS:
             self.assertIn("timeout-minutes: 15\n        run: python3 scripts/ci.py " + name, workflow)
 
+    def test_mobile_stage_serializes_tests_without_filtering_them_or_limiting_build_jobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            swift = Path(tmp) / "swift"
+            swift.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+            swift.chmod(0o755)
+            env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], SWIFT_JOBS="4")
+            result = subprocess.run(ci.COMMANDS["mobile-package"], cwd=ROOT, env=env,
+                                    capture_output=True, text=True, check=True, timeout=5)
+            args = result.stdout.splitlines()
+            self.assertEqual(args[args.index("--jobs") + 1], "4")
+            self.assertIn("--no-parallel", args)
+            self.assertNotIn("--parallel", args)
+            self.assertNotIn("--filter", args)
+            self.assertNotIn("--skip", args)
+
     def test_selector_requires_exact_build_and_swift_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
