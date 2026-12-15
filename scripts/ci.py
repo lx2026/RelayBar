@@ -11,7 +11,7 @@ import time
 
 TESTS = ("scripts", "transport", "shared", "relaybar", "mobile-package", "webkit")
 COMMANDS = {
-    "setup": ["bash", "scripts/select-ci-xcode.sh"],
+    "setup": ["bash", "scripts/select-ci-xcode.sh", "--hosted"],
     "compile": ["xcrun", "swift", "build", "--package-path", "Apps/RelayBar",
                 "--build-tests", "-Xswiftc", "-warnings-as-errors"],
     **{name: ["./scripts/test.sh", "--stage", name] for name in TESTS},

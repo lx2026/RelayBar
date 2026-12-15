@@ -52,7 +52,8 @@ class WorkflowTests(unittest.TestCase):
             path = Path(tmp)
             (path / "Platforms/MacOSX.platform").mkdir(parents=True)
             env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"],
-                       GITHUB_ENV=str(path / "selected"), DEVELOPER_DIR=tmp)
+                       GITHUB_ENV=str(path / "selected"), GITHUB_STEP_SUMMARY=str(path / "summary"),
+                       DEVELOPER_DIR=tmp)
             for tool, command in (("xcodebuild", 'echo "Xcode 27.3"; echo "Build version $BUILD"'),
                                   ("xcrun", 'echo "Apple Swift version $SWIFT (test)"')):
                 (path / tool).write_text("#!/bin/sh\n" + command + "\n")
@@ -64,6 +65,54 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, good, result.stderr)
                 self.assertEqual((path / "selected").exists(), good)
             self.assertEqual((path / "selected").read_text(), f"DEVELOPER_DIR={tmp}\n")
+
+    def test_hosted_image_prefers_release_and_only_accepts_a_verified_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apps = Path(tmp)
+            selected, summary = apps / "selected", apps / "summary"
+            for name in ("xcodebuild", "xcrun"):
+                tool = apps / name
+                tool.write_text(f'#!/bin/sh\ncat "$DEVELOPER_DIR/{name}"\n')
+                tool.chmod(0o755)
+
+            def install(name, version, build, swift):
+                developer = apps / f"Xcode{name}.app/Contents/Developer"
+                (developer / "Platforms/MacOSX.platform").mkdir(parents=True, exist_ok=True)
+                (developer / "xcodebuild").write_text(f"Xcode {version}\nBuild version {build}\n")
+                (developer / "xcrun").write_text(f"Apple Swift version {swift} (test)\n")
+                return developer
+
+            # Reproduce GitHub's 20261123.0387 image, including its older default.
+            default = install("", "27.1", "27A9275", "6.4")
+            fallback = install("_27.2", "27.2", "27B52", "6.4.2")
+
+            def select(*args, developer=default):
+                selected.unlink(missing_ok=True)
+                summary.unlink(missing_ok=True)
+                env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"],
+                           GITHUB_ENV=str(selected), GITHUB_STEP_SUMMARY=str(summary),
+                           DEVELOPER_DIR=str(developer))
+                return subprocess.run([*ci.COMMANDS["setup"][:2], *args], cwd=ROOT, env=env,
+                                      capture_output=True, text=True)
+
+            self.assertNotEqual(select(developer=fallback).returncode, 0)
+            hosted = [*ci.COMMANDS["setup"][2:], apps]
+            result = select(*hosted)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(selected.read_text(), f"DEVELOPER_DIR={fallback}\n")
+            self.assertIn("6.4.2", summary.read_text())
+            self.assertIn("::notice::", result.stdout)
+
+            release = install("_27.3", "27.3", "27C47", "6.4.4")
+            self.assertEqual(select(*hosted).returncode, 0)
+            self.assertEqual(selected.read_text(), f"DEVELOPER_DIR={release}\n")
+            self.assertIn("6.4.4", summary.read_text())
+
+            install("_27.3", "27.3", "27C47", "6.4.40")
+            for build, swift in [("27B52", "6.4.20"), ("27B53", "6.4.2")]:
+                install("_27.2", "27.2", build, swift)
+                self.assertNotEqual(select(*hosted).returncode, 0)
+                self.assertFalse(selected.exists())
 
     def test_counts_include_only_completed_top_level_suites(self):
         log = """Test Suite 'Example' passed at 12

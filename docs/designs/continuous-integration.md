@@ -2,7 +2,7 @@
 
 Maintainer guide and rollout proposal · 15 December 2026
 
-**Use the release compiler for every code review.** RelayBar 2.0.1 shipped with Xcode 27.3 (27C47) and Swift 6.4.4. The workflow checks both versions, gives each test suite its own step and limits execution time. [The rollout plan](#a-practical-rollout) covers the remaining decisions about merge requirements and reliability.
+**Prefer the release compiler and report the one actually used.** RelayBar 2.0.1 shipped with Xcode 27.3 (27C47) and Swift 6.4.4. The workflow checks both versions, gives each test suite its own step and limits execution time. [The rollout plan](#a-practical-rollout) covers the remaining decisions about merge requirements and reliability.
 
 ## Start with one change
 
@@ -24,7 +24,7 @@ The [workflow](../../.github/workflows/ci.yml) starts on a pull request, a push 
 
 | Step | Question | Reproduce from the repository root |
 | --- | --- | --- |
-| Verify Xcode | Does the compiler match the release? | `bash scripts/select-ci-xcode.sh` |
+| Verify Xcode | Which verified compiler did this image provide? | `bash scripts/select-ci-xcode.sh --hosted` |
 | Compile | Does the Mac app and its test code build with warnings as errors? | `xcrun swift build --package-path Apps/RelayBar --build-tests -Xswiftc -warnings-as-errors` |
 | Scripts | Do CI, packaging, feed and parity checks work? | `./scripts/test.sh --stage scripts` |
 | SSH | Can the transport pass its serialized loopback checks? | `./scripts/test.sh --stage transport` |
@@ -54,9 +54,11 @@ The [feed](https://github.com/lx2026/RelayBar/actions/runs/49225384488/job/15143
 
 These commits change app and test code. The CI workflow and selector are unchanged in PR 44. Warnings still fail the build. The two red PR runs were at different commits. The second passed the earlier picker compilation and reached the next file. Retrying either old commit would leave its source error in place.
 
-### Match CI to the release compiler
+### Which Xcode runs the suite
 
-The [runner image configuration](https://github.com/actions/runner-images/blob/main/images/macos/toolsets/toolset-xcode-27.json) lists 27C47 with a version link and a release candidate path. Installed images can lag that file. The [selector](../../scripts/select-ci-xcode.sh) examines both paths and the default Xcode. It verifies the build ID and Swift patch before exporting `DEVELOPER_DIR` for the job. A missing or wrong compiler stops setup. Reproduce locally with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/select-ci-xcode.sh`.
+[The failed setup on main](https://github.com/lx2026/RelayBar/actions/runs/49625950339/job/152833654222) showed why the runner label alone is insufficient. [The image GitHub assigned](https://github.com/actions/runner-images/blob/xcode-27-arm64/20261123.0387/images/macos/xcode-27-arm64-Readme.md) defaulted to 27.1 and had 27.2 installed. Xcode 27.3 was in the image build configuration but absent from the deployed image.
+
+The [selector](../../scripts/select-ci-xcode.sh) prefers Xcode 27.3 (27C47) and Swift 6.4.4. Only the hosted job can also use Xcode 27.2 (27B52) and Swift 6.4.2. Both paths run the same tests and unsigned build. The setup summary names the selected pair. If neither matches, setup fails before compilation. Local release verification remains strict. Run `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/select-ci-xcode.sh` to check the release toolchain.
 
 When changing the release compiler, update the selector and its [tests](../../scripts/tests/test_ci.py), confirm the exact build is on a hosted runner and run the full workflow. Update the [build guide](../system-specs/operations/build-and-release.md#requirements) in the same change. The deployment target remains macOS 14.
 
@@ -109,7 +111,7 @@ Run `./scripts/test.sh` for the entire local suite. The original focused shortcu
 
 ## A practical rollout
 
-1. **Check the rollout.** Confirm the [hosted trial](https://github.com/lx2026/RelayBar/actions/runs/49623717777) actually acquired a runner. Verify its compiler banner, step results, and duration against the local run. Test a mismatched compiler and a stalled process with `python3 -m unittest discover -s scripts/tests -p test_ci.py`.
+1. **Check the rollout.** Use the [latest main run](https://github.com/lx2026/RelayBar/actions/workflows/ci.yml?query=branch%3Amain). Verify its compiler banner, step results and duration against the local run. Test the deployed image layout, mismatched compilers and a stalled process with `python3 -m unittest discover -s scripts/tests -p test_ci.py`.
 2. **Next ten code PRs.** Keep a short log of first-attempt failures with links, cause, owner and disposition. Count pass-after-retry on unchanged code separately from passes after a fix. Measure median and slowest time to useful feedback. Split independent jobs only if their time savings justify repeated setup and Mac runner cost.
 3. **Adopt a merge rule.** Once the team can explain every failure in the trial and the check consistently runs, require the named correctness check on the current PR revision. Resolve review findings before merging. A missing check needs investigation. GitHub can [enforce required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks) after the repository owner approves the rule.
 4. **Maintain it.** If a test is genuinely intermittent, the change author owns the diagnosis until someone accepts it. Quarantine only the smallest affected test with a linked issue, owner, expiry and alternate evidence. Keep running it visibly. Never quarantine a credential, data-loss or release integrity failure just to get a green badge.

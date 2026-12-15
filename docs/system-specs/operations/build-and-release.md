@@ -3,7 +3,7 @@
 ## Requirements
 
 - macOS 14 or newer (the current source; published builds up to 2.0.0 Beta 6 run on macOS 13)
-- Xcode 27.3 (27C47) with Apple Swift 6.4.4 and the macOS SDK for release and CI builds. `RelayBar.xcodeproj` is in project format 77: its
+- Xcode 27.3 (27C47) with Apple Swift 6.4.4 and the macOS SDK for release builds. `RelayBar.xcodeproj` is in project format 77: its
   `objectVersion` went from 56 to 77 in Task 120 (commit `6025f6f`) so that `Sources/RelayBar/Plugins` is a folder
   the target keeps in step with the disk, and format 77 with synchronised folders needs Xcode 16 or newer (built
   here with Xcode 27.3). `XcodeProjectSourcesTests` exempts that one folder, by its path, from the check that every
@@ -56,7 +56,7 @@ Distribution commands require explicit approval for the selected release. After 
 
 On a busy Mac, `SWIFT_JOBS=2 nice -n 12 ./scripts/test.sh all` caps Swift build parallelism for the package tests and WebKit check. The default uses SwiftPM’s own job limit. Set `XCODE_JOBS=2` to apply the same cap to `build-app.sh`, including the build invoked by the local notarization script.
 
-CI runs on `xcode-27`. Before testing, `scripts/select-ci-xcode.sh` checks the exact Xcode version, build and Swift version above. The selected `DEVELOPER_DIR` applies to this job alone. The Mac app and its tests compile first. Separate steps run script tests, transport, shared code, Mac and reader, mobile packages and WebKit before building the unsigned Release target. The application deployment target remains macOS 14. [CI guide](../../designs/continuous-integration.md)
+CI runs on `xcode-27`. Before testing, `scripts/select-ci-xcode.sh --hosted` prefers the release toolchain. It can also select Xcode 27.2 (27B52) with Swift 6.4.2 on older images. The setup step reports the selected versions. Without `--hosted`, the selector requires the release toolchain. The selected `DEVELOPER_DIR` applies to this job alone. The Mac app and its tests compile first. Separate steps run script tests, transport, shared code, Mac and reader, mobile packages and WebKit before building the unsigned Release target. The application deployment target remains macOS 14. [CI guide](../../designs/continuous-integration.md)
 
 The Xcode target pins Sparkle 2.9.4 exactly. SwiftPM deliberately omits it so
 unit tests cannot initialize an updater or contact the network. The application
