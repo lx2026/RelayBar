@@ -17,6 +17,40 @@ SPEC.loader.exec_module(ci)
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_timeout_cleans_up_a_second_process_group_only_in_the_stage_session(self):
+        # SwiftPM starts XCTest in its own group. Reproduce that layout without launching Xcode.
+        launcher = """
+import os, sys, time
+if os.fork() == 0:
+    os.setpgrp()
+    with open(sys.argv[1], "w") as marker:
+        print(os.getpid(), os.getsid(0), file=marker)
+time.sleep(15)
+"""
+        with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(20)"], start_new_session=True
+        ) as unrelated:
+            marker = Path(tmp) / "worker"
+            command = [sys.executable, "-c", launcher, str(marker)]
+            try:
+                with patch("builtins.print"), patch.dict(ci.COMMANDS, relaybar=command):
+                    self.assertEqual(ci.run(Path(tmp), "relaybar", timeout=2), 124)
+                worker, session = map(int, marker.read_text().split())
+                self.assertNotEqual(worker, session)
+                self.assertIsNone(unrelated.poll())
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    try:
+                        if os.getsid(worker) != session:
+                            return
+                    except ProcessLookupError:
+                        return
+                    time.sleep(0.02)
+                os.kill(worker, signal.SIGKILL)
+                self.fail("the test worker outlived its stage")
+            finally:
+                unrelated.terminate()
+
     def test_deadline_stops_stuck_stage_and_keeps_its_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

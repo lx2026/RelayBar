@@ -668,6 +668,18 @@ final class PDFViewerTests: XCTestCase {
     model.close(find: find)
   }
 
+  // PDFKit converts the page through window-sized coordinates. Allow one rounding step at that scale
+  // so a margin exactly on the boundary doesn't miss it after subtraction.
+  private func marginAccuracy(for size: NSSize, points: CGFloat = 1) -> CGFloat {
+    points + max(size.width, size.height).ulp
+  }
+
+  func testMarginAccuracyAllowsCoordinateRoundoffButRejectsASmallerMargin() {
+    let accuracy = marginAccuracy(for: NSSize(width: 1400, height: 760))
+    XCTAssertEqual(CGFloat(18.99999999999998), 20, accuracy: accuracy, "19 points after PDFKit conversion")
+    XCTAssertGreaterThan(20 - CGFloat(18.999), accuracy, "even a thousandth of a point outside the limit fails")
+  }
+
   /// In the reader's window, a PDF just opened shows the paper above its first page and 20 points at its sides, once
   /// the column has settled its width, at two window sizes.
   func testAPDFOpenedInTheReaderShowsTheTopOfItsFirstPage() async throws {
@@ -680,8 +692,9 @@ final class PDFViewerTests: XCTestCase {
     defer { window.orderOut(nil); window.contentView = nil }
     // PDFKit before macOS 27 sets a wide page a little over a point from where macOS 27 does (17.2 and 19.0 measured
     // on macOS 15), which nobody could tell apart.
-    let near: CGFloat = if #available(macOS 27, *) { 1 } else { 2 }
+    let tolerance: CGFloat = if #available(macOS 27, *) { 1 } else { 2 }
     for (name, size) in [("Report.pdf", NSSize(width: 1400, height: 760)), ("Other.pdf", NSSize(width: 1000, height: 700))] {
+      let near = marginAccuracy(for: size, points: tolerance)
       window.setContentSize(size)
       store.showFile(try photo(name, in: store))
       try await waitUntil(seconds: 10, failing: "\(name) is shown") { self.pdfView(in: host)?.document?.pageCount ?? 0 > 0 }
@@ -762,6 +775,7 @@ final class PDFViewerTests: XCTestCase {
   func testAPDFsPagesHaveTheReadersMarginsAndOpenAtTheTopOfTheFirstPage() async throws {
     QuietWindow.prepareTestProcess()
     for size in [NSSize(width: 800, height: 600), NSSize(width: 1240, height: 900)] {
+      let near = marginAccuracy(for: size)
       for sizedFirst in [true, false] {
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
           let document = try XCTUnwrap(PDFDocument(data: PDFFixtures.long(6)))
@@ -770,10 +784,10 @@ final class PDFViewerTests: XCTestCase {
           let label = "\(Int(size.width))×\(Int(size.height)), \(sizedFirst ? "sized first" : "sized after"), \(appearance.rawValue)"
           let one = try pageFrame(0, in: view)
           let two = try pageFrame(1, in: view)
-          XCTAssertEqual(one.minX, 20, accuracy: 1, "left side, \(label)")
-          XCTAssertEqual(view.columnWidth - one.maxX, 20, accuracy: 1, "right side, \(label)")
-          XCTAssertEqual(one.minY, 16, accuracy: 1, "above page 1, \(label)")
-          XCTAssertEqual(two.minY - one.maxY, 20, accuracy: 1, "between pages, \(label)")
+          XCTAssertEqual(one.minX, 20, accuracy: near, "left side, \(label)")
+          XCTAssertEqual(view.columnWidth - one.maxX, 20, accuracy: near, "right side, \(label)")
+          XCTAssertEqual(one.minY, 16, accuracy: near, "above page 1, \(label)")
+          XCTAssertEqual(two.minY - one.maxY, 20, accuracy: near, "between pages, \(label)")
           XCTAssertGreaterThanOrEqual(one.minY, 0, "the top of page 1 is on show, \(label)")
         }
       }
