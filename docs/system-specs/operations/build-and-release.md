@@ -82,7 +82,7 @@ The app is distributed outside the Mac App Store, uses the hardened runtime, and
 
 ## Stable GitHub release
 
-[RelayBar 2.0.0](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0) is the stable universal Mac app for macOS 14 or later. GitHub, the signed feed, the website and the Homebrew tap point to the same notarized ZIP. The previous stable version, [1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0), remains available for macOS 13. [Release checks](../../verification/140-relaybar-2.0.0.md)
+[RelayBar 2.0.1](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) is the stable universal Mac app for macOS 14 or later. GitHub, the signed feed, the website and the Homebrew tap point to the same notarized ZIP. [RelayBar 1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0) remains available for macOS 13. [Release checks](../../verification/152-relaybar-2.0.1.md)
 
 A stable release starts from a clean commit with consistent marketing version,
 monotonic build number, bundle identifier, and deployment target. Any
@@ -202,7 +202,7 @@ Homebrew or guesses the installation source.
 The GitHub Pages site is a build-free static site under `docs/`. Its
 `index.html`, `styles.css`, and local image assets are sufficient to render the
 page; it does not require a generated page runtime or third-party font request.
-The primary and secondary downloads and the Homebrew command point to stable RelayBar 2.0.0. The site lists the macOS minimum, the in-app update path and release notes. Screenshots use sample data. Pages serves the publishing branch’s `docs/` directory.
+The primary and secondary downloads and the Homebrew command point to stable RelayBar 2.0.1. The site lists the macOS minimum, the in-app update path and release notes. Screenshots use sample data. Pages serves the publishing branch’s `docs/` directory.
 
 ## iPhone and iPad development
 
@@ -233,6 +233,10 @@ of build 44 drops pinned places, websites, certificates and prompts the next tim
 files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
 
 ## Release and installation history
+
+On 2026-12-15, **RelayBar 2.0.1 (79)** replaced local candidate 78 after a backup and normal quit. The installed app passed strict signature, ticket, Gatekeeper, launch, saved profile and all eight broker checks. [Task 152 verification](../../verification/152-relaybar-2.0.1.md)
+
+On 2026-12-15, **RelayBar 2.0.1 (78)** replaced local candidate 76 after a backup and normal quit. The installed app passed strict signature, ticket, Gatekeeper, launch, saved profile and all eight broker checks. [Task 152 verification](../../verification/152-relaybar-2.0.1.md)
 
 On 2026-12-13 the development MacBook installed **RelayBar 2.0.0** from the stapled universal archive after a backup and normal quit. Signature, ticket, Gatekeeper, launch, profile checksums and all eight SSH broker checks passed. [Release and interface verification](../../verification/140-relaybar-2.0.0.md)
 

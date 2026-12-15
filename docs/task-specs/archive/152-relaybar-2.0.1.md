@@ -1,5 +1,7 @@
 # Task 152 — RelayBar 2.0.1 for Mac
 
+Status **Complete** · [Release verification and limitations](../../verification/152-relaybar-2.0.1.md)
+
 ## Outcome
 
 Publish a stable Mac update with folder pins, faster SSH setup and a dedicated Screen window.

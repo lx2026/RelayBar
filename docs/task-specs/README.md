@@ -99,6 +99,7 @@ No deferred tasks.
 
 ## Recent completed work
 
+- [Task 152 — RelayBar 2.0.1](archive/152-relaybar-2.0.1.md) · [Verification](../verification/152-relaybar-2.0.1.md)
 - [Task 140 — RelayBar 2.0.0](archive/140-relaybar-2.0.0.md) · [Verification](../verification/140-relaybar-2.0.0.md)
 
 - [Task 131 — Keep Awake](archive/131-keep-awake.md) — Mac build 62 adds timed and indefinite idle sleep prevention, including AC-only sessions. [Verification](../verification/131-keep-awake.md) covers Mac and simulator tests at zero brightness.

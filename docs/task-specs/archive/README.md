@@ -50,4 +50,5 @@ Tasks 005 through 019 came from one review pass over the app sources for reliabi
 - [Task 092 — Inline comments](092-frame-inline-comments.md)
 - [Task 093 — Search and comments on linked SSH hosts](093-remote-search-and-comments.md)
 - [Task 097 — Paired macOS Beta 6](097-paired-macos-beta-6.md)
+- [Task 152 — RelayBar 2.0.1](152-relaybar-2.0.1.md)
 - [Task 140 — RelayBar 2.0.0](140-relaybar-2.0.0.md)
