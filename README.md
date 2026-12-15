@@ -2,11 +2,11 @@
 
 RelayBar keeps SSH forwarding profiles in your Mac's menu bar and reads the files in a folder, on this Mac or on your server: images, video, Markdown, HTML, JSON and text, with nothing imported. It is one native macOS app; it runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
 
-[Download RelayBar 2.0.0 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.0/RelayBar.zip) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0) · [Changelog](CHANGELOG.md)
+[Download RelayBar 2.0.1 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.1/RelayBar.zip) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) · [Changelog](CHANGELOG.md)
 
 ## Install RelayBar
 
-RelayBar 2.0.0 requires macOS 14 or later on Apple silicon or Intel. The universal app is signed and notarized. For macOS 13, keep [RelayBar 1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0).
+RelayBar 2.0.1 requires macOS 14 or later on Apple silicon or Intel. The universal app is signed and notarized. For macOS 13, keep [RelayBar 1.6.0](https://github.com/lx2026/RelayBar/releases/tag/v1.6.0).
 
 ```sh
 brew install --cask lx2026/tap/relaybar
@@ -33,15 +33,29 @@ curl --socks5-hostname 127.0.0.1:9999 https://example.com
 
 RelayBar forwards TCP; it does not provide UDP or DNS service or change macOS proxy settings. Reverse SOCKS makes connections from the Mac's network position. Remote non-loopback listeners also depend on the SSH server's `GatewayPorts` policy.
 
-The popover header shows the number of active tunnels and any issues. Each row shows a status mark distinguished by shape and colour, the profile name, the port mapping with the host or status, and a switch. Hover or focus a row for Open in Browser and the row menu. Right-click opens the same menu. Group headers show Start All or Stop All, and the footer holds **Remote Files…**, **VNC**, **Keep Awake** and **Quit**. In the menu bar the route mark dims when nothing is running and adds an exclamation mark when a tunnel has failed.
+The header shows active tunnels and issues. Use the gear for Settings and **+** to add a tunnel. Each saved tunnel shows its name, port mapping, host or status, and a switch. Right-click a row for actions. Group headers offer Start All or Stop All. The footer opens **Files** and **Screen**, shows **Keep Awake** when enabled and offers **Quit**. The menu bar icon dims when nothing is running and adds an exclamation mark when a tunnel fails.
 
 <p align="center">
   <img src="docs/screenshots/relaybar-tunnels.png" alt="RelayBar's tunnel list" width="360">
 </p>
 
-## VNC and Keep Awake
+## Screen
 
-Start a local TCP forward to the VNC server with a loopback listener. Click **VNC**, choose the forward if more than one is running and enter the VNC password if required. The viewer opens in view-only mode. Enable **Control** for keyboard, pointer and clipboard actions. [VNC options and limits](docs/system-specs/modules/server-viewers.md)
+Screen opens a separate window with a searchable list of desktops. Switch to Files or another app to look something up, then click Screen again to bring back your selection and unfinished form. You can also switch windows from the Window menu. Close Screen to end an embedded desktop session and discard its unsent login.
+
+### Mac Screen Sharing and VNC
+
+Save a local TCP forward bound to loopback, such as local port 5901 to the SSH host’s localhost port 5900. Click the display icon beside the tunnel or choose **Screen** in the footer. Choose **Open Screen** from the row menu for a custom port. Opening the form leaves SSH untouched. **Connect** starts the tunnel if needed. For Mac Screen Sharing, choose **Mac User**, check the destination and enter the remote Mac account and password. You can leave the separate VNC password setting off. For other VNC servers, select **VNC Password** and enter it if required. The viewer opens in view-only mode. Enable **Control** for keyboard, pointer and clipboard actions. [VNC options and limits](docs/system-specs/modules/server-viewers.md)
+
+**Save in Keychain** starts on. After successful authentication and the first desktop image, RelayBar saves the login on this Mac. Turn off saving for a one-time login. Choose **Forget** to remove a saved login.
+
+### Amazon DCV for EC2
+
+Open **Screen** and choose **Add Desktop… → Amazon DCV**. Enter a DCV server hostname or an address such as `gpu.example.com:8443#studio`. Choose **Web browser** or **DCV client**, then **Open**. **Save** adds the desktop to the sidebar. Sign in through the chosen client.
+
+For a private server, start an existing loopback TCP forward to the DCV port, choose **SSH tunnel** and select the forward. You can also use **Open in Amazon DCV…** on its rule. Verify the server certificate before signing in. The server and session must already be available. [Connection details](docs/system-specs/modules/server-viewers.md#amazon-dcv-for-ec2).
+
+## Keep Awake
 
 Click the **Keep Awake** cup and select a duration or **Until Stopped**. Choose **Keep System Awake** for builds or **Keep System & Display Awake** for visual tests on an unlocked Mac. **Only on AC power** pauses on battery while the timer keeps counting down. Choose **Normal** to stop. These sessions allow the Mac to sleep when you close the lid.
 
@@ -49,9 +63,12 @@ Click the **Keep Awake** cup and select a duration or **Until Stopped**. Choose 
 
 ## The reader
 
-**Remote Files…** in the popover, or opening RelayBar again from Finder, Spotlight or Launchpad, opens the reader on its start page: resume a recently read file across local and remote folders, open an exact path on a saved host with Add Path…, or open a folder on this Mac. While the reader is open RelayBar has a Dock icon and a menu bar; when it closes RelayBar is back in the menu bar only.
+Choose **Browse Remote Files…** in the empty menu bar popover or **Files** below your tunnels. On first use, type `user@host` or an SSH alias and press Return to open your home folder. You can also click a suggested host or enter `host:/var/log`. RelayBar uses your Mac’s SSH settings and saves a new host after it lists the folder.
+
+When you have saved hosts or folders, the start page lets you resume a file, choose **Connect to Host…**, browse with **Add Path…** or open a local folder. Opening RelayBar again from Finder, Spotlight or Launchpad also brings up the reader. While the reader is open, RelayBar has a Dock icon and a menu bar. When it closes, RelayBar returns to the menu bar.
 
 - The window has two columns. The library column holds the Files/Icons switch, the search field, the folder tree and a footer with the kind filter, pinned items and Archive. The root row's menu has Open…, Parent Folder and Refresh.
+- Right-click a local or remote folder and choose **Pin Folder**. It stays at the top of the start page and **Open Quickly…** (⌘O), even when you clear recent locations. Click its filled pin to unpin it.
 - Files mode shows one file with its name, kind, Previous/Next, Pin, Archive, Move to Trash (Delete in a remote folder) and More. Images and video sit beside a details rail: generation prompt and negative text, capture or video values, sidecar files and file details.
 - Icons mode shows the folder as thumbnails, with kind chips, Subfolders, Select and a size slider.
 - Images and same-name companion files form one item. A sidecar such as `image.png.json` shows as a `{ }` chip and in the details rail; **Show Sidecar Files** lists sidecars again. Pin, Archive/Restore and exact-copy export work on the group.
@@ -90,7 +107,7 @@ Preserve every other field and reread the file before saving concurrent edits.
 | Prompt Search | On | Adds the text of images (their prompts and notes) to library search. |
 | Comments | On | Comments on passages of Markdown, HTML, JSON and plain-text documents. |
 
-**Settings** is one window, opened with the gear or Command-comma: Launch at Login, Automatic Updates, SSH Retry Limit and Plugins, then the reader's Show remote folders and a switch and size limit for each preview format, then About with **Check for Updates…**.
+**Settings** is one window, opened with the gear in the header or with Command-comma. It includes Launch at Login, Automatic Updates, SSH Retry Limit and Plugins, then the reader's Show remote folders and a switch and size limit for each preview format, then About with **Check for Updates…**.
 
 ## Access and document boundaries
 
