@@ -236,7 +236,7 @@ final class KeepAwakeTests: XCTestCase {
         let session = KeepAwake(power: supply.power, closedLid: lid)
         defer { session.stop() }
         let root = RelayBarRootView().environmentObject(store).environment(session)
-            .environment(\.serverViewerMenu, ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers))
+            .environment(\.screenMenu, ScreenMenu(providers: RelayBarComposition.plugins.screenProviders))
         let content = NSHostingView(rootView: root)
         let window = QuietWindow(size: RelayBarPopoverLayout.size, styleMask: [.titled])
         defer { window.orderOut(nil) }

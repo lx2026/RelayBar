@@ -3,10 +3,23 @@ import Foundation
 /// An isolated desktop for the app's demo host and interface checks. No network or saved login.
 public extension ServerConnection {
     static let demoDesktop = ServerConnection(host: "viewer.invalid", fixedPort: 5900) { _, use in
+        try await showDemo(password: false, use: use)
+    }
+
+    #if targetEnvironment(simulator)
+    /// A local challenge for exercising credential recall on an isolated simulator profile.
+    static let demoLogin = ServerConnection(host: "viewer.invalid") { _, use in
+        try await showDemo(password: true, use: use)
+    }
+    #endif
+
+    private static func showDemo(password: Bool, use: Session) async throws {
         let data = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(1))
         defer { data.continuation.finish() }
         let size = VNCSize(2048, 1152)!
-        var hello = Data("RFB 003.008\n".utf8) + Data([1, 1, 0, 0, 0, 0] + size.bytes)
+        var hello = Data("RFB 003.008\n".utf8)
+        hello.append(password ? Data([1, 2]) + Data(count: 16) : Data([1, 1]))
+        hello.append(Data([0, 0, 0, 0] + size.bytes))
         hello.append(Data(count: 20))
         hello.append(demoFrame(size, requested: false))
         data.continuation.yield(hello)

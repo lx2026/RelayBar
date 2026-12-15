@@ -57,6 +57,187 @@ import XCTest
     StartPage.content(text, libraries: store.startLibraries(), hosts: store.startHosts, expanded: expanded)
   }
 
+  func testPinnedFoldersStayOnThePageAndOpenFromTheKeyboard() async throws {
+    let (store, catalog, notes) = try await fixture()
+    let local = try XCTUnwrap(store.recentFolders.first)
+    let remote = try XCTUnwrap(store.remoteLocations.first { $0.path == Self.root })
+    store.toggleFolderPin(.local(local.id))
+    store.toggleFolderPin(.remote(remote))
+    let rows = content(store, expanded: true).rows
+    XCTAssertEqual(rows.first?.section, "Pinned Folders")
+    XCTAssertEqual(rows.filter(\.isPinnedFolder).map(\.title), ["nightly", "Notes"])
+    XCTAssertEqual(rows.filter { $0.title == "Notes" || $0.title == "nightly" }.count, 2)
+    XCTAssertTrue(rows.contains { $0.title == "todo.md" }, "pinning preserves recent files")
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: NSSize(width: 960, height: 640))
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    try await record(page, window, "pins", prefix: "143")
+    store.removeRecent(local.id)
+    XCTAssertTrue(content(store).rows.contains { $0.isPinnedFolder && $0.title == "Notes" })
+    let keys = try Keys(page)
+    try await keys.type("Notes")
+    keys.press(#selector(NSResponder.insertNewline(_:)))
+    try await waitUntil { !store.showsStartPage && !store.isReadingFolder }
+    XCTAssertEqual(store.rootURL?.path, notes.resolvingSymlinksInPath().path)
+    XCTAssertTrue(store.isFolderPinned(""))
+    store.toggleFolderPin("")
+    XCTAssertEqual(store.recentFolders.first?.id, local.id)
+    XCTAssertFalse(store.isFolderPinned(""))
+  }
+
+  func testSidebarPinChangesTheMountedRowAndQuickOpenWithoutNavigation() async throws {
+    let (store, catalog, _) = try await fixture()
+    let id = try XCTUnwrap(store.recentFolders.first?.id)
+    await store.openRecent(id)
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: NSSize(width: 960, height: 640))
+    func action(_ name: String) -> NSAccessibilityCustomAction? {
+      page.layoutSubtreeIfNeeded()
+      guard let tree = TreeKeys.outline(in: page), let row = TreeKeys.rowIndex("Drafts", in: tree),
+            let cell = tree.view(atColumn: 0, row: row, makeIfNecessary: true) else { return nil }
+      return cell.accessibilityCustomActions()?.first { $0.name == name }
+    }
+    try await waitUntil { action("Pin Folder") != nil }
+    let selection = store.selectionID
+    XCTAssertTrue(action("Pin Folder")?.handler?() == true)
+    try await waitUntil { action("Unpin Folder") != nil }
+    XCTAssertEqual(store.selectionID, selection)
+    XCTAssertEqual(store.selectedFolderPath, "")
+    store.presentOpenChooser()
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let results = try await store.quickOpenRows("")
+    XCTAssertEqual(results.first?.section, "Pinned Folders")
+    XCTAssertEqual(results.first?.title, "Drafts")
+    try await record(page, window, "quick-open", prefix: "143")
+    let keys = try Keys(page)
+    keys.press(#selector(NSResponder.cancelOperation(_:)))
+    try await waitUntil { !store.showsOpenChooser && action("Unpin Folder") != nil }
+    XCTAssertTrue(action("Unpin Folder")?.handler?() == true)
+    try await waitUntil { action("Pin Folder") != nil }
+    XCTAssertTrue(store.folderPins.isEmpty)
+  }
+
+  func testRemoteFolderTileUpdatesItsPinInPlace() async throws {
+    let (store, _, _) = try await fixture()
+    await store.openRemotePath(Self.nightly, path: Self.root)
+    XCTAssertEqual(store.gridFolders.map(\.name), ["Dec"])
+    let (window, page) = host(NativeContactSheet(store: store), size: NSSize(width: 680, height: 400))
+    func tile() -> ThumbnailCard? {
+      page.layoutSubtreeIfNeeded()
+      return page.firstView(ThumbnailCard.self) { $0.title == "Dec" }
+    }
+    func toggle(_ title: String) throws {
+      let action = try XCTUnwrap(tile()?.accessibilityCustomActions()?.first { $0.name == title })
+      XCTAssertTrue(action.handler?() == true)
+    }
+    try await waitUntil { tile() != nil }
+    try toggle("Pin Folder")
+    XCTAssertTrue(store.isFolderPinned(Self.root + "/Dec"))
+    try await waitUntil(failing: "The visible remote tile should show a pin") { tile()?.favorite == true }
+    try await record(page, window, "tile", prefix: "143")
+    try toggle("Unpin Folder")
+    try await waitUntil(failing: "The visible remote tile should lose its pin") { tile()?.favorite == false }
+    XCTAssertEqual(store.selectedFolderPath, Self.root)
+  }
+
+  func testSubfolderPinsUseCatalogBookmarksOutsideRecentLimitsAndSurviveRestart() async throws {
+    let root = try makeSearchLibrary(self, ["Books/notes.md": "Notes", "keep.md": "Keep"]).resolvingSymlinksInPath()
+    let prefs = root.appendingPathComponent(".preferences.json")
+    let (store, catalog) = try await openSearchStore(self, root, composition: ReaderComposition(preferencesURL: prefs))
+    let tree = FileTree.Coordinator(store)
+    let folder = FileTree.Coordinator.Node(path: "Books", name: "Books")
+    let selected = store.selectionID
+    let rootID = try XCTUnwrap(store.activeRootID)
+    let pin = try XCTUnwrap(tree.rowActions(folder).first { $0.title == "Pin Folder" })
+    XCTAssertTrue(pin.enabled)
+    pin.run()
+    XCTAssertTrue(store.isFolderPinned("Books"), store.errorMessage ?? "no error")
+    XCTAssertEqual(store.selectionID, selected)
+    XCTAssertEqual(store.selectedFolderPath, "")
+    XCTAssertTrue(store.favorites.isEmpty)
+    XCTAssertEqual(store.recentFolders.map(\.id), [rootID])
+    XCTAssertEqual(tree.rowActions(folder).map(\.title), ["Open", "Unpin Folder"])
+    let matches = try await store.quickOpenRows("Books")
+    XCTAssertEqual(matches.filter { $0.title == "Books" }.map(\.section), ["Pinned Folders"])
+    let tile = try XCTUnwrap(store.gridFolders.first { $0.path == "Books" })
+    let cell = MediaCell()
+    cell.configureFolder(tile, active: false, store: store)
+    XCTAssertTrue(try XCTUnwrap(cell.view as? ThumbnailCard).favorite)
+    XCTAssertTrue(cell.view.accessibilityCustomActions()?.contains { $0.name == "Unpin Folder" } == true)
+    let menu = tree.libraryMenu()
+    menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Pin Folder" }))
+    XCTAssertTrue(store.isFolderPinned(""), store.errorMessage ?? "no error")
+    for n in 0..<9 {
+      let other = root.appendingPathComponent("Other\(n)", isDirectory: true)
+      try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+      _ = try store.previews.library.catalog?.open(other)
+    }
+    await store.shutdown()
+    let suite = "FolderPins.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let reopened = LibraryStore(defaults: defaults, previews: ReaderComposition(preferencesURL: prefs))
+    addTeardownBlock { await reopened.shutdown() }
+    await reopened.start(modelContext: catalog.mainContext)
+    XCTAssertFalse(reopened.recentFolders.contains { $0.id == rootID })
+    XCTAssertEqual(content(reopened).rows.filter(\.isPinnedFolder).map(\.title), [root.lastPathComponent, "Books"])
+    let results = try await reopened.quickOpenRows("Books")
+    let shortcut = try XCTUnwrap(results.first { $0.isPinnedFolder })
+    await reopened.openQuickRow(shortcut)?.value
+    XCTAssertEqual(reopened.rootURL?.path, root.appendingPathComponent("Books").path)
+    XCTAssertTrue(reopened.isFolderPinned(""))
+    reopened.toggleFolderPin("")
+    XCTAssertFalse(reopened.isFolderPinned(""))
+    XCTAssertEqual(reopened.recentFolders.first?.name, "Books")
+    XCTAssertNil(reopened.errorMessage)
+  }
+
+  func testRemotePinsSurviveHistoryAndRelaunchButRequireTheHostAndLeaveWithIt() async throws {
+    let nightly = Self.nightly, staging = Self.staging, root = Self.root
+    let location = HostLocation(id: UUID(), source: nightly, path: root + "/")
+    let folder = try makeSearchLibrary(self, [:])
+    let prefs = folder.appendingPathComponent(".prefs.json")
+    let seed = makeRemoteStore(preferencesURL: prefs, remoteCatalogLoader: {
+      .fixture([nightly, staging], locations: [location])
+    })
+    await seed.refreshRemoteLocations()
+    seed.toggleFolderPin(.remote(location))
+    XCTAssertEqual(content(seed).rows.filter { $0.title == "nightly" }.count, 1)
+    await seed.shutdown()
+
+    actor History {
+      var locations: [HostLocation]
+      init(_ location: HostLocation) { locations = [location] }
+      func clear() { locations = [] }
+    }
+    let history = History(location)
+    let store = makeRemoteStore(preferencesURL: prefs, remoteCatalogLoader: {
+      .fixture([nightly, staging], locations: await history.locations, removable: [nightly.id])
+    }, remoteFolderLoader: { source, path in
+      XCTAssertEqual(source, nightly)
+      XCTAssertEqual(path, root)
+      return ScanResult(photos: [], rootFolder: FolderNode(id: path, name: path, relativePath: path, photoCount: 0, children: []))
+    }, hosts: FixtureRemoteHosts(clearing: { await history.clear() }))
+    addTeardownBlock { await store.shutdown() }
+    try await store.previews.start()
+    XCTAssertTrue(content(store).rows.isEmpty, "no unauthorised host from saved preferences")
+    await store.refreshRemoteLocations()
+    XCTAssertEqual(content(store).rows.filter(\.isPinnedFolder).count, 1)
+    await store.clearRemoteRecents()
+    XCTAssertTrue(store.remoteLocations.isEmpty)
+    let rows = try await store.quickOpenRows("nightly")
+    let pinned = try XCTUnwrap(rows.first { $0.isPinnedFolder })
+    XCTAssertEqual(pinned.host, nightly.name)
+    await store.openQuickRow(pinned)?.value
+    XCTAssertTrue(store.isFolderPinned(root))
+    store.toggleFolderPin(root + "/café")
+    XCTAssertFalse(store.isFolderPinned(root + "/cafe\u{301}"))
+    store.toggleFolderPin(.remote(HostLocation(id: UUID(), source: staging, path: root)))
+    XCTAssertEqual(content(store).rows.filter(\.isPinnedFolder).count, 3)
+    await store.removeHost(nightly)
+    XCTAssertEqual(store.folderPins, [.remote(host: staging.id, path: root)])
+    XCTAssertEqual(content(store).rows.filter(\.isPinnedFolder).map(\.host), [staging.name])
+    XCTAssertNil(store.errorMessage)
+  }
+
   /// Remove from Recents on a remote folder goes to RelayBar's history and drops the files the reader remembers
   /// there; Clear Recent Locations empties that history and leaves saved hosts and this Mac's folders alone.
   func testRemoteRecentsCanBeRemovedOneAtATimeOrCleared() async throws {
@@ -124,6 +305,51 @@ import XCTest
     XCTAssertNil(store.rootURL)
     XCTAssertNil(store.localFolders)
     XCTAssertFalse(store.showsOpenChooser)
+  }
+
+  func testFirstConnectionFocusTypingRetryAndAliasOpen() async throws {
+    actor Attempts {
+      var targets: [HostTarget] = []
+      func connect(_ target: HostTarget, folder: String?, source: HostSource) throws -> (HostLocation, ScanResult) {
+        targets.append(target)
+        XCTAssertNil(folder)
+        guard target == .known(source) else { throw HostError("Check the host address.") }
+        let root = "/home/studio"
+        return (HostLocation(id: UUID(), source: source, path: root),
+                ScanResult(photos: [], rootFolder: FolderNode(id: root, name: "studio", relativePath: root, photoCount: 0, children: [])))
+      }
+    }
+    let studio = Self.staging, lab = Self.nightly, attempts = Attempts()
+    let store = makeRemoteStore(remoteCatalogLoader: { .fixture([studio, lab]) },
+      remoteFolderLoader: { _, _ in XCTFail("Listed the first folder twice"); throw HostError("Unexpected") },
+      hosts: FixtureRemoteHosts(connecting: { try await attempts.connect($0, folder: $1, source: studio) }))
+    addTeardownBlock { await store.shutdown() }
+    let catalog = try ModelContainer(for: ReaderCatalogStore.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    await store.start(modelContext: catalog.mainContext)
+    await store.refreshRemoteLocations()
+    let (window, page) = host(ReaderRootView(store: store, modelContainer: catalog), size: NSSize(width: 960, height: 640))
+    try await waitUntil { TypingGuard.field(for: window.firstResponder) == .quickOpen }
+    let keys = try Keys(page)
+    XCTAssertEqual(keys.field.placeholderString, "user@host or SSH alias")
+    XCTAssertNil(window.attachedSheet)
+    try await record(page, window, "aliases", prefix: "144")
+    try await keys.type("alex@studio.invalid")
+    let untouched = await attempts.targets
+    XCTAssertTrue(untouched.isEmpty)
+    keys.press(#selector(NSResponder.insertNewline(_:)))
+    try await waitUntil { await attempts.targets.count == 1 }
+    try await waitUntil { keys.field.isEnabled && keys.field.currentEditor() != nil }
+    XCTAssertEqual(keys.field.stringValue, "alex@studio.invalid")
+    try await record(page, window, "retry", prefix: "144")
+    let retry = try Keys(page)
+    try await retry.type("stag")
+    retry.press(#selector(NSResponder.moveDown(_:)))
+    retry.press(#selector(NSResponder.insertNewline(_:)))
+    try await waitUntil { store.remoteSource == studio && !store.isReadingFolder && store.remotePath == "/home/studio" }
+    XCTAssertFalse(store.showsStartPage)
+    XCTAssertNil(window.attachedSheet)
+    let targets = await attempts.targets
+    XCTAssertEqual(targets, [.address("alex@studio.invalid", name: ""), .known(studio)])
   }
 
   func testFirstRunAndCatalogMessagesUseOnlyNonemptySections() async throws {

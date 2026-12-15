@@ -8,6 +8,13 @@ Notable RelayBar changes are recorded here. Released sections from 2.0.0 Beta 1 
 - Mobile readers can annotate passages on a host and exchange comments with the Mac reader through the same version 1 files. The mobile comments list shows source lines and replies together and groups resolved comments under one disclosure.
 - Mobile sorts equal timestamps by name and shows recovery instructions for recognized connection failures.
 
+## [RelayBar 2.0.1](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) - 2026-12-15
+
+- Open **Screen** in its own window. Switch to Files or another app without losing an unfinished login.
+- Use **Mac User** with Mac Screen Sharing over an SSH forward, or choose **VNC Password**. Turn off **Save in Keychain** for a one-time login.
+- Open Amazon DCV desktops in your browser or the DCV client.
+- Type an SSH alias, `user@host` or `host:/path` to open your first remote folder. Pin local and remote folders for quick access from Files and Open Quickly.
+
 ## [RelayBar 2.0.0](https://github.com/lx2026/RelayBar/releases/tag/v2.0.0) - 2026-12-13
 
 Requires macOS 14 or later on Apple silicon or Intel.

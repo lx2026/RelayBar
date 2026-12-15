@@ -158,6 +158,9 @@ import Foundation
     self.mutations = mutations; self.transfers = transfers; self.review = review
   }
   func catalog() async throws(HostError) -> HostCatalog { try await catalogs.catalog() }
+  func connectHost(_ target: HostTarget, folder: String?) async throws(HostError) -> (HostLocation, HostListing) {
+    throw HostError("Connection unavailable")
+  }
   func addHost(name: String, sshHost: String) async throws(HostError) -> HostSource { try await catalogs.addHost(name: name, sshHost: sshHost) }
   func removeHost(sourceID: String) async throws(HostError) { try await catalogs.removeHost(sourceID: sourceID) }
   func recordOpen(sourceID: String, path: String) async throws(HostError) { try await catalogs.recordOpen(sourceID: sourceID, path: path) }

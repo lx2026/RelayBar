@@ -47,6 +47,58 @@ import XCTest
             broker.stop()
         }
     }
+    func testFailedFirstListingDoesNotSaveTheHost() async throws {
+        let (broker, _, _, _) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let before = try session.catalog()
+        let failure = await message {
+            try await session.connectHost(.address("unavailable.invalid", name: ""), folder: "/failure")
+        }
+        XCTAssertEqual(failure, "Fixture folder unavailable")
+        XCTAssertEqual(try session.catalog().sources, before.sources)
+        XCTAssertTrue(try session.catalog().locations.isEmpty)
+    }
+
+    func testFirstListingRejectsAmbiguousEntriesAndDoesNotResurrectARemovedHost() async throws {
+        let (broker, catalog, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let before = try session.catalog()
+        service.extraNames = ["a.jpg"]
+        await assertRefused("duplicate entries") {
+            try await session.connectHost(.address("unlisted.invalid", name: ""), folder: "/docs")
+        }
+        XCTAssertEqual(try session.catalog().sources, before.sources)
+
+        let saved = try XCTUnwrap(catalog.servers(from: []).first)
+        service.extraNames = []
+        service.afterListing = { _ in
+            await MainActor.run { catalog.removeSavedServer(id: saved.id) }
+        }
+        await assertRefused("removed during listing") {
+            try await session.connectHost(.address(saved.sshHost, name: ""), folder: "/docs")
+        }
+        XCTAssertTrue(try session.catalog().sources.isEmpty)
+        XCTAssertTrue(try session.catalog().locations.isEmpty)
+    }
+
+    func testOpeningAForwardingSuggestionPreservesItsSSHArguments() async throws {
+        let profile = Tunnel(name: "Lab", localPort: 8080, destinationHost: "localhost", destinationPort: 80,
+                             sshHost: "lab.invalid", additionalArguments: ["-p", "2222"])
+        let service = BrokerServiceFixture()
+        let broker = RemoteFileBroker(catalog: RemoteServerCatalog(), tunnels: { [profile] }, makeService: { service })
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let choice = try XCTUnwrap(try session.catalog().sources.first)
+        XCTAssertNil(service.listedServer)
+        let (location, _) = try await session.connectHost(.known(choice), folder: "/docs")
+        XCTAssertEqual(service.listedServer?.additionalArguments, ["-p", "2222"])
+        XCTAssertEqual(service.listedServer?.sshHost, "lab.invalid")
+        XCTAssertEqual(location.source, choice)
+        XCTAssertTrue(try session.catalog().removableSources.isEmpty)
+    }
+
     func testReviewRootBelongsToTheOpeningSession() async throws {
         let (broker, _, _, service) = try fixture()
         defer { broker.stop() }
@@ -374,6 +426,7 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
     var batches: [[HostAssetInput]] = []
     /// Files listed beside `a.jpg`, and the one file an archive is expected to name.
     var extraNames: [String] = []
+    var listedServer: RemoteServer?
     var archivedName = "a.jpg"
     /// A listing of `/cancelled` waits here until it is cancelled.
     var waiting = false
@@ -406,6 +459,7 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
         return result
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
+        listedServer = server
         if path == "/failure" { throw HostError("Fixture folder unavailable") }
         if path == "/workplace" { throw HostError("Linked directory", resolvedFolder: "/projects") }
         if path == "/cancelled" {

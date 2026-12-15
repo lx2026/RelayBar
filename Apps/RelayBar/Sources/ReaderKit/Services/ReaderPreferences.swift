@@ -30,6 +30,7 @@ struct ReaderPreferenceDocument: Codable, Equatable {
     }
 
     var recentFiles: [String: [String]] = [:]
+    var folderPins: [FolderPin] = []
     /// The `recentFiles` key of the library last on show; the start page lists it first.
     var lastLibrary: String?
     var display = ReaderPreferenceValues()
@@ -90,7 +91,7 @@ struct ReaderPreferenceDocument: Codable, Equatable {
 
 extension ReaderPreferenceDocument {
     private enum CodingKeys: String, CodingKey {
-        case recentFiles, lastLibrary, display, previews, pluginSettings, importedDocumentLayouts
+        case recentFiles, folderPins, lastLibrary, display, previews, pluginSettings, importedDocumentLayouts
     }
 
     /// Reads every key as before. A missing `recentFiles` or `lastLibrary` takes its default, and a key the reader does
@@ -99,6 +100,7 @@ extension ReaderPreferenceDocument {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         recentFiles = try container.decodeIfPresent([String: [String]].self, forKey: .recentFiles) ?? [:]
+        folderPins = try container.decodeIfPresent([FolderPin].self, forKey: .folderPins) ?? []
         lastLibrary = try container.decodeIfPresent(String.self, forKey: .lastLibrary)
         display = try container.decode(ReaderPreferenceValues.self, forKey: .display)
         pluginSettings = try container.decodeIfPresent(PluginSettings.self, forKey: .pluginSettings) ?? PluginSettings()
@@ -114,6 +116,7 @@ extension ReaderPreferenceDocument {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(recentFiles, forKey: .recentFiles)
+        if !folderPins.isEmpty { try container.encode(folderPins, forKey: .folderPins) }
         try container.encodeIfPresent(lastLibrary, forKey: .lastLibrary)
         try container.encode(display, forKey: .display)
         try container.encode([String: Preview](), forKey: .previews)

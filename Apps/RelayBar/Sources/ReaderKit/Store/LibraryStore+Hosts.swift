@@ -36,6 +36,12 @@ extension LibraryStore {
     do {
       let feature = try await previews.connectLibrary()
       try await feature.removeHost(source)
+      try updateFolderPins { pins in
+        pins.removeAll { pin in
+          if case .remote(let host, _) = pin { return host == source.id }
+          return false
+        }
+      }
     } catch { if !isClosing { errorMessage = error.localizedDescription } }
     await refreshRemoteLocations()
   }

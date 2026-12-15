@@ -1,4 +1,6 @@
+import CommonCrypto
 import Composition
+import CryptoKit
 import CoreGraphics
 import SwiftUI
 import XCTest
@@ -30,6 +32,39 @@ private actor Peer {
     func display(_ bytes: Data) { frames.append(bytes) }
 }
 
+@MainActor private final class TestLogins: VNCLoginStore {
+    var saved: [(UInt16, String?)] = []
+    var locked = false
+    func ports() -> [UInt16] { saved.map { $0.0 } }
+    func password(for port: UInt16) throws -> String? {
+        if locked { throw VNCError.ended }
+        return saved.first { $0.0 == port }?.1
+    }
+    func remember(port: UInt16, password: String?) throws {
+        if locked { throw VNCError.ended }
+        saved.insert((port, password), at: 0)
+    }
+    func forget(port: UInt16) { saved.removeAll { $0.0 == port } }
+}
+
+@MainActor private final class ForwardLogins: ScreenLoginStore {
+    var saved: [Bool: (ScreenAccount, String)] = [:]
+    var writes = 0
+    var reads = 0
+    var changedHost = false
+    func savedAccount(macUser: Bool) -> ScreenAccount? { saved[macUser]?.0 }
+    func password(for account: ScreenAccount) throws -> String {
+        reads += 1
+        guard !changedHost, let login = saved[account.macUser], account == login.0 else { throw VNCError.rejected }
+        return login.1
+    }
+    func save(_ password: String, for account: ScreenAccount) {
+        saved[account.macUser] = (account, password)
+        writes += 1
+    }
+    func forget(macUser: Bool) { saved[macUser] = nil }
+}
+
 final class VNCSessionTests: XCTestCase {
     private let banner = Data("RFB 003.008\n".utf8)
     private let desktop = Data([0, 2, 0, 1]) + Data(count: 20)
@@ -37,12 +72,12 @@ final class VNCSessionTests: XCTestCase {
     private let raw = Data([0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0])
     private var welcome: Data { banner + Data([1, 1, 0, 0, 0, 0]) + desktop }
 
-    private func play(_ bytes: Data, fragment: Int = 1, password: String = "",
+    private func play(_ bytes: Data, fragment: Int = 1, password: String = "", macUser: String? = nil,
                       expecting error: VNCError = .ended) async throws -> Peer {
         let peer = Peer(bytes, fragment: fragment)
         let stream = ServerStream(read: { await peer.read() }, write: { await peer.write($0) })
         do {
-            try await VNCSession.watch(stream, password: password,
+            try await VNCSession.watch(stream, password: password, macUser: macUser,
                                        layout: { await peer.record($0) }, clipboard: { await peer.copy($0) }) { image in
                 let pixels = try XCTUnwrap(image.dataProvider?.data)
                 await peer.display(pixels as Data)
@@ -53,6 +88,222 @@ final class VNCSessionTests: XCTestCase {
         }
         return peer
     }
+
+    #if os(macOS)
+    @MainActor
+    func testForwardPasswordsFollowTheFirstFrameAndLoginMethod() async throws {
+        let logins = ForwardLogins()
+        let monitor = VNCMonitor()
+        let mac = try macOffer()
+        let accepted = mac + Data(count: 4) + desktop
+        let rejected = mac + Data([0, 0, 0, 1])
+        let frame = update + raw + Data(count: 8)
+        let classic = banner + Data([1, 2]) + Data(count: 20) + desktop + frame
+        func run(_ bytes: Data, _ password: String, username: String? = "reader",
+                 remember: Bool = true, saved: Bool = false) async throws {
+            let peer = Peer(bytes, fragment: 1024)
+            let connection = ServerConnection(host: "fixture", fixedPort: 5901) { _, use in
+                try await use(ServerStream(read: { await peer.read() }, write: { await peer.write($0) }))
+            }
+            monitor.start()
+            let id = try XCTUnwrap(monitor.attempt)
+            await monitor.run(connection, port: 5901, password: password, macUser: username, id: id,
+                              remember: remember, screenStore: logins, useSaved: saved)
+            if logins.changedHost {
+                let sent = await peer.sent
+                XCTAssertTrue(sent.isEmpty)
+                XCTAssertEqual(monitor.issue, VNCError.savedLoginUnavailable.errorDescription)
+            }
+        }
+        try await run(accepted, "incomplete")
+        try await run(rejected, "refused")
+        try await run(welcome + frame, "not used", username: nil)
+        XCTAssertTrue(logins.saved.isEmpty)
+        try await run(accepted + frame + frame, "first-password")
+        XCTAssertEqual(logins.writes, 1)
+        try await run(rejected, "wrong", remember: false)
+        XCTAssertEqual(logins.saved[true]?.1, "first-password")
+        try await run(classic, "classic", username: nil)
+        try await run(accepted + frame, "", saved: true)
+        XCTAssertEqual(logins.reads, 1)
+        XCTAssertEqual(logins.writes, 2)
+        logins.changedHost = true
+        try await run(accepted + frame, "", saved: true)
+        logins.changedHost = false
+        try await run(accepted + frame, "replacement")
+        XCTAssertEqual(logins.saved[true]?.1, "replacement")
+        try await run(accepted + frame, "use-once", remember: false)
+        XCTAssertEqual(logins.saved[true]?.1, "replacement")
+        logins.forget(macUser: true)
+        XCTAssertNil(logins.saved[true])
+        XCTAssertEqual(logins.saved[false]?.1, "classic")
+    }
+
+    @MainActor
+    func testForwardFormRecallsAccountWithoutFillingTheSecret() {
+        let logins = ForwardLogins()
+        logins.save("fixture", for: ScreenAccount(username: "reader"))
+        var form = VNCLoginForm()
+        form.selectMacUser(true, suggestedUser: "ssh-account")
+        form.openScreen(logins)
+        XCTAssertEqual(form.username, "reader")
+        XCTAssertTrue(form.useSaved && form.valid)
+        XCTAssertEqual(form.password, "")
+        XCTAssertEqual(logins.reads, 0)
+        form.username = "other"
+        XCTAssertFalse(form.useSaved || form.valid)
+        form.openScreen(logins)
+        form.password = "another"
+        XCTAssertFalse(form.useSaved)
+        form.openScreen(logins, retrying: true)
+        XCTAssertFalse(form.useSaved || form.valid)
+        form.openScreen(logins)
+        form.selectMacUser(false)
+        form.openScreen(logins)
+        XCTAssertNil(form.savedAccount)
+        XCTAssertFalse(form.useSaved)
+        form.selectMacUser(true)
+        form.openScreen(logins)
+        form.forgetScreen(logins)
+        XCTAssertTrue(logins.saved.isEmpty)
+        XCTAssertFalse(form.useSaved || form.remember || form.valid)
+    }
+
+    // Server chooses the synthetic private exponent 1, so the client public value is
+    // also the shared secret. This lets the peer independently open the wire reply.
+    private func macOffer(large: Bool = false) throws -> Data {
+        let group2 = """
+        ///////////JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0/h
+        NW1tUcJF5IW1dmJefsb0TELppjftawv/XLb0Brft7jhr+1qJn6WunyQRfEsf5kkoZlHs5lOB//////////8=
+        """
+        let group16 = """
+        ///////////JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0/h
+        NW1tUcJF5IW1dmJefsb0TELppjftawv/XLb0Brft7jhr+1qJn6WunyQRfEsf5kkoZlHs5Fs9wgB8uKFjvwWY2kg2
+        HFXTmmkWP6j9JM9fg2VdI9yjrZYcYvNWIIVSu57VKQdwlpZtZww1Tkq8mATxdGwIyhghfDKQXkYuNs474553LBgO
+        hgObJ4Oi7Aeij7XFXfBvTFLJ3ivL9pVYFxg5lUl86pVq5RXSJhiY+gUQFXKOWoqqxC2tMxcNBFB6M6hVIavfHLpk
+        7PuFBFjb7wqK6nFXXQYMfbOXD4Wm4eTHq/WujNsJM9cejJTgSiVhnc7j0iYa0u5r8S/6BtmKCGTYdgJzPshqZFIf
+        KxgXeyAMu+EXV3phXWx3CYjAutlG4gjiT6B05asxQ9tb/OD9EI5LgtEgqSEIARpyPBKnh+bXiHGaEL26WyaZwycY
+        avTiPBqUaDS2FQvaJYPpyirUTOjbu8LbBN6O+S6O/BQfvsqmKHxZR05rwF2ZspZPoJDDoiM7oYZRW+ftH2EpcM7i
+        16+4G912IXBIHNAGkSfVsFqpk7TqmI2P3cGG/7fckKbAj030Nck0BjGZ//////////8=
+        """
+        let prime = try XCTUnwrap(Data(base64Encoded: large ? group16 : group2, options: .ignoreUnknownCharacters))
+        let generator: UInt8 = large ? 5 : 2
+        let header = Data("RFB 003.889\n".utf8) + Data([2, 2, 30, 0, generator])
+        let width = Data([UInt8(prime.count >> 8), UInt8(truncatingIfNeeded: prime.count)])
+        return header + width + prime + Data(count: prime.count - 1) + Data([generator])
+    }
+
+    func testMacUserExchangeAndFirstFrame() async throws {
+        let name = "reader"
+        let password = "longer-than-eight-🔑"
+        for large in [false, true] {
+            var bytes = try macOffer(large: large) + Data(count: 4) + desktop
+            bytes += update + raw + Data(count: 8)
+            let peer = try await play(bytes, fragment: large ? 4096 : 1, password: password, macUser: name)
+            let sent = await peer.sent
+            XCTAssertEqual(Array(sent.prefix(2)), [banner, Data([30])])
+            let reply = try XCTUnwrap(sent.dropFirst(2).first)
+            XCTAssertEqual(reply.count, large ? 640 : 256)
+            let key = Array(Insecure.MD5.hash(data: reply.dropFirst(128)))
+            var plain = [UInt8](repeating: 0, count: 128)
+            var length = 0
+            let status = reply.withUnsafeBytes { bytes in
+                CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode),
+                        key, key.count, nil, bytes.baseAddress, 128, &plain, 128, &length)
+            }
+            XCTAssertEqual(status, CCCryptorStatus(kCCSuccess))
+            XCTAssertEqual(length, 128)
+            XCTAssertEqual(Array(plain.prefix(name.utf8.count + 1)), Array(name.utf8) + [0])
+            XCTAssertEqual(Array(plain.dropFirst(64).prefix(password.utf8.count + 1)), Array(password.utf8) + [0])
+            let frames = await peer.frames
+            XCTAssertEqual(frames.count, 1)
+        }
+    }
+
+    func testMacUserRefusalsAndNoFallback() async throws {
+        for offer in [banner + Data([2, 1, 2]), Data("RFB 003.003\n".utf8) + Data([0, 0, 0, 2])] {
+            let peer = try await play(offer, password: "fixture", macUser: "reader", expecting: .macUserUnavailable)
+            let sent = await peer.sent
+            XCTAssertEqual(sent.count, 1)
+        }
+        _ = try await play(banner + Data([1, 30]), password: "classic", expecting: .macUserRequired)
+        _ = try await play(banner + Data([2, 1, 30]), expecting: .macUserRequired)
+        let offer = try macOffer()
+        _ = try await play(offer + Data([0, 0, 0, 1]), password: "fixture", macUser: "user", expecting: .macRejected)
+        let badGenerator = banner + Data([1, 30, 0, 1, 0, 128])
+        let badWidth = banner + Data([1, 30, 0, 2, 2, 1])
+        let badKey = Data(offer.dropLast()) + Data([1])
+        let badPrime = banner + Data([1, 30, 0, 2, 0, 128]) + Data(count: 256)
+        for invalid in [badGenerator, badWidth, badKey, badPrime] {
+            let peer = try await play(invalid, password: "fixture", macUser: "user", expecting: .invalid)
+            let sent = await peer.sent
+            XCTAssertEqual(sent, [banner, Data([30])])
+        }
+        for invalid in ["", "a\0b", String(repeating: "é", count: 32)] {
+            _ = try await play(offer, password: invalid, macUser: "reader", expecting: .macCredentials)
+            _ = try await play(offer, password: "fixture", macUser: invalid, expecting: .macCredentials)
+        }
+    }
+
+    @MainActor
+    func testMacUserPromptAndRejectionDoNotRetryOrSave() async throws {
+        let monitor = VNCMonitor()
+        let logins = TestLogins()
+        for username: String? in [nil, "reader"] {
+            let bytes = try macOffer() + Data([0, 0, 0, 1])
+            let peer = Peer(bytes, fragment: 47)
+            let connection = ServerConnection(host: "fixture") { _, use in
+                try await use(ServerStream(read: { await peer.read() }, write: { await peer.write($0) }))
+            }
+            monitor.start()
+            let id = try XCTUnwrap(monitor.attempt)
+            await monitor.run(connection, port: 5901, password: username == nil ? "" : "fixture",
+                              macUser: username, id: id, store: logins, remember: true)
+            XCTAssertNil(monitor.attempt)
+            XCTAssertFalse(monitor.ready)
+            XCTAssertTrue(logins.saved.isEmpty)
+            XCTAssertEqual(monitor.requiresMacUser, username == nil)
+            let expected = username == nil ? VNCError.macUserRequired : .macRejected
+            XCTAssertEqual(monitor.issue, expected.errorDescription)
+        }
+    }
+
+    func testMacUserCancellationBeforeResponse() async throws {
+        let peer = Peer(try macOffer(), fragment: 1024)
+        let stream = ServerStream(read: { await peer.read() }, write: { packet in
+            await peer.write(packet)
+            if packet == Data([30]) { withUnsafeCurrentTask { $0?.cancel() } }
+        })
+        let task = Task {
+            try await VNCSession.watch(stream, password: "fixture", macUser: "reader") { _ in }
+        }
+        do { try await task.value; XCTFail("Expected cancellation") } catch is CancellationError {}
+        let sent = await peer.sent
+        XCTAssertEqual(sent, [banner, Data([30])])
+    }
+
+    @MainActor
+    func testMacUserFormKeepsAccountSecretsSeparate() throws {
+        let logins = TestLogins()
+        try logins.remember(port: 5900, password: "classic")
+        var form = VNCLoginForm()
+        form.open(logins, retrying: false)
+        form.selectMacUser(true, suggestedUser: "reader")
+        XCTAssertEqual(form.account, "reader")
+        XCTAssertFalse(form.valid)
+        XCTAssertFalse(form.remember)
+        XCTAssertEqual(form.password, "")
+        form.password = "mac"
+        XCTAssertTrue(form.valid)
+        form.selectMacUser(false)
+        XCTAssertEqual(form.password, "")
+        XCTAssertNil(form.account)
+        form.select("5900", store: logins)
+        XCTAssertNil(form.account)
+        XCTAssertEqual(form.password, "classic")
+    }
+
+    #endif
 
     func testFragmentedDesktopIncrementalUpdateAndResize() async throws {
         let pixels = Data([1, 2, 3, 0, 4, 5, 6, 0])
@@ -161,6 +412,70 @@ final class VNCSessionTests: XCTestCase {
             XCTAssertEqual(last[offset + 1919 * 4], 5)
         }
         XCTAssertEqual(frames.first?[4 * 1920 * 4 + 4], 5)
+    }
+
+    @MainActor
+    func testSaveOnlyAnAcceptedLoginThatDisplaysADesktop() async throws {
+        let logins = TestLogins()
+        let monitor = VNCMonitor()
+        let challenge = banner + Data([1, 2]) + Data(count: 16)
+        let authenticated = challenge + Data(count: 4) + desktop
+        let pixels = update + raw + Data(count: 8)
+        func run(_ bytes: Data, remember: Bool = true) async throws {
+            let peer = Peer(bytes, fragment: 1024)
+            let connection = ServerConnection(host: "fixture") { _, use in
+                try await use(ServerStream(read: { await peer.read() }, write: { await peer.write($0) }))
+            }
+            monitor.start()
+            let attempt = try XCTUnwrap(monitor.attempt)
+            await monitor.run(connection, port: 5904, password: "test", id: attempt,
+                              store: logins, remember: remember)
+        }
+        try await run(challenge + Data([0, 0, 0, 1]))
+        try await run(authenticated)
+        XCTAssertTrue(logins.saved.isEmpty)
+        try await run(authenticated + pixels + pixels)
+        XCTAssertEqual(logins.ports(), [5904])
+        XCTAssertEqual(try logins.password(for: 5904), "test")
+        try await run(challenge + Data([0, 0, 0, 1]), remember: false)
+        XCTAssertEqual(logins.ports(), [5904])
+        try await run(authenticated + pixels, remember: false)
+        XCTAssertTrue(logins.saved.isEmpty)
+        try await run(welcome + pixels)
+        XCTAssertEqual(logins.ports(), [5904])
+        XCTAssertNil(try logins.password(for: 5904))
+        logins.locked = true
+        try await run(authenticated + pixels)
+        XCTAssertTrue(monitor.storageFailed)
+    }
+
+    @MainActor
+    func testReopenSwitchRetryAndForget() throws {
+        let logins = TestLogins()
+        try logins.remember(port: 5901, password: "first")
+        try logins.remember(port: 5903, password: "second")
+        var form = VNCLoginForm()
+        form.open(logins, retrying: false)
+        XCTAssertEqual(form.portText, "5903")
+        XCTAssertEqual(form.password, "second")
+        XCTAssertTrue(form.filledFromKeychain)
+        form.password = "replacement"
+        XCTAssertFalse(form.filledFromKeychain)
+        form.select("590", store: logins)
+        XCTAssertEqual(form.password, "")
+        form.select("5901", store: logins)
+        XCTAssertEqual(form.password, "first")
+        form.open(logins, retrying: true)
+        XCTAssertEqual(form.password, "")
+        XCTAssertFalse(form.filledFromKeychain)
+        logins.locked = true
+        form.select("5903", store: logins)
+        XCTAssertNotNil(form.notice)
+        XCTAssertEqual(form.password, "")
+        logins.locked = false
+        form.forget(5903, store: logins)
+        XCTAssertEqual(logins.ports(), [5901])
+        XCTAssertFalse(form.remember)
     }
 
     @MainActor

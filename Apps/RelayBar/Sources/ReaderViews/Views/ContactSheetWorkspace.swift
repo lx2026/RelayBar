@@ -260,6 +260,8 @@ struct NativeContactSheet: NSViewRepresentable {
     guard let grid = coordinator.grid else { return }
     let photos = store.visiblePhotos
     let folders = store.gridFolders
+    // AppKit configures the visible cells outside SwiftUI observation. Pins can change without a new listing.
+    if !folders.isEmpty { _ = store.folderPinsRevision }
     coordinator.synchronizing = true
     let scope = store.gridScopeKey
     if scope != coordinator.scopeKey {
@@ -422,7 +424,7 @@ struct NativeContactSheet: NSViewRepresentable {
     private func configure(_ cell: MediaCell?, at index: Int) {
       guard let cell else { return }
       if folders.indices.contains(index) {
-        cell.configureFolder(folders[index], active: isActive(index))
+        cell.configureFolder(folders[index], active: isActive(index), store: store)
       } else if photos.indices.contains(index - offset) {
         let photo = photos[index - offset]
         cell.configure(photo, favorite: store.isFavorite(photo), changed: store.isChanged(photo), active: isActive(index),
@@ -684,7 +686,7 @@ struct NativeContactSheet: NSViewRepresentable {
   override var focusRingMaskBounds: NSRect { bounds }
 }
 
-@MainActor private final class MediaCell: NSCollectionViewItem {
+@MainActor final class MediaCell: NSCollectionViewItem {
   static let identifier = NSUserInterfaceItemIdentifier("ReaderMediaCell")
   private var task: Task<Void, Never>?
   private var contentID: String?
@@ -711,7 +713,7 @@ struct NativeContactSheet: NSViewRepresentable {
     let session = previewSession; previewSession = nil; session?.invalidate()
     if let session { Task { await session.close() } }
   }
-  func configureFolder(_ tile: FolderTile, active: Bool) {
+  func configureFolder(_ tile: FolderTile, active: Bool, store: LibraryStore) {
     renderedPhoto = nil
     if contentID != nil || card.kind != .folder {
       cancelLoad(); contentID = nil; loadedPixels = 0
@@ -719,7 +721,7 @@ struct NativeContactSheet: NSViewRepresentable {
     }
     card.kind = .folder
     card.title = tile.name
-    card.favorite = false
+    card.favorite = store.isFolderPinned(tile.path)
     card.changed = false
     card.chip = nil
     card.marker = nil
@@ -727,9 +729,14 @@ struct NativeContactSheet: NSViewRepresentable {
     card.active = active
     card.setAccessibilityLabel("\(tile.name), folder")
     card.toolTip = tile.path
+    card.folderActions = { [weak store] in
+      guard let store else { return [] }
+      return RowAction.actions(LibraryActionHost(store: store, surface: .grid), path: tile.path)
+    }
   }
   func configure(_ photo: PhotoItem, favorite: Bool, changed: Bool, active: Bool, selecting: Bool, pixelSize: Int,
                  previews: ReaderComposition, companion: String?, cacheImage: Bool = true) {
+    card.folderActions = nil
     let settingsID = previews.settingsID(for: photo)
     let drawsPage = previews.drawsPageTile(photo)
     let glyph = previews.drawsGlyphTile(photo)
@@ -849,6 +856,20 @@ struct NativeContactSheet: NSViewRepresentable {
   let check = NSButton(checkboxWithTitle: "", target: nil, action: nil)
   var onActivate: (() -> Void)?
   var onToggle: (() -> Void)?
+  var folderActions: (() -> [RowAction])?
+  override func menu(for event: NSEvent) -> NSMenu? {
+    guard let folderActions else { return super.menu(for: event) }
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    for action in folderActions() { action.add(to: menu) }
+    return menu
+  }
+  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+    guard let folderActions else { return super.accessibilityCustomActions() }
+    return folderActions().filter(\.enabled).map { action in
+      NSAccessibilityCustomAction(name: action.title) { action.run(); return true }
+    }
+  }
   var kind = Kind.media { didSet { if kind != oldValue { needsDisplay = true } } }
   var title = "" { didSet { if title != oldValue { needsDisplay = true } } }
   var favorite = false { didSet { if favorite != oldValue { needsDisplay = true } } }

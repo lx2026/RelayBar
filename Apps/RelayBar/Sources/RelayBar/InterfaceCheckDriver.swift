@@ -1,4 +1,5 @@
 import AppKit
+import Composition
 import Observation
 import ReaderKit
 import WebKit
@@ -107,7 +108,8 @@ final class InterfaceCheckDriver: NSObject {
         await remoteFilesWindowRows()
         await closeRow()
         await closedRows()
-        await serverViewerRows()
+        await screenShortcutRow()
+        await dcvRows()
         await keepAwakeRows()
         await finish()
     }
@@ -160,21 +162,135 @@ final class InterfaceCheckDriver: NSObject {
     }
 
     /// Use the installed plugin and window, with no real host or network access.
-    private func serverViewerRows() async {
-        let connection = ServerConnection(host: "viewer.invalid", fixedPort: 5900) { _, _ in
-            throw CocoaError(.featureUnsupported)
+    /// A saved, stopped screen must be reachable without starting SSH or using the owner's profiles.
+    private func screenShortcutRow() async {
+        guard let store = composition.store else { return }
+        let tunnel = Tunnel(name: "Studio", localPort: 5901, destinationHost: "localhost",
+                            destinationPort: 5900, sshHost: "viewer.invalid")
+        store.add(tunnel)
+        let menu = NSWindow(contentRect: NSRect(origin: .zero, size: RelayBarPopoverLayout.size),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        menu.isReleasedWhenClosed = false
+        menu.contentView = NSHostingView(rootView: RelayBarMenuContent(composition: composition))
+        menu.center()
+        menu.makeKeyAndOrderFront(nil)
+        defer {
+            composition.screenWindow.window?.close()
+            menu.close()
+            store.delete(tunnel)
         }
-        for viewer in composition.mountedPlugins.serverViewers {
-            let window = composition.serverViewerWindow.present(viewer, connection: connection,
-                name: "Interface check", shell: composition.environment.shell)
-            let ready = await wait(3) {
-                window.isKeyWindow && Self.accessibilityTexts(in: window).contains(connection.host)
-            }
-            report("closed", "\(viewer.title) shows the selected host", ready,
-                   ready ? "the viewer shows the test host before connecting" : "the host did not appear")
-            picture("server", viewer.id)
-            window.close()
+        let labels = ["Remote Files…", "Open Screen", "Quit RelayBar"]
+        let ready = await wait(3) {
+            labels.allSatisfy { Self.elementFrame(labelled: $0, in: menu) != nil }
         }
+        picture("server", "shortcuts")
+        if let frame = Self.elementFrame(labelled: "Open Screen", in: menu) {
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: menu)
+        }
+        let desktop = composition.screenWindow
+        let opened = await wait(3) {
+            guard let window = desktop.window, window.isKeyWindow else { return false }
+            return Self.elementFrame(labelled: "Search desktops", in: window) != nil
+                && Self.elementFrame(labelled: "Mac username", in: window) != nil
+        }
+        let valid = ready && opened && store.phase(for: tunnel) == .stopped
+            && Self.elementFrame(labelled: "Open Amazon DCV", in: menu) == nil
+        report("closed", "Screen opens on a stopped forward", valid,
+               valid ? "One Screen action, SSH stayed stopped" : "shortcut or login window missing")
+        guard let window = desktop.window, let model = desktop.workspace else { return }
+        let fields = Self.elementFrame(labelled: "Mac password", in: window) != nil
+            && Self.elementFrame(labelled: "Save in Keychain", in: window) != nil
+        report("closed", "Mac User sign-in", fields,
+               fields ? "username and secure password available" : "missing Mac login fields")
+        picture("server", "mac-user")
+        model.query = "Studio"
+        ScreenEffects.minimize(window)
+        let minimized = await wait(3) { window.isMiniaturized }
+        menu.makeKeyAndOrderFront(nil)
+        if let frame = Self.elementFrame(labelled: "Open Screen", in: menu) {
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: menu)
+        }
+        let raised = await wait(3) {
+            minimized && window.isKeyWindow && !window.isMiniaturized && desktop.workspace === model && model.query == "Studio"
+        }
+        report("closed", "Screen returns to the same window", raised,
+               raised ? "search retained" : "lost Screen state")
+        await screenLoginRow(tunnel, store: store)
+    }
+
+    /// The isolated copy has no login Keychain. Exercise the real form with a
+    /// local account fixture. ScreenLoginTests exercise Security and live SSH.
+    @MainActor private final class LoginFixture: ScreenLoginStore {
+        var account: ScreenAccount?
+        func savedAccount(macUser: Bool) -> ScreenAccount? { macUser ? account : nil }
+        func password(for account: ScreenAccount) throws -> String { throw CancellationError() }
+        func save(_ password: String, for account: ScreenAccount) throws { throw CancellationError() }
+        func forget(macUser: Bool) { if macUser { account = nil } }
+    }
+
+    private func screenLoginRow(_ tunnel: Tunnel, store: TunnelStore) async {
+        let desktop = composition.screenWindow
+        guard let source = desktop.workspace?.source as? ForwardDesktops, let route = source.current else {
+            report("closed", "Screen recalls the saved account", false, "no selected forward")
+            return
+        }
+        let logins = LoginFixture()
+        let username = "studio-reader"
+        logins.account = ScreenAccount(username: username)
+        source.makeLogins = { _, _ in logins }
+        source.edit(route)
+        source.select(.forward(route))
+        let recalled = await wait(3) {
+            guard let window = desktop.window, window.isKeyWindow else { return false }
+            let fields = Self.views(in: window.contentView).compactMap { $0 as? NSTextField }
+            return fields.contains { $0.stringValue == username }
+                && Self.elementFrame(labelled: "Save in Keychain", in: window) == nil
+                && Self.elementFrame(labelled: "Forget saved login", in: window) != nil
+        }
+        let stopped = store.phase(for: tunnel) == .stopped
+        report("closed", "Screen recalls the saved account", recalled && stopped,
+               recalled && stopped ? "fixture account shown, SSH stayed stopped" : "unexpected account or SSH state")
+        picture("server", "saved-login")
+        if let window = desktop.window, let frame = Self.elementFrame(labelled: "Forget saved login", in: window) {
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+        }
+        let removed = await wait(3) {
+            guard let window = desktop.window, logins.account == nil else { return false }
+            return Self.elementFrame(labelled: "Forget saved login", in: window) == nil
+                && Self.elementFrame(labelled: "Save in Keychain", in: window) != nil
+        }
+        report("closed", "Forget saved login", removed, removed ? "fixture removed, save option restored" : "login still present")
+    }
+
+    /// Capture the outgoing URL without opening a client or server.
+    private func dcvRows() async {
+        let desktop = composition.screenWindow
+        let original = desktop.openURL
+        var requests: [URL] = []
+        desktop.openURL = { requests.append($0); return true }
+        defer { desktop.window?.close(); desktop.openURL = original }
+        composition.showScreen(provider: Plugin.dcv.id)
+        let ready = await wait(3) {
+            guard let window = desktop.window else { return false }
+            return window.isKeyWindow && Self.elementFrame(labelled: "DCV address", in: window) != nil
+        }
+        report("dcv", "DCV opens without a running tunnel", ready && requests.isEmpty,
+               ready ? "Screen shows DCV without connecting" : "missing DCV form")
+        guard let window = desktop.window, let form = (desktop.workspace?.source as? DCVDesktops)?.launcher else { return }
+        form.client = .browser
+        form.address = "gpu.example.invalid:8443#studio"
+        _ = await wait(3) {
+            Self.accessibilityTexts(in: window).contains(form.address)
+                && Self.elementFrame(labelled: "Open desktop", in: window) != nil
+        }
+        picture("dcv", "direct")
+        if let frame = Self.elementFrame(labelled: "Open desktop", in: window) {
+            click(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+        }
+        let sent = await wait(3) { desktop.window === window && requests.count == 1 }
+        let correct = sent && requests.first?.absoluteString == "https://gpu.example.invalid:8443/#studio"
+        report("dcv", "Open desktop hands off the session", correct,
+               correct ? "one HTTPS URL captured locally" : "unexpected or missing client request")
     }
 
     @objc private func fullScreenChanged(_ notification: Notification) {
@@ -233,14 +349,15 @@ final class InterfaceCheckDriver: NSObject {
             skip("opened", "status item shows the popover", statusItemMissing + Self.unreachable)
         }
         var clicked = false
+        let filesLabel = "Browse Remote Files…"
         if let shown, let root = shown.contentView {
-            let help = Self.accessibilityElements(root).filter { ($0.accessibilityLabel?() ?? nil) == "Remote Files…" }
+            let help = Self.accessibilityElements(root).filter { ($0.accessibilityLabel?() ?? nil) == filesLabel }
                 .compactMap { $0.accessibilityHelp?() ?? nil }
             let hint = Self.remoteFilesHint(help)
             report("opened", "Remote Files… has its hint", hint != nil,
                    hint ?? "its help reads \(help.isEmpty ? "nothing" : help.joined(separator: "; "))")
         }
-        if let shown, let frame = Self.elementFrame(labelled: "Remote Files…", in: shown) {
+        if let shown, let frame = Self.elementFrame(labelled: filesLabel, in: shown) {
             click(at: NSPoint(x: frame.midX, y: frame.midY), in: shown)
             clicked = await wait(8) { self.readerWindow?.isVisible == true }
             report("opened", "Remote Files… opens the file window", clicked,
@@ -276,6 +393,12 @@ final class InterfaceCheckDriver: NSObject {
             activate()
             _ = await wait(3) { window.isKeyWindow && NSApp.isActive }
         }
+        let ready = await wait(3) {
+            self.focused() == TypingGuard.quickOpenIdentifier.rawValue
+                && (self.editor()?.delegate as? NSTextField)?.placeholderString == "user@host or SSH alias"
+        }
+        report("opened", "first use focuses the SSH address", ready,
+               ready ? "ready to type a host" : "the address field does not have the focus")
     }
 
     /// The generated library, opened as Open Folder… would, with its Markdown document shown.
@@ -466,6 +589,7 @@ final class InterfaceCheckDriver: NSObject {
         }
 
         let folder = "Folder"
+        await folderPinRows(store, folder: folder)
         if let (outline, row, _) = treeRow(named: folder), let item = outline.item(atRow: row) {
             let down = String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!)
             await press(Press("⌘↓", down, 125), at: point, expect: "\(folder) expanded and shown",
@@ -480,6 +604,7 @@ final class InterfaceCheckDriver: NSObject {
             }
             await press(Press("⌘[", "[", 33), at: point, expect: "the folder opened before \(folder)",
                         named: "⌘[ goes back to the folder before", prepare: {
+                _ = await self.wait(3) { !store.isReadingFolder }
                 self.log("\(point) ⌘[: back steps \(store.backSteps), reading \(store.isReadingFolder), folder "
                     + "\"\(store.selectedFolderPath)\", scanning \(store.isScanning), subfolders \(store.isScanningSubfolders)")
             }) {
@@ -514,6 +639,25 @@ final class InterfaceCheckDriver: NSObject {
              + "draws in its own process; the tests cover it off screen")
         skip(point, "double-click a file with no preview", "unproven: the check's folder has no such file; the tests "
              + "cover it off screen")
+    }
+
+    private func folderPinRows(_ store: LibraryStore, folder: String) async {
+        func action(_ title: String) -> NSAccessibilityCustomAction? {
+            treeRow(named: folder)?.2.accessibilityCustomActions()?.first { $0.name == title }
+        }
+        let selected = store.selectionID, path = store.selectedFolderPath
+        let ran = action("Pin Folder")?.handler?() == true
+        let pinned = await wait(3) { action("Unpin Folder") != nil && store.isFolderPinned(folder) }
+        let rows = try? await store.quickOpenRows("")
+        let listed = rows?.filter { $0.title == folder && $0.section == "Pinned Folders" }.count == 1
+        let stayed = store.selectionID == selected && store.selectedFolderPath == path
+        report("files", "Pin Folder adds a shortcut without navigating", ran && pinned && listed && stayed,
+               "row changed: \(pinned), in Quick Open: \(listed), selection kept: \(stayed)")
+
+        let removed = action("Unpin Folder")?.handler?() == true
+        let unpinned = await wait(3) { action("Pin Folder") != nil && !store.isFolderPinned(folder) }
+        report("files", "Unpin Folder removes the shortcut", removed && unpinned,
+               "row offers Pin Folder again: \(unpinned)")
     }
 
     private func treeRow(named name: String) -> (NSOutlineView, Int, NSView)? { Self.treeRow(named: name, in: readerWindow) }
@@ -1378,6 +1522,13 @@ final class InterfaceCheckDriver: NSObject {
     static func elementFrame(labelled label: String, in window: NSWindow) -> NSRect? {
         guard let root = window.contentView else { return nil }
         return Self.accessibilityElements(root).first { ($0.accessibilityLabel?() ?? nil) == label }
+            .flatMap { $0.accessibilityFrame?() }
+    }
+
+    /// AppKit menu buttons can expose their description as AXHelp instead of AXLabel.
+    static func menuFrame(help: String, in window: NSWindow) -> NSRect? {
+        guard let root = window.contentView else { return nil }
+        return accessibilityElements(root).first { ($0.accessibilityHelp?() ?? nil) == help }
             .flatMap { $0.accessibilityFrame?() }
     }
 

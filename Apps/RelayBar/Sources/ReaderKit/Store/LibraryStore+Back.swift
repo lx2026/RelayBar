@@ -154,7 +154,12 @@ extension LibraryStore {
   func record(_ id: UUID) -> LibraryRootInfo? { try? previews.library.catalog?.record(id) }
   func reloadRecents() {
     guard let catalog = previews.library.catalog, catalog.isActive else { return }
-    do { recentFolders = try catalog.recents() }
+    do {
+      let ids = Set(folderPins.compactMap(\.localID))
+      let refreshPins = !ids.isEmpty || !pinnedLocalFolders.isEmpty
+      (recentFolders, pinnedLocalFolders) = try catalog.folders(pinned: ids)
+      if refreshPins { folderPinsRevision &+= 1 }
+    }
     catch { errorMessage = "Could not load folders: \(error.localizedDescription)" }
   }
   func metadataReaderChanged() {

@@ -230,7 +230,7 @@ struct FileTree: NSViewRepresentable {
         expansion = expanded
       }
       // Pins, the root row's actions and its progress are drawn by the cells; refresh them in place.
-      let state = "\(store.favorites.hashValue)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.canUpload)|\(store.remotePath)"
+      let state = "\(store.favorites.hashValue)|\(store.folderPinsRevision)|\(store.selectedFolderPath)|\(store.openedTimes.hashValue)|\(store.folderBaselines.hashValue)|\(store.isScanning || store.isScanningSubfolders)|\(store.isFileOperation)|\(store.canRefresh)|\(store.canUpload)|\(store.remotePath)"
       if state != decoration {
         decoration = state
         let rows = outline.rows(in: outline.visibleRect)
@@ -272,7 +272,7 @@ struct FileTree: NSViewRepresentable {
       let error = store.remoteFolders?.nodes[node.path]?.error ?? store.localFolders?.errors[node.path]
       let symbol = error != nil ? "exclamationmark.circle" : node.file?.facts.symbol ?? "folder"
       cell.configure(name: node.name, symbol: symbol, symbolDescription: error != nil ? "Retry" : node.file?.typeName ?? "Folder",
-                     isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? false,
+                     isRoot: node.isRoot, favorite: node.file.map(store.isFavorite) ?? store.isFolderPinned(node.path),
                      changed: node.file.map(store.isChanged) ?? false,
                      detail: node.file.map(LibraryStore.treeDetail))
       if node.isRoot {
@@ -291,31 +291,16 @@ struct FileTree: NSViewRepresentable {
     /// What a row offers in its right-click menu and as accessibility actions: the row's primary action first, Open,
     /// then the file actions at `.rowMenu` that show for its file or folder, such as Export Exact Copy… or Download
     /// Folder…, and Move to Trash or Delete.
-    struct RowAction {
-      let title: String
-      let enabled: Bool
-      let separatorBefore: Bool
-      let run: () -> Void
-    }
     func rowActions(_ node: Node) -> [RowAction] {
       guard !node.isHiddenRow else { return [] }
       let host = LibraryActionHost(store: store, row: node.file, surface: .list)
-      let menu = host.registry.rowMenu { host.context($0, folder: node.path) }
-      return ((menu.primary.map { [$0] } ?? []) + menu.items).map { item in
-        RowAction(title: item.action.title(item.context), enabled: item.action.isEnabled(item.context),
-                  separatorBefore: item.placement.separatorBefore) { item.action.start(item.context) }
-      }
+      return RowAction.actions(host, path: node.path)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
       menu.removeAllItems()
       menu.autoenablesItems = false
       guard let outline, outline.clickedRow >= 0, let node = outline.item(atRow: outline.clickedRow) as? Node else { return }
-      for action in rowActions(node) {
-        if action.separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
-        let item = ClosureMenuItem(title: action.title, action: action.run)
-        item.isEnabled = action.enabled
-        menu.addItem(item)
-      }
+      for action in rowActions(node) { action.add(to: menu) }
     }
     /// The action a key takes for the selected row, such as ⌘↓ to open it (Task 109) or ⌫ to delete it, by the
     /// actions' keys at `.fileList`. A key an action owns is taken even without a row it can act on.
@@ -580,6 +565,29 @@ private final class LibraryActionsButton: NSButton {
   @objc private func showMenu() {
     guard let menu else { return }
     ScreenEffects.popUp(menu, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+  }
+}
+
+/// The sidebar and folder tiles use the same commands for a row, including its accessibility actions.
+@MainActor struct RowAction {
+  let title: String
+  let enabled: Bool
+  let separatorBefore: Bool
+  let run: () -> Void
+
+  static func actions(_ host: LibraryActionHost, path: String) -> [RowAction] {
+    let menu = host.registry.rowMenu { host.context($0, folder: path) }
+    return ((menu.primary.map { [$0] } ?? []) + menu.items).map { item in
+      RowAction(title: item.action.title(item.context), enabled: item.action.isEnabled(item.context),
+                separatorBefore: item.placement.separatorBefore) { item.action.start(item.context) }
+    }
+  }
+
+  func add(to menu: NSMenu) {
+    if separatorBefore, !menu.items.isEmpty { menu.addItem(.separator()) }
+    let item = ClosureMenuItem(title: title, action: run)
+    item.isEnabled = enabled
+    menu.addItem(item)
   }
 }
 

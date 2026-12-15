@@ -1,3 +1,4 @@
+import DocumentReview
 import Foundation
 
 /// The reader's window can close while the reader goes on, as the separate reader app went on after its window closed.
@@ -39,7 +40,7 @@ extension LibraryStore {
     guard startPageCoversLibrary, let key = recentLibraryKey else { return false }
     switch library {
     case .local(let id): return !isRemote && id.uuidString == key
-    case .remote(let location): return isRemote && Self.remoteRecentKey(location) == key
+    case .remote(let location): return isRemote && Self.remoteRecentKey(location).isSamePath(key)
     }
   }
 }

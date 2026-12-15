@@ -4,7 +4,7 @@ import Foundation
 import ReaderCore
 import PreviewSupport
 
-/// One recent folder as the start page lists it, with the files last read in it.
+/// One recent or pinned folder as the start page lists it, with the files last read in it.
 public struct StartLibrary: Sendable {
   /// The folder's row: its name, its host and path or its abbreviated path, and how it opens.
   public let row: QuickOpenRow
@@ -18,6 +18,7 @@ public struct StartLibrary: Sendable {
   let prefix: String
   /// When the folder was last opened; nil when it is not known.
   var opened: Date?
+  var isRecent = true
 
   var isRemote: Bool { if case .remote = library { true } else { false } }
 }
@@ -25,7 +26,7 @@ public struct StartLibrary: Sendable {
 /// What the start page lists for the text in its field.
 public struct StartPageContent: Sendable {
   public var rows: [QuickOpenRow] = []
-  /// The first file row, or the first row when there is none.
+  /// The first match, starting with a pinned folder when one matches.
   public var firstSelection: String?
 }
 
@@ -64,7 +65,7 @@ public enum StartPage {
     return shown
   }
 
-  /// With an empty field: Recent Files (two from each folder, up to eight), four Recent Folders (all when `expanded`)
+  /// With an empty field: pinned folders, up to eight recent files, four recent folders (all when expanded)
   /// and six Recent Hosts with their count of recent paths. With text: every remembered file, folder and host that
   /// matches by Task 094's rule, best first within each section, and letters-in-order matches only while fewer than
   /// five names contain the text.
@@ -100,8 +101,10 @@ public enum StartPage {
     }
     if query == nil { files = Array(files.prefix(Self.files)) } else { files.sort(by: Row.order) }
 
+    let unpinned = libraries.filter { $0.row.pinOrder == nil }
+    let shown = query != nil || expanded ? unpinned : firstShown(unpinned)
     var folderRows: [Row] = []
-    for (order, library) in (query != nil || expanded ? libraries : firstShown(libraries)).enumerated() {
+    for (order, library) in shown.enumerated() {
       let rank = query.flatMap { library.row.prepared?.quickRank($0) }
       if query != nil && rank == nil { continue }
       var row = library.row
@@ -111,7 +114,7 @@ public enum StartPage {
       folderRows.append(row)
     }
     if query != nil { folderRows.sort(by: Row.order) }
-    if query == nil && libraries.count > folders {
+    if query == nil && unpinned.count > folders {
       folderRows.append(Row(id: "toggle-folders", title: expanded ? "Show Less" : "Show All Recent Folders…",
                             detail: "", section: "Recent Folders", symbol: "", destination: .toggleRecentFolders))
     }
@@ -123,7 +126,10 @@ public enum StartPage {
       if query != nil && rank == nil { continue }
       var row = Row(id: "host:" + source.id, title: source.name, detail: "", section: "Recent Hosts",
                     symbol: "server.rack", destination: .host(source), prepared: prepared, tier: rank ?? 0)
-      let paths = libraries.filter { if case .remote(let location) = $0.library { location.source.id == source.id } else { false } }
+      let paths = libraries.filter { library in
+        if case .remote(let location) = library.library { return library.isRecent && location.source.id == source.id }
+        return false
+      }
       row.lead = paths.isEmpty ? "" : paths.count == 1 ? "1 recent path" : "\(paths.count) recent paths"
       // A host with recent paths expands to list them under it, as in the Remote Files window (Task 109).
       let open = query == nil && expandedHosts.contains(source.id)
@@ -135,6 +141,7 @@ public enum StartPage {
           var nested = Row(id: "host-path:" + source.id + "\n" + location.id.uuidString, title: location.path, detail: "",
                            section: "Recent Hosts", symbol: "arrow.turn.down.right", destination: .remote(location))
           nested.nested = true
+          nested.pinOrder = library.row.pinOrder
           hostRows.append(nested)
         }
       }
@@ -142,10 +149,23 @@ public enum StartPage {
     }
 
     var result = StartPageContent()
-    result.rows = files + folderRows + hostRows
+    result.rows = pinnedRows(libraries, matching: query) + files + folderRows + hostRows
     if query != nil { result.rows = SearchMatching.quickMatches(result.rows, rank: \.tier) }
-    result.firstSelection = (result.rows.first { if case .recentFile = $0.destination { true } else { false } } ?? result.rows.first)?.id
+    result.firstSelection = result.rows.first?.id
     return result
+  }
+
+  static func pinnedRows(_ libraries: [StartLibrary], matching query: SearchMatching.Query?) -> [QuickOpenRow] {
+    libraries.compactMap { library -> QuickOpenRow? in
+      var row = library.row
+      guard let order = row.pinOrder else { return nil }
+      let rank = query.flatMap { row.prepared?.quickRank($0) }
+      if query != nil && rank == nil { return nil }
+      row.section = "Pinned Folders"
+      row.tier = rank ?? 0
+      row.recent = order
+      return row
+    }.sorted(by: QuickOpenRow.order)
   }
 }
 
@@ -230,25 +250,42 @@ extension LibraryStore {
     let preferences = previews.preferences.store
     let recent = preferences.isLoaded ? preferences.value.recentFiles : [:]
     let catalog = previews.library.catalog
-    var libraries = recentFolders.map { folder -> StartLibrary in
+    let pins = folderPins
+    let recentIDs = Set(recentFolders.map(\.id))
+    let local = recentFolders + pinnedLocalFolders.filter { !recentIDs.contains($0.id) }
+    var libraries = local.map { folder -> StartLibrary in
       let key = folder.id.uuidString
-      let remembered = files && folder.available ? catalog?.existingFiles(folder.id, paths: recent[key] ?? []) ?? [] : []
+      let isRecent = recentIDs.contains(folder.id)
+      let remembered = files && isRecent && folder.available ? catalog?.existingFiles(folder.id, paths: recent[key] ?? []) ?? [] : []
       let detail = folder.available ? ((folder.path ?? folder.parentPath) as NSString).abbreviatingWithTildeInPath
                                     : "Unavailable · locate folder"
       var row = QuickOpenRow(id: "recent:" + key, title: folder.name, detail: detail, section: "Recent Folders",
         symbol: folder.available ? "folder" : "folder.badge.questionmark", destination: .recent(folder.id), prepared: folder.searchName)
       row.unavailable = !folder.available
-      return StartLibrary(row: row, library: .local(folder.id), key: key, files: remembered, prefix: "", opened: folder.opened)
+      row.pinOrder = pins.firstIndex(of: .local(folder.id))
+      return StartLibrary(row: row, library: .local(folder.id), key: key, files: remembered, prefix: "", opened: folder.opened, isRecent: isRecent)
     }
     if startPageShowsRemote {
-      for (location, name, prepared) in quickLocations {
+      func append(_ location: HostLocation, name: String, prepared: SearchMatching.Candidate, isRecent: Bool) {
         let root = RemoteFolderIndex.normalize(location.path)
         let key = Self.remoteRecentKey(location)
         var row = QuickOpenRow(id: "remote:" + location.id.uuidString, title: name, detail: location.path,
           section: "Recent Folders", symbol: "folder", destination: .remote(location), prepared: prepared)
         row.host = location.source.name
-        libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: files ? recent[key] ?? [] : [],
-                                      prefix: root == "/" ? "/" : root + "/", opened: remoteOpened[location.id]))
+        row.pinOrder = pins.firstIndex(of: .remote(host: location.source.id, path: root))
+        libraries.append(StartLibrary(row: row, library: .remote(location), key: key, files: files && isRecent ? recent[key] ?? [] : [],
+                                      prefix: root == "/" ? "/" : root + "/", opened: remoteOpened[location.id], isRecent: isRecent))
+      }
+      for (location, name, prepared) in quickLocations {
+        append(location, name: name, prepared: prepared, isRecent: true)
+      }
+      let listed = Set(libraries.compactMap(\.row.pinOrder))
+      for (index, pin) in pins.enumerated() where !listed.contains(index) {
+        guard case .remote(let host, let path) = pin, let source = remoteHosts.first(where: { $0.id == host }),
+              RemoteFileRules.validPath(path), !ReaderReservedNames.isReserved(path: path) else { continue }
+        let name = (path as NSString).lastPathComponent
+        let location = HostLocation(id: RelayRemoteClient.rootID(host + ":" + path), source: source, path: path)
+        append(location, name: name, prepared: .init(name: name, path: name), isRecent: false)
       }
     }
     return StartPage.ordered(libraries, last: preferences.isLoaded ? preferences.value.lastLibrary : nil)

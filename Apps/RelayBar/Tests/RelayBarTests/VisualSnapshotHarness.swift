@@ -31,7 +31,7 @@ final class VisualSnapshotHarness: XCTestCase {
                 session.select(.display)
             }
             try capture(view: RelayBarRootView().environmentObject(fixture.store).environment(session)
-                .environment(\.serverViewerMenu, ServerViewerMenu(viewers: RelayBarComposition.plugins.serverViewers)),
+                .environment(\.screenMenu, ScreenMenu(providers: RelayBarComposition.plugins.screenProviders)),
                 appearance: appearance, assertHorizontalContainment: true,
                 to: outputDirectory.appendingPathComponent("awake-shortcut-\(label).png"))
             try capture(view: KeepAwakePanel(session: session, back: {})

@@ -4,13 +4,14 @@ import ReaderKit
 import HouseStyle
 import SwiftUI
 
-/// Shown in place of a folder whenever none is on show: the field at the top of the column, then Recent Files, Recent
+/// Shown in place of a folder whenever none is on show: the field, Pinned Folders, Recent Files, Recent
 /// Folders and Recent Hosts in a list that scrolls under it, and a bar at the bottom of the window with Add Path…,
 /// Open Folder… and the key hints. Rows use the palette's row; the field is the palette's kind.
 struct StartPageView: View {
   var store: LibraryStore
   @State private var query = ""
   @State private var libraries: [StartLibrary]
+  @State private var connecting = false
   @State private var expanded = false
   /// Hosts whose recent paths are listed under them (Task 109).
   @State private var expandedHosts: Set<String> = []
@@ -37,11 +38,13 @@ struct StartPageView: View {
     var remote: [HostLocation]
     var showsRemote: Bool
     var hosts: [HostSource]
+    var pins: Int
     var focus: Int
   }
   private var revision: Revision {
     Revision(recent: store.recentFolders.map(\.id), available: store.recentFolders.map(\.available),
-             remote: store.remoteLocations, showsRemote: showsRemote, hosts: store.remoteHosts, focus: store.startFocusRequests)
+             remote: store.remoteLocations, showsRemote: showsRemote, hosts: store.remoteHosts,
+             pins: store.folderPinsRevision, focus: store.startFocusRequests)
   }
   private var showsRemote: Bool { store.showsRemoteFolders }
   private var content: StartPageContent {
@@ -50,23 +53,14 @@ struct StartPageView: View {
   }
 
   var body: some View {
-    let content = content
-    VStack(spacing: 0) {
-      field.frame(width: Self.column).padding(.top, 48).padding(.bottom, 4)
-      ScrollViewReader { proxy in
-        ScrollView {
-          VStack(alignment: .leading, spacing: 2) { rows(content) }
-            // Show All, Show Less, a host opening and the rows a search keeps change in place (Task 119).
-            .animation(Motion.movement(Motion.state), value: content.rows.map(\.id))
-            .frame(width: Self.column, alignment: .leading).padding(.bottom, 16)
-            .frame(maxWidth: .infinity)
-            .overlayScroller()
-        }
-        .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
+    let first = libraries.isEmpty && store.removableHosts.isEmpty && !store.startPageCoversLibrary
+    Group {
+      if showsRemote && (first || connecting) {
+        HostConnectionView(store: store, close: first ? nil : { connecting = false }, openLocal: store.presentOpenPanel)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        history
       }
-      .frame(maxHeight: .infinity)
-      Divider()
-      actions.frame(width: Self.column).frame(maxWidth: .infinity).frame(height: Self.barHeight)
     }
     .background(ReaderPalette.paper)
     .onChange(of: revision) { _, _ in
@@ -84,9 +78,30 @@ struct StartPageView: View {
       Button("Remove Saved Host", role: .destructive) { Task { await store.removeHost(source) } }
       Button("Cancel", role: .cancel) {}
     } message: { _ in
-      Text("Its recent paths are removed. Forwarding profiles and SSH config will not change.")
+      Text("Its pinned folders and recent paths are removed. Forwarding profiles and SSH config will not change.")
     }
     .clearRecentLocationsDialog(isPresented: $clearingRecents, store: store)
+  }
+
+  private var history: some View {
+    let content = content
+    return VStack(spacing: 0) {
+      field.frame(width: Self.column).padding(.top, 48).padding(.bottom, 4)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 2) { rows(content) }
+            // Show All, Show Less, a host opening and the rows a search keeps change in place (Task 119).
+            .animation(Motion.movement(Motion.state), value: content.rows.map(\.id))
+            .frame(width: Self.column, alignment: .leading).padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
+            .overlayScroller()
+        }
+        .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
+      }
+      .frame(maxHeight: .infinity)
+      Divider()
+      actions.frame(width: Self.column).frame(maxWidth: .infinity).frame(height: Self.barHeight)
+    }
   }
 
   private var field: some View {
@@ -105,7 +120,7 @@ struct StartPageView: View {
   }
 
   static func sections(_ content: StartPageContent, folderStatus: Bool) -> [Section] {
-    ["Recent Files", "Recent Folders", "Recent Hosts"].compactMap { title in
+    ["Pinned Folders", "Recent Files", "Recent Folders", "Recent Hosts"].compactMap { title in
       let rows = content.rows.filter { $0.section == title }
       let hasStatus = folderStatus && title == "Recent Folders"
       guard !rows.isEmpty || hasStatus else { return nil }
@@ -144,7 +159,7 @@ struct StartPageView: View {
   static let privacyNote = "Recent paths stay on this Mac. RelayBar connects only after you open one."
 
   private func rowView(_ row: QuickOpenRow) -> some View {
-    QuickOpenRowView(row: row, query: query, selected: row.id == selection) {
+    QuickOpenRowView(row: row, query: query, selected: row.id == selection, store: store) {
       open(row)
     }
     .padding(.leading, row.nested ? 26 : 0)
@@ -202,7 +217,9 @@ struct StartPageView: View {
   private var actions: some View {
     HStack(spacing: 10) {
       if showsRemote {
-        Button("Add Path…") { store.presentAddPath() }.buttonStyle(FilledButtonStyle())
+        Button("Connect to Host…") { connecting = true }.buttonStyle(FilledButtonStyle())
+          .disabled(!store.canAddPath)
+        Button("Add Path…") { store.presentAddPath() }.buttonStyle(FilledButtonStyle(prominent: false))
           .disabled(!store.canAddPath)
       }
       Button("Open Folder…", action: store.presentOpenPanel).buttonStyle(FilledButtonStyle(prominent: false))
@@ -282,11 +299,19 @@ struct RecentsMenu: View {
   @Binding var clearing: Bool
 
   var body: some View {
+    FolderPinButton(row: row, store: store)
     switch row.destination {
-    case .recent(let id): Button("Remove from Recents") { store.removeRecent(id) }
+    case .recent(let id):
+      if store.recentFolders.contains(where: { $0.id == id }) {
+        Button("Remove from Recents") { store.removeRecent(id) }
+      }
     case .remote(let location):
-      Button("Remove from Recents") { Task { await store.removeRemoteRecent(location) } }
-      Button("Clear Recent Locations…", role: .destructive) { clearing = true }
+      if store.remoteLocations.contains(where: { $0.id == location.id }) {
+        Button("Remove from Recents") { Task { await store.removeRemoteRecent(location) } }
+      }
+      if !store.remoteLocations.isEmpty {
+        Button("Clear Recent Locations…", role: .destructive) { clearing = true }
+      }
     default: EmptyView()
     }
   }
@@ -299,7 +324,7 @@ extension View {
       Button("Clear Recent Locations", role: .destructive) { Task { await store.clearRemoteRecents() } }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Saved hosts, forwarding profiles, and SSH config will not change.")
+      Text("Pinned folders, saved hosts, forwarding profiles, and SSH config will not change.")
     }
   }
 }
@@ -354,6 +379,18 @@ struct AddPathSheet: View {
   var canOpen: Bool { StartPage.canAddPath(source, target) && !store.isFileOperation && opening == nil }
 
   var body: some View {
+    if addingHost || hosts.isEmpty {
+      HostConnectionView(store: store, close: {
+        if hosts.isEmpty { dismiss() } else { addingHost = false }
+      }, connected: { dismiss() })
+        .frame(width: 490, height: 530)
+        .background(ReaderPalette.paper)
+    } else {
+      picker
+    }
+  }
+
+  private var picker: some View {
     VStack(alignment: .leading, spacing: 17) {
       VStack(alignment: .leading, spacing: 4) {
         Text("Add Remote Path").font(.title3.weight(.semibold))
@@ -362,17 +399,13 @@ struct AddPathSheet: View {
       VStack(alignment: .leading, spacing: 6) {
         Text("Host").font(.caption.weight(.medium))
         HStack(spacing: 8) {
-          if hosts.isEmpty {
-            Text("No SSH hosts available").foregroundStyle(ReaderPalette.muted).frame(maxWidth: .infinity, alignment: .leading)
-          } else {
-            Picker("Host", selection: $host) {
-              ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
-            }.labelsHidden().frame(maxWidth: .infinity)
-              .onChange(of: hosts) { _, sources in
-                if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
-              }
-          }
-          Button("Add Host…") { addingHost = true }.disabled(store.isFileOperation)
+          Picker("Host", selection: $host) {
+            ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
+          }.labelsHidden().frame(maxWidth: .infinity)
+            .onChange(of: hosts) { _, sources in
+              if !sources.contains(where: { $0.id == host }) { host = sources.first?.id }
+            }
+          Button("Connect to Host…") { addingHost = true }.disabled(store.isFileOperation)
         }
       }
       VStack(alignment: .leading, spacing: 6) {
@@ -408,7 +441,6 @@ struct AddPathSheet: View {
     .task(id: listingKey) { await askFolders() }
     .onChange(of: path) { _, _ in chosen = nil }
     .onDisappear { opening?.cancel() }
-    .sheet(isPresented: $addingHost) { AddSSHHostSheet(store: store) { host = $0.id } }
   }
 
   /// About seven rows that scroll, or what stands in their place.
@@ -578,58 +610,5 @@ struct PathField: NSViewRepresentable {
     field.stringValue = value
     // Text the sheet puts in leaves the caret at its end, ready for a name.
     if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (value as NSString).length, length: 0) }
-  }
-}
-
-/// Add SSH Host: a name and an SSH host. RelayBar checks the host and saves it.
-struct AddSSHHostSheet: View {
-  var store: LibraryStore
-  /// Told the host once RelayBar has saved it.
-  let added: (HostSource) -> Void
-  @State private var name = ""
-  @State private var sshHost = ""
-  @State private var errorMessage: String?
-  @State private var adding = false
-  @FocusState private var hostFocused: Bool
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text("Add SSH Host").font(.title3.weight(.semibold))
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Name · Optional").font(.caption.weight(.medium))
-        TextField("Development server", text: $name).textFieldStyle(.roundedBorder)
-      }
-      VStack(alignment: .leading, spacing: 6) {
-        Text("SSH host").font(.caption.weight(.medium))
-        TextField("user@server", text: $sshHost).textFieldStyle(.roundedBorder).focused($hostFocused).onSubmit(add)
-        Text("RelayBar uses your existing OpenSSH config, keys, and agent.").font(.caption2).foregroundStyle(ReaderPalette.muted)
-      }
-      if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
-      HStack {
-        Spacer()
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Add Host", action: add).buttonStyle(.borderedProminent)
-          .disabled(adding || sshHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          .keyboardShortcut(.defaultAction)
-      }
-    }
-    .padding(20).frame(width: 360)
-    .foregroundStyle(ReaderPalette.ink).background(ReaderPalette.paper)
-    .onAppear { hostFocused = true }
-  }
-
-  private func add() {
-    guard !adding, !sshHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    adding = true
-    let name = name, sshHost = sshHost
-    Task {
-      defer { adding = false }
-      do {
-        let source = try await store.addHost(name: name, sshHost: sshHost)
-        added(source)
-        dismiss()
-      } catch { errorMessage = error.localizedDescription }
-    }
   }
 }

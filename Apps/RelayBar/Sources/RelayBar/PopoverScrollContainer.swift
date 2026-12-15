@@ -3,11 +3,10 @@ import HouseStyle
 import SwiftUI
 
 enum RelayBarPopoverLayout {
-    /// Remote Files…'s help and VoiceOver hint: the words they had before Task 098, as Task 099 said (Task 109).
-    static let remoteFilesHelp = "Open a folder on a saved SSH server"
+    static let remoteFilesHelp = "Connect to an SSH host or open a folder"
     static let remoteFilesHint = "Opens the Remote Files window"
     static let width: CGFloat = 380
-    static let height: CGFloat = 440
+    static let height: CGFloat = 500
     static let size = CGSize(width: width, height: height)
     /// The profile editor's balanced inset.
     static let contentInset: CGFloat = 16
@@ -17,7 +16,7 @@ enum RelayBarPopoverLayout {
     static let headerTitleInset: CGFloat = 16
     /// Inset of an icon button at either end of a header bar.
     static let headerButtonInset: CGFloat = 9
-    static let footerHeight: CGFloat = 40
+    static let footerHeight: CGFloat = 46
     static let footerInset: CGFloat = 8
 
     static let iconButtonSize: CGFloat = 26
@@ -28,13 +27,13 @@ enum RelayBarPopoverLayout {
     static let listTopInset: CGFloat = 4
     /// Also the height of the list's fade, so the last row clears it at the end of the list.
     static let listBottomInset: CGFloat = 16
-    static let rowHeight: CGFloat = 46
+    static let rowHeight: CGFloat = 48
     static let rowCornerRadius: CGFloat = 8
     static let rowLeadingInset: CGFloat = 10
     static let rowTrailingInset: CGFloat = 8
     static let rowSpacing: CGFloat = 10
-    static let statusColumnWidth: CGFloat = 10
-    static let groupHeaderHeight: CGFloat = 26
+    static let statusColumnWidth: CGFloat = 20
+    static let groupHeaderHeight: CGFloat = 28
     /// Extra space above every group header but the first.
     static let groupSpacing: CGFloat = 6
 
@@ -96,6 +95,18 @@ struct PopoverTextButtonStyle: ButtonStyle {
             .padding(.horizontal, 8)
             .frame(height: RelayBarPopoverLayout.iconButtonSize)
             .modifier(PopoverHoverFill(isPressed: configuration.isPressed))
+    }
+}
+
+struct PopoverLauncherLabel: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 13)).frame(width: 16)
+            Text(title)
+        }.fixedSize()
     }
 }
 

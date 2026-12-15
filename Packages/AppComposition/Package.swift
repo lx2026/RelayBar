@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "ReaderCore", targets: ["ReaderCore"])
     ],
     dependencies: [
+        .package(url: "https://github.com/attaswift/BigInt.git", exact: "5.7.0"),
         .package(url: "https://github.com/swiftlang/swift-cmark", exact: "0.8.0"),
         .package(url: "https://github.com/smittytone/HighlighterSwift.git", exact: "3.1.0"),
         .package(url: "https://github.com/mgriebling/SwiftMath.git", exact: "1.7.3")
@@ -25,7 +26,11 @@ let package = Package(
         .target(name: "DocumentReview", dependencies: ["MarkdownRendering", "Composition", "PreviewSupport", "HouseStyle"]),
         .testTarget(name: "DocumentReviewTests", dependencies: ["DocumentReview", "MarkdownRendering", "CompositionFixtures", "ReaderCore"]),
         .target(name: "Composition"),
-        .target(name: "ServerViewers", dependencies: ["Composition", "HouseStyle", "CZlib"],
+        .target(name: "ServerViewers", dependencies: [
+                    "Composition", "HouseStyle", "CZlib",
+                    .product(name: "BigInt", package: "BigInt", condition: .when(platforms: [.macOS]))
+                ],
+                resources: [.copy("BigInt-LICENSE.txt")],
                 swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
         .testTarget(name: "ServerViewersTests", dependencies: ["ServerViewers", "Composition"]),
         .target(name: "CompositionUI", dependencies: ["Composition", "HouseStyle"]),

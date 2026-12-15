@@ -36,6 +36,8 @@ public struct QuickOpenRow: Identifiable, Sendable {
   public internal(set) var expandedHost: Bool?
   /// One of a host's recent paths, listed under its row.
   public internal(set) var nested = false
+  var pinOrder: Int?
+  public var isPinnedFolder: Bool { pinOrder != nil }
 
   /// Where the row's file or folder is, as shown after its name.
   public var place: String { lead + detail }
@@ -111,7 +113,21 @@ extension LibraryStore {
     let relisted = cache.flatMap { index?.foldersListed(since: $0.time) } ?? []
     let recent = recentLibraryKey.flatMap { previews.preferences.store.value.recentFiles[$0] } ?? []
     let history = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-    let recentLibraries = startLibraries(files: false).map(\.row)
+    let locations = startLibraries(files: false)
+    let pinned = StartPage.pinnedRows(locations, matching: query)
+    // The same subfolder can also match the scan of the open library. Offer its shortcut only once.
+    let pinnedPaths = Set(pinned.compactMap { row -> PathKey? in
+      switch row.destination {
+      case .recent(let id):
+        guard let root = localRoot?.path, let path = pinnedLocalFolders.first(where: { $0.id == id })?.resolvedPath,
+              path.isPath(inside: root) else { return nil }
+        return path.droppingPathPrefix(root == "/" ? "/" : root + "/").pathKey
+      case .remote(let location) where location.source.id == remoteSource?.id:
+        return RemoteFolderIndex.normalize(location.path).pathKey
+      default: return nil
+      }
+    })
+    let recentLibraries = locations.map(\.row).filter { !$0.isPinnedFolder }
     // The folders the whole-library scan found, then those the tree listed or named.
     let knownFolders = Array(scanIndex.quickFolders.values) + (index?.listedFolderNames ?? [])
     let available = isSearchAvailable
@@ -131,6 +147,7 @@ extension LibraryStore {
         if query != nil && rank == nil { return }
         guard !path.isEmpty, seen.insert(path).inserted else { return }
         let full = prefix + path
+        if folder && !pinnedPaths.isEmpty && pinnedPaths.contains(full.pathKey) { return }
         let visited = history[full] ?? Int.max
         if query == nil {
           if folder || visited == Int.max { return }
@@ -212,7 +229,8 @@ extension LibraryStore {
         libraries.append(row)
       }
       if query != nil { libraries.sort(by: Row.order) }
-      var rows = Array(fileRows.sorted(by: Row.order).prefix(query == nil ? 10 : 50))
+      var rows = pinned
+      rows += fileRows.sorted(by: Row.order).prefix(query == nil ? 10 : 50)
       rows += folderRows.sorted(by: Row.order).prefix(50)
       rows += libraries.prefix(50)
       if query == nil {

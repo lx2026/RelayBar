@@ -171,6 +171,7 @@ final class RelayBarComposition: ObservableObject {
     /// switchable ones are what the Plugins window lists.
     nonisolated static let plugins: [Plugin] = [
         .vnc,
+        .dcv,
         .reconnectOnWake,
         .websiteLabels,
         .paperAppearance,
@@ -190,7 +191,8 @@ final class RelayBarComposition: ObservableObject {
     @Published private(set) var readerWindowOpen = false
     private var readerEnding: Task<Void, Never>?
     let readerWindow: ReaderWindowController
-    let serverViewerWindow = ServerViewerWindow()
+    let screenWindow = ScreenWindowController()
+    var screenProviders: [ScreenProvider] { mountedPlugins.screenProviders }
     /// The menu bar while the reader's window is open.
     private(set) var mainMenu: RelayBarMainMenu?
     let preferences: PreferenceStore<RelayBarPreferences>
@@ -267,6 +269,10 @@ final class RelayBarComposition: ObservableObject {
             change.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &observations)
         }
         runtime.$statuses.sink { [weak self] _ in self?.updates.refresh() }.store(in: &observations)
+        screenWindow.onOpen = { [weak self] in self?.useScreenMenu() }
+        screenWindow.onFocus = { [weak self] in self?.useScreenMenu() }
+        screenWindow.onClose = { [weak self] in self?.restoreWindowMenu() }
+        readerWindow.onFocus = { [weak self] in self?.useReaderMenu() }
         readerWindow.onClose = { [weak self] in self?.readerWindowClosed() }
         // Paper Appearance as the tree will place it applies before the first window, and again each time the tree is
         // set: the palette follows what the tree declares, whatever phase the plugin's node is in.
@@ -321,7 +327,7 @@ final class RelayBarComposition: ObservableObject {
     /// everything else, never waiting past the deadline. Whatever did not finish is reported.
     func stop() async {
         stopping = true
-        serverViewerWindow.window?.close()
+        screenWindow.window?.close()
         if let ending = endReader() { await ending.value }
         pluginsWindow?.close()
         pluginsWindow = nil
@@ -415,24 +421,50 @@ final class RelayBarComposition: ObservableObject {
     /// The window is open, or about to be: RelayBar is in the Dock with the reader's menus in its menu bar.
     private func windowOpened(_ session: ReaderSession) {
         readerWindowOpen = true
-        let menu = RelayBarMainMenu(reader: session.menus, about: {
-            ScreenEffects.showAboutPanel()
-        }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
-           quit: { [weak self] in self?.quitFromMenu() })
-        mainMenu = menu
-        environment.shell.setDockPresence(.regular)
-        environment.shell.installMenu(menu)
+        useReaderMenu()
         session.store.windowDidShow()
     }
 
-    /// The window closed, by ⌘W, the red button or File ▸ Close: RelayBar leaves the Dock and its menu bar goes, and
-    /// the reader keeps running with everything it had until RelayBar quits. Video and sound pause.
+    func showScreen(provider: String? = nil, route: ScreenRoute? = nil) {
+        guard !stopping, let store else { return }
+        screenWindow.show(providers: screenProviders, store: store, defaults: environment.defaults,
+                          shell: environment.shell, provider: provider, route: route)
+    }
+
+    private func useScreenMenu() {
+        guard screenWindow.window != nil, mainMenu?.isScreenMenu != true else { return }
+        installWindowMenu(nil)
+    }
+
+    private func useReaderMenu() {
+        guard readerWindowOpen, let reader, mainMenu?.isScreenMenu != false else { return }
+        installWindowMenu(reader.menus)
+    }
+
+    private func installWindowMenu(_ menus: ReaderMenus?) {
+        let menu = RelayBarMainMenu(reader: menus, about: {
+            ScreenEffects.showAboutPanel()
+        }, settings: { [weak self] in self?.showSettings() }, plugins: { [weak self] in self?.showPlugins() },
+           quit: { [weak self] in self?.quitFromMenu() })
+        if mainMenu == nil { environment.shell.setDockPresence(.regular) }
+        mainMenu = menu
+        environment.shell.installMenu(menu)
+    }
+
+    private func restoreWindowMenu() {
+        if readerWindowOpen { useReaderMenu() }
+        else if screenWindow.window != nil { useScreenMenu() }
+        else {
+            mainMenu = nil
+            environment.shell.installMenu(nil)
+            environment.shell.setDockPresence(.accessory)
+        }
+    }
+
     func readerWindowClosed() {
         guard readerWindowOpen else { return }
         readerWindowOpen = false
-        mainMenu = nil
-        environment.shell.installMenu(nil)
-        environment.shell.setDockPresence(.accessory)
+        restoreWindowMenu()
         reader?.store.windowDidClose()
     }
 
@@ -468,7 +500,8 @@ final class RelayBarComposition: ObservableObject {
     /// RelayBar was opened again, from the Dock, Finder, Spotlight or Launchpad. An open window comes forward with its
     /// chooser; a closed one comes back on its start page, as Remote Files… brings it back.
     func reopen() {
-        if !reopenReader() { showFileWindow(asked: .reopen) }
+        if screenWindow.window != nil && (!readerWindowOpen || mainMenu?.isScreenMenu == true) { showScreen() }
+        else if !reopenReader() { showFileWindow(asked: .reopen) }
     }
 
     /// Quit RelayBar from the menu bar or Command-Q: while a tunnel runs, it asks once first. The popover's Quit does

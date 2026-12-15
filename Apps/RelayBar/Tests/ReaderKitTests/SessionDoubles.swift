@@ -151,6 +151,7 @@ private struct MissingCapabilities: RemoteLibraryServing, RemoteFileReading, Rem
                 progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws { throw missing("Remote transfer") }
     func download(source: HostSource, path: String, directory: Bool, to destination: URL,
                   progress: @escaping @Sendable (RemoteTransferProgress) -> Void) async throws { throw missing("Remote transfer") }
+    func connectHost(_ target: HostTarget, folder: String?) async throws -> (HostLocation, ScanResult) { throw missing("Connecting to a host") }
     func addHost(name: String, sshHost: String) async throws -> HostSource { throw missing("Adding a host") }
     func removeHost(_ source: HostSource) async throws { throw missing("Removing a host") }
     func recordOpen(source: HostSource, path: String) async {}

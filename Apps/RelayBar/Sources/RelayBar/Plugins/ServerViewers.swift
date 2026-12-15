@@ -1,6 +1,7 @@
 import AppKit
 import Combine
-import HouseStyle
+import Composition
+import Observation
 import Network
 import ReaderKit
 import ServerViewers
@@ -16,9 +17,16 @@ extension ForwardingRule {
         return .hostPort(host: host == "::1" ? .ipv6(.loopback) : .ipv4(.loopback), port: service)
     }
 
-    func viewerConnection(host: String) -> ServerConnection? {
+    func viewerConnection(host: String, startsTunnel: Bool = false,
+                          prepare: @escaping @Sendable () async throws -> Void = {}) -> ServerConnection? {
         guard let endpoint = viewerEndpoint, case .hostPort(_, let port) = endpoint else { return nil }
-        return ServerConnection(host: host, fixedPort: port.rawValue) { _, use in
+        let target = destination?.tcp.map { SSHForwardingFormat.unbracket($0.host).lowercased() } ?? ""
+        let onSSHHost = ["localhost", "127.0.0.1", "::1"].contains(target)
+        let username = onSSHHost ? host.firstIndex(of: "@").map { String(host[..<$0]) } : nil
+        return ServerConnection(host: host, fixedPort: port.rawValue, forwardedTo: destination?.displayText,
+                                suggestedUsername: username, startsTunnelOnConnect: startsTunnel) { _, use in
+            try await prepare()
+            try Task.checkCancellation()
             let tcp = NWProtocolTCP.Options()
             tcp.noDelay = true
             let socket = NWConnection(to: endpoint, using: NWParameters(tls: nil, tcp: tcp))
@@ -51,125 +59,254 @@ extension ForwardingRule {
     }
 }
 
-struct ServerViewerMenu: Sendable {
-    var viewers: [ServerViewer] = []
-    var open: @MainActor @Sendable (ServerViewer, Tunnel, ForwardingRule) -> Void = { _, _, _ in }
-}
+struct ScreenRoute: Identifiable, Equatable {
+    let tunnel: Tunnel
+    let rule: ForwardingRule
+    var id: String { "\(tunnel.id)/\(rule.id)" }
+    var label: String {
+        "\(tunnel.displayName) · \(tunnel.sshHost) · \(rule.compactDisplaySummary(runtimePort: nil))"
+    }
 
-extension EnvironmentValues {
-    @Entry var serverViewerMenu = ServerViewerMenu()
-}
-
-/// Keep viewer destinations separate from the file library. Only the explicit
-/// selection opens a socket. The port alone cannot identify the remote service.
-struct ServerViewerShortcut: View {
-    @Environment(\.serverViewerMenu) private var menu
-    @ObservedObject var store: TunnelStore
-
-    struct Destination: Identifiable {
-        let tunnel: Tunnel
-        let rule: ForwardingRule
-        var id: String { "\(tunnel.id)/\(rule.id)" }
-        var label: String {
-            "\(tunnel.displayName) · \(tunnel.sshHost) · \(rule.compactDisplaySummary(runtimePort: nil))"
+    @MainActor static func all(in store: TunnelStore, runningOnly: Bool) -> [Self] {
+        store.tunnels.filter { !runningOnly || store.phase(for: $0) == .running }.flatMap { tunnel in
+            tunnel.rules.compactMap { $0.viewerEndpoint == nil ? nil : Self(tunnel: tunnel, rule: $0) }
         }
     }
 
-    static func destinations(_ store: TunnelStore) -> [Destination] {
-        store.tunnels.filter { store.phase(for: $0) == .running }.flatMap { tunnel in
-            tunnel.rules.compactMap { rule in
-                rule.viewerEndpoint == nil ? nil : Destination(tunnel: tunnel, rule: rule)
+    /// The form can be opened without a running tunnel. Only Connect may request a start.
+    /// Check both the saved route and the live phase again before handing out the socket.
+    @MainActor static func prepare(_ tunnel: Tunnel, rule: ForwardingRule, store: TunnelStore) async throws {
+        try Task.checkCancellation()
+        guard store.tunnels.contains(tunnel), tunnel.rules.contains(rule), rule.viewerEndpoint != nil
+        else { throw CancellationError() }
+        if !store.phase(for: tunnel).isLifecycleActive { store.start(tunnel) }
+        // The publisher includes the current value, even for an already active tunnel.
+        for await phases in store.$phases.values {
+            try Task.checkCancellation()
+            guard store.tunnels.contains(tunnel) else { throw CancellationError() }
+            switch phases[tunnel.id] ?? .stopped {
+            case .running: return
+            case .starting, .retrying: continue
+            case .stopped, .failed: throw CocoaError(.fileReadUnknown)
             }
         }
+        throw CancellationError()
     }
+}
 
-    var body: some View {
-        if let first = menu.viewers.first {
-            let routes = Self.destinations(store)
-            let one = menu.viewers.count == 1
-            let title = one ? first.title : "Viewers"
-            let label = HStack(spacing: 7) {
-                LibraryIcon(one ? first.symbol : "display", size: 16)
-                Text(title)
-            }
-            Group {
-                if one, routes.count <= 1 {
-                    Button {
-                        if let route = routes.first { menu.open(first, route.tunnel, route.rule) }
-                    } label: { label }
-                } else {
-                    Menu {
-                        ForEach(menu.viewers) { viewer in
-                            ForEach(routes) { route in
-                                Button(one ? route.label : "\(viewer.title) · \(route.label)") {
-                                    menu.open(viewer, route.tunnel, route.rule)
-                                }
-                            }
-                        }
-                    } label: { label }
-                    .menuStyle(.button).menuIndicator(.hidden)
-                }
-            }
-            .fixedSize()
-            .buttonStyle(PopoverTextButtonStyle())
-            .accessibilityLabel("Open " + title)
-            .disabled(routes.isEmpty)
-            .help(routes.isEmpty ? "Start a local loopback tunnel first" : "Open " + title)
+extension ServerViewer {
+    func suggests(_ rule: ForwardingRule) -> Bool {
+        guard rule.viewerEndpoint != nil, let port = rule.destination?.tcp?.port else { return false }
+        return desktopPorts?.contains(port) == true
+    }
+}
+
+extension ScreenProvider {
+    static func stream(_ viewer: ServerViewer) -> ScreenProvider {
+        ScreenProvider(id: viewer.id, title: viewer.serviceName, symbol: viewer.symbol, action: "Open " + viewer.title,
+                       canStart: viewer.startsTunnel, suggests: { viewer.suggests($0) }) {
+            ForwardDesktops(viewer: viewer, context: $0)
         }
     }
 }
 
-/// A viewer borrows its tunnel. Closing the window releases the stream, never the tunnel.
-@MainActor
-final class ServerViewerWindow: NSObject, NSWindowDelegate {
-    private(set) var window: NSWindow?
+/// The saved rule is the source of truth. Only labels and the choice of login are local to Screen.
+@MainActor @Observable
+final class ForwardDesktops: ScreenSource {
+    let viewer: ServerViewer
+    let context: ScreenContext
+    var makeLogins: (ScreenRoute, TunnelStore) -> any ScreenLoginStore = { route, store in
+        ScreenLogins(route: route, hostKey: { [weak store] in store?.hostKey(for: route.tunnel) })
+    }
+    private var labels: [String: String]
+    private var logins: [String: Bool]
+    private var labelKey: String { "screen.\(viewer.id).labels" }
+    private var loginKey: String { "screen.\(viewer.id).login" }
+    private(set) var current: ScreenRoute?
+    private(set) var revision = UUID()
     private var observation: AnyCancellable?
-    private var destination: (viewer: String, tunnel: UUID, rule: UUID)?
+    var editing = false
+    var isNew = false
+    var draft: ScreenRoute?
+    var name = ""
+    var macUser = true
+    var store: TunnelStore { context.store }
+    var routes: [ScreenRoute] { ScreenRoute.all(in: store, runningOnly: !viewer.startsTunnel) }
+    var selectedID: String? { current?.id }
 
-    func show(_ viewer: ServerViewer, tunnel: Tunnel, rule: ForwardingRule, store: TunnelStore, shell: AppShell) {
-        guard store.phase(for: tunnel) == .running, store.tunnels.contains(tunnel),
-              tunnel.rules.contains(rule),
-              let connection = rule.viewerConnection(host: tunnel.sshHost)
-        else { return }
-        if let window, let destination, destination.viewer == viewer.id,
-           destination.tunnel == tunnel.id, destination.rule == rule.id {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            ScreenEffects.bringForward(window)
-            shell.comeForward()
-            return
-        }
-        let window = present(viewer, connection: connection, name: tunnel.displayName, shell: shell)
-        destination = (viewer.id, tunnel.id, rule.id)
-        observation = store.$phases.combineLatest(store.$tunnels).sink { [weak window] phases, tunnels in
-            guard phases[tunnel.id] == .running,
-                  let current = tunnels.first(where: { $0.id == tunnel.id }),
-                  current.sshHost == tunnel.sshHost, current.additionalArguments == tunnel.additionalArguments,
-                  current.rules.contains(rule)
-            else { window?.close(); return }
+    init(viewer: ServerViewer, context: ScreenContext) {
+        self.viewer = viewer
+        self.context = context
+        labels = context.defaults.dictionary(forKey: "screen.\(viewer.id).labels") as? [String: String] ?? [:]
+        logins = context.defaults.dictionary(forKey: "screen.\(viewer.id).login") as? [String: Bool] ?? [:]
+    }
+
+    var desktops: [ScreenDesktop] {
+        routes.compactMap { item in
+            guard labels[item.id] != nil || viewer.suggests(item.rule) else { return nil }
+            let mac = logins[item.id] ?? true
+            let title = labels[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? item.tunnel.displayName
+            let login = viewer.hasMacLogin ? (mac ? "Mac User" : "VNC Password") : viewer.serviceName
+            let suffix = item.tunnel.rules.count > 1 ? " · \(item.rule.listen.tcp?.port ?? 0)" : ""
+            return ScreenDesktop(id: item.id, name: title, subtitle: login + suffix, address: item.label,
+                                 symbol: viewer.hasMacLogin && mac ? "laptopcomputer" : viewer.symbol,
+                                 tint: mac ? .blue : .purple)
         }
     }
 
-    @discardableResult
-    func present(_ viewer: ServerViewer, connection: ServerConnection, name: String, shell: AppShell) -> NSWindow {
-        window?.close()
-        let window = shell.makeWindow(NSRect(x: 0, y: 0, width: 960, height: 640),
-                                      [.titled, .closable, .miniaturizable, .resizable])
-        self.window = window
-        window.isReleasedWhenClosed = false
-        window.title = "\(viewer.title) — \(name)"
-        window.delegate = self
-        window.contentMinSize = NSSize(width: 350, height: 300)
-        window.contentView = NSHostingView(rootView: viewer.render(connection))
-        window.center()
-        ScreenEffects.bringForward(window)
-        shell.comeForward()
-        return window
+    func select(_ target: ScreenTarget) {
+        switch target {
+        case .new:
+            edit(nil)
+        case .saved(let id):
+            guard let route = routes.first(where: { $0.id == id }) else { return }
+            show(route)
+        case .forward(let route):
+            guard routes.contains(route) else { return }
+            show(route)
+        }
     }
 
-    func windowWillClose(_ notification: Notification) {
+    func edit(_ route: ScreenRoute?) {
+        let suggested = routes.filter { viewer.suggests($0.rule) }
+        draft = route ?? (suggested.count == 1 ? suggested.first : nil)
+        name = route.flatMap { labels[$0.id] } ?? ""
+        macUser = route.flatMap { logins[$0.id] } ?? true
+        isNew = route == nil
+        editing = true
+    }
+
+    var canForget: Bool {
+        guard !isNew, let current else { return false }
+        return labels[current.id] != nil && !viewer.suggests(current.rule)
+    }
+
+    func forget() {
+        guard canForget, let current else { return }
+        if viewer.hasMacLogin { ScreenLogins.remove(for: current) }
+        labels[current.id] = nil
+        logins[current.id] = nil
+        context.defaults.set(labels, forKey: labelKey)
+        context.defaults.set(logins, forKey: loginKey)
+        self.current = nil
         observation = nil
-        destination = nil
-        window?.contentView = nil
-        window = nil
+        edit(nil)
+    }
+
+    func save() {
+        guard let draft, routes.contains(draft) else { return }
+        labels[draft.id] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        logins[draft.id] = macUser
+        context.defaults.set(labels, forKey: labelKey)
+        context.defaults.set(logins, forKey: loginKey)
+        show(draft)
+    }
+
+    private func show(_ route: ScreenRoute) {
+        guard current != route || editing else { return }
+        isNew = false
+        editing = false
+        current = route
+        revision = UUID()
+        var running = store.phase(for: route.tunnel) == .running
+        observation = store.$phases.combineLatest(store.$tunnels).sink { [weak self] phases, tunnels in
+            let live = phases[route.tunnel.id] == .running
+            if !tunnels.contains(route.tunnel) || (running && !live) {
+                self?.current = nil
+                self?.revision = UUID()
+                self?.observation = nil
+            }
+            running = live
+        }
+    }
+
+    func detail() -> AnyView {
+        if editing { return AnyView(ForwardEditor(source: self)) }
+        guard let current, store.tunnels.contains(current.tunnel),
+              let connection = current.rule.viewerConnection(host: current.tunnel.sshHost,
+                  startsTunnel: store.phase(for: current.tunnel) != .running,
+                  prepare: { [weak store] in
+                      guard let store else { throw CancellationError() }
+                      try await ScreenRoute.prepare(current.tunnel, rule: current.rule, store: store)
+                  }) else {
+            return AnyView(ContentUnavailableView("Choose a desktop", systemImage: "display",
+                description: Text("The previous tunnel changed or stopped.")))
+        }
+        let label = labels[current.id].flatMap { $0.isEmpty ? nil : $0 } ?? current.tunnel.displayName
+        let info = ScreenLogin(name: label, macUser: logins[current.id] ?? true, chooseLogin: { [weak self] mac in
+            guard let self, self.current == current else { return }
+            logins[current.id] = mac
+            context.defaults.set(logins, forKey: loginKey)
+        }, edit: { [weak self] in self?.edit(current) })
+        let logins = viewer.hasMacLogin ? makeLogins(current, store) : nil
+        return AnyView(viewer.render(connection).environment(\.screenLogin, info)
+            .environment(\.screenLoginStore, logins).id(revision))
+    }
+}
+
+private struct ForwardEditor: View {
+    @Bindable var source: ForwardDesktops
+    @State private var creating = false
+    var body: some View {
+        let routes = source.routes
+        VStack(alignment: .leading, spacing: 16) {
+            Text(source.isNew ? "Add Desktop" : "Edit Desktop")
+                .font(.title2.bold())
+            GroupBox {
+                VStack(spacing: 10) {
+                    LabeledContent("Name") {
+                        TextField(source.draft?.tunnel.displayName ?? "Optional", text: $source.name)
+                            .multilineTextAlignment(.trailing).textFieldStyle(.plain)
+                    }
+                    if source.viewer.hasMacLogin {
+                        Divider()
+                        HStack {
+                            Text("Login")
+                            Spacer()
+                            Picker("Login", selection: $source.macUser) {
+                                Text("Mac User").tag(true)
+                                Text("VNC Password").tag(false)
+                            }.labelsHidden()
+                        }
+                    }
+                    Divider()
+                    Picker("SSH forward", selection: Binding(
+                        get: { source.draft.flatMap { routes.contains($0) ? $0.id : nil } ?? "" },
+                        set: { id in source.draft = routes.first { $0.id == id } }
+                    )) {
+                        Text("Choose a forward").tag("")
+                        ForEach(routes) { Text($0.label).tag($0.id) }
+                    }
+                }.padding(8)
+            }
+            if let route = source.draft, routes.contains(route) {
+                Text(route.label).foregroundStyle(.secondary).font(.callout).textSelection(.enabled)
+            } else if routes.isEmpty {
+                Text("Add a local SSH forward to your desktop. Screen Sharing usually uses port 5900.")
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                if source.canForget {
+                    Button("Remove", role: .destructive, action: source.forget)
+                        .help("Remove this shortcut and keep the SSH forward")
+                } else {
+                    Button("New SSH Forward…") { creating = true }.buttonStyle(.link)
+                }
+                Spacer()
+                if source.current != nil {
+                    Button("Cancel") { source.isNew = false; source.editing = false }.keyboardShortcut(.cancelAction)
+                }
+                Button("Save", action: source.save).keyboardShortcut(.defaultAction)
+                    .disabled(source.draft.map { !routes.contains($0) } ?? true)
+            }
+        }
+        .frame(maxWidth: 360).padding(24)
+        .sheet(isPresented: $creating) {
+            TunnelEditorView(tunnel: nil, availableGroups: source.store.groupNames, onCancel: { creating = false }) { tunnel in
+                source.store.add(tunnel)
+                source.draft = source.routes.first { $0.tunnel.id == tunnel.id }
+                creating = false
+            }.frame(width: RelayBarPopoverLayout.width, height: RelayBarPopoverLayout.height)
+        }
     }
 }

@@ -21,10 +21,18 @@ public struct ServerConnection: Sendable {
     public let host: String
     /// A running forward fixes the port. A direct SSH channel can select one on the host.
     public let fixedPort: UInt16?
+    /// A forward can point beyond the SSH host. Show where a desktop login goes.
+    public let forwardedTo: String?
+    public let startsTunnelOnConnect: Bool
+    public let suggestedUsername: String?
     public let open: Open
-    public init(host: String, fixedPort: UInt16? = nil, open: @escaping Open) {
+    public init(host: String, fixedPort: UInt16? = nil, forwardedTo: String? = nil,
+                suggestedUsername: String? = nil, startsTunnelOnConnect: Bool = false, open: @escaping Open) {
         self.host = host
         self.fixedPort = fixedPort
+        self.forwardedTo = forwardedTo
+        self.suggestedUsername = suggestedUsername
+        self.startsTunnelOnConnect = startsTunnelOnConnect
         self.open = open
     }
 }
@@ -34,13 +42,22 @@ public struct ServerViewer: PluginPart, Identifiable {
     public let id: String
     public let title: String
     public let symbol: String
+    public let serviceName: String
+    public let desktopPorts: ClosedRange<Int>?
+    public let startsTunnel: Bool
+    public let hasMacLogin: Bool
     public let render: @MainActor @Sendable (ServerConnection) -> AnyView
 
-    public init(id: String, title: String, symbol: String,
+    public init(id: String, title: String, symbol: String, serviceName: String? = nil,
+                desktopPorts: ClosedRange<Int>? = nil, startsTunnel: Bool = false, hasMacLogin: Bool = false,
                 render: @escaping @MainActor @Sendable (ServerConnection) -> AnyView) {
         self.id = id
         self.title = title
         self.symbol = symbol
+        self.serviceName = serviceName ?? title
+        self.desktopPorts = desktopPorts
+        self.startsTunnel = startsTunnel
+        self.hasMacLogin = hasMacLogin
         self.render = render
     }
 }
