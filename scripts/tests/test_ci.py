@@ -19,19 +19,26 @@ SPEC.loader.exec_module(ci)
 class WorkflowTests(unittest.TestCase):
     def test_timeout_cleans_up_a_second_process_group_only_in_the_stage_session(self):
         # SwiftPM starts XCTest in its own group. Reproduce that layout without launching Xcode.
+        for launcher in ("running", "exited"):
+            with self.subTest(launcher=launcher):
+                self.check_worker_cleanup(launcher)
+
+    def check_worker_cleanup(self, state):
         launcher = """
 import os, sys, time
 if os.fork() == 0:
     os.setpgrp()
     with open(sys.argv[1], "w") as marker:
         print(os.getpid(), os.getsid(0), file=marker)
+elif sys.argv[2] == "exited":
+    sys.exit(0)
 time.sleep(15)
 """
         with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(20)"], start_new_session=True
         ) as unrelated:
             marker = Path(tmp) / "worker"
-            command = [sys.executable, "-c", launcher, str(marker)]
+            command = [sys.executable, "-c", launcher, str(marker), state]
             try:
                 with patch("builtins.print"), patch.dict(ci.COMMANDS, relaybar=command):
                     self.assertEqual(ci.run(Path(tmp), "relaybar", timeout=2), 124)

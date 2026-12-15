@@ -36,18 +36,24 @@ def stage_processes(session):
             continue
 
 
-def stop_stage(session):
+def stop_stage(child):
     # Stop the launcher first so it can't start more work. Session membership survives reparenting.
     try:
-        os.killpg(session, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+        os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        # macOS can return EPERM when the group's only member has already exited.
+        # Popen checks for exit before signalling. Still collect workers holding the pipe open.
+        child.kill()
     try:
-        for pid, _ in stage_processes(session):
+        for pid, _ in stage_processes(child.pid):
+            if pid == child.pid:
+                continue
             try:
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                print("::warning::Could not stop a CI session worker", flush=True)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"::warning::Could not finish CI session cleanup: {error}", flush=True)
 
@@ -107,7 +113,7 @@ def run(directory, stage, timeout=14 * 60):
                 signal.signal(signal.SIGALRM, previous)
                 signal.signal(signal.SIGTERM, previous_term)
                 if child.returncode is None:
-                    stop_stage(child.pid)
+                    stop_stage(child)
     (directory / f"{stage}.exit").write_text(str(status))
     return status
 
