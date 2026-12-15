@@ -362,10 +362,22 @@ final class RemoteFileBroker {
                     else { requested = try await service.home(server: server) }
                     try Task.checkCancellation()
                     try Self.checkFolder(requested)
-                    let path = "/" + requested.pathParts().joined(separator: "/")
-                    let listing = try await listing(service, broker: broker, server: server, sourceID: sourceID,
-                                                    path: path, openLibrary: true)
-                    try listing.validateEntries(in: path)
+                    var path = "/" + requested.pathParts().joined(separator: "/")
+                    let first: HostListing
+                    do {
+                        first = try await listing(service, broker: broker, server: server, sourceID: sourceID,
+                                                  path: path, openLibrary: true)
+                    } catch let error as HostError {
+                        // As in openRemote, follow one verified physical root before saving a new host.
+                        guard error.reason != .ended, let target = error.resolvedFolder, target != path else { throw error }
+                        try Task.checkCancellation()
+                        _ = try admitted()
+                        try Self.checkFolder(target)
+                        path = target
+                        first = try await listing(service, broker: broker, server: server, sourceID: sourceID,
+                                                  path: path, openLibrary: true)
+                    }
+                    try first.validateEntries(in: path)
                     try Task.checkCancellation()
                     _ = try admitted()
                     // The available hosts can change during the handshake. Reuse a concurrently added address
@@ -380,7 +392,7 @@ final class RemoteFileBroker {
                     } else {
                         throw HostError("This host is no longer available. Choose another host.")
                     }
-                    return (HostLocation(id: UUID(), source: broker.source(resolved), path: path), listing)
+                    return (HostLocation(id: UUID(), source: broker.source(resolved), path: path), first)
                 }
             }
         }

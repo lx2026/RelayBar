@@ -166,7 +166,8 @@ final class KeepAwakeTests: XCTestCase {
         // Put the deadline just ahead of the real continuous clock.
         supply.now = .now - .seconds(3599.9)
         session.select(.system)
-        try await assertEventually(seconds: 2) { session.mode == .normal }
+        let expired = await waitUntil(seconds: 2) { session.mode == .normal }
+        XCTAssertTrue(expired, "The session should expire without a power event")
         XCTAssertNil(session.end)
         XCTAssertEqual(supply.released, [1])
     }
@@ -258,9 +259,10 @@ final class KeepAwakeTests: XCTestCase {
             }
         }
         try click("Keep Awake")
-        try await assertEventually(seconds: 2) {
+        let panelOpened = await waitUntil(seconds: 2) {
             InterfaceCheckDriver.elementFrame(labelled: "Normal", in: window) != nil
         }
+        XCTAssertTrue(panelOpened, "Keep Awake should show its mode buttons")
         try click("Keep System Awake")
         XCTAssertEqual(session.mode, .system)
         try click("Keep System & Display Awake")
@@ -270,14 +272,16 @@ final class KeepAwakeTests: XCTestCase {
         XCTAssertEqual(supply.released, [1, 2])
         for (action, expected) in [("Cancel", false), ("Disable Sleep…", true), ("Restore Sleep…", false)] {
             try click("Closed-Lid Mode")
-            try await assertEventually(seconds: 2) {
+            let actionShown = await waitUntil(seconds: 2) {
                 InterfaceCheckDriver.elementFrame(labelled: action, in: window) != nil
             }
+            XCTAssertTrue(actionShown, "Expected the \(action) action")
             XCTAssertEqual(disabled, action == "Restore Sleep…")
             try click(action)
-            try await assertEventually(seconds: 2) {
+            let panelRestored = await waitUntil(seconds: 2) {
                 InterfaceCheckDriver.elementFrame(labelled: "Closed-Lid Mode", in: window) != nil && lid.enabled == expected
             }
+            XCTAssertTrue(panelRestored, "Expected the mode panel with closed-lid mode enabled = \(expected) after \(action)")
             XCTAssertEqual(disabled, expected)
         }
     }

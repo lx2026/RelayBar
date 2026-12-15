@@ -60,6 +60,33 @@ import XCTest
         XCTAssertTrue(try session.catalog().locations.isEmpty)
     }
 
+    func testFirstListingOpensALinkedFolderAtItsPhysicalRoot() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let (location, listing) = try await session.connectHost(.address("link.invalid:/workplace", name: ""), folder: nil)
+        XCTAssertEqual(service.listedPaths, ["/workplace", "/projects"])
+        XCTAssertEqual(location.path, "/projects")
+        XCTAssertEqual(listing.entries.map(\.path), ["/projects/a.jpg"])
+        XCTAssertTrue(try session.catalog().sources.contains(location.source))
+    }
+
+    func testFirstListingRejectsUnsafeOrRepeatedResolutionWithoutSaving() async throws {
+        let (broker, _, _, service) = try fixture()
+        defer { broker.stop() }
+        let session = broker.openSession()
+        let before = try session.catalog()
+        for target in ["relative", "/.relaybar", "/workplace", "/another-link"] {
+            service.linkTargets = ["/workplace": target, "/another-link": "/projects"]
+            service.listedPaths = []
+            await assertRefused(target) {
+                try await session.connectHost(.address("link.invalid", name: ""), folder: "/workplace")
+            }
+            XCTAssertEqual(service.listedPaths, target == "/another-link" ? ["/workplace", target] : ["/workplace"])
+            XCTAssertEqual(try session.catalog().sources, before.sources)
+        }
+    }
+
     func testFirstListingRejectsAmbiguousEntriesAndDoesNotResurrectARemovedHost() async throws {
         let (broker, catalog, _, service) = try fixture()
         defer { broker.stop() }
@@ -427,6 +454,8 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
     /// Files listed beside `a.jpg`, and the one file an archive is expected to name.
     var extraNames: [String] = []
     var listedServer: RemoteServer?
+    var listedPaths: [String] = []
+    var linkTargets = ["/workplace": "/projects"]
     var archivedName = "a.jpg"
     /// A listing of `/cancelled` waits here until it is cancelled.
     var waiting = false
@@ -460,8 +489,9 @@ private final class BrokerServiceFixture: RemoteFileServing, @unchecked Sendable
     }
     func list(server: RemoteServer, path: String) async throws -> [RemoteFileEntry] {
         listedServer = server
+        listedPaths.append(path)
         if path == "/failure" { throw HostError("Fixture folder unavailable") }
-        if path == "/workplace" { throw HostError("Linked directory", resolvedFolder: "/projects") }
+        if let target = linkTargets[path] { throw HostError("Linked directory", resolvedFolder: target) }
         if path == "/cancelled" {
             waiting = true
             try await Task.sleep(for: .seconds(30))
