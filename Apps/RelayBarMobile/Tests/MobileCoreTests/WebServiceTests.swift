@@ -246,10 +246,9 @@ import WebKit
 #endif
 
 #if os(macOS)
-  /// Waits on the page under a limit of time the Mac is awake, so neither a busy machine nor one that sleeps through
-  /// the wait ends it first.
   @Test @MainActor func externalRedirectNeedsANewApproval() async throws {
-    QuietWindow.prepareTestProcess()
+    let window = QuietWindow(size: NSSize(width: 390, height: 600))
+    defer { window.contentView = nil }
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let demo = try DemoHost()
@@ -260,35 +259,46 @@ import WebKit
     let prefs = core.profiles
     try prefs.update { $0.set(networkPlugin, for: host.id, enabled: true) }
     core.demand.show(host.id, in: UUID())
-    await core.runtime.settled()
     let page = ServiceBrowser()
     let deadline = SuspendingClock.now + .seconds(60)
-    func wait(_ condition: () -> Bool) async throws {
-      while !condition() {
-        guard SuspendingClock.now < deadline else { throw URLError(.timedOut) }
+    func wait(for step: String, until ready: () -> Bool) async throws {
+      while !ready(), page.reason.isEmpty, SuspendingClock.now < deadline {
         try await Task.sleep(for: .milliseconds(25), clock: .suspending)
       }
+      try #require(page.reason.isEmpty, "Navigation failed while waiting for \(step)")
+      try #require(ready(), "Timed out waiting for \(step)")
     }
-    func load(_ address: ServiceAddress) async {
+    func load(_ address: ServiceAddress) async throws {
       await page.start(
         core: core, profile: host, address: address, generation: 1,
         routes: [.privateName, .network], requested: nil, remembered: nil, saveTitle: { _ in })
+      let view = try #require(page.web, "Failed to start the browser for \(address.destination ?? "host")")
+      window.contentView = view
     }
     do {
+      // The host's network service can mount after the initial preferences update settles.
+      _ = try await whenServed(
+        core.runtime, NetworkAccess.self, realm: host.realm, within: SuspendingClock.now.duration(to: deadline))
       let source = try #require(
         ServiceAddress.external("http://dashboard:6006/network-redirect", profile: host))
       let target = try #require(ServiceAddress.external("http://metrics:6006/", profile: host))
       var redirect: ServiceAddress?
       page.redirect = { redirect = $0 }
-      await load(source)
-      try await wait { page.review.prompt == .destination(.init(name: "dashboard", port: 6006)) }
+      try await load(source)
+      try await wait(for: "dashboard approval") { page.review.prompt != nil }
+      try #require(page.review.prompt == .destination(.init(name: "dashboard", port: 6006)))
       page.review.answer(.once)
-      try await wait { redirect == target }
+      try await wait(for: "the redirect") { redirect != nil }
+      try #require(redirect == target)
       page.stop()
-      await load(target)
-      try await wait { page.review.prompt == .destination(.init(name: "metrics", port: 6006)) }
+      window.contentView = nil
+      try await load(target)
+      try await wait(for: "metrics approval") { page.review.prompt != nil }
+      try #require(page.review.prompt == .destination(.init(name: "metrics", port: 6006)))
+      #expect(prefs.value.destinations?[host.id]?.isEmpty != false)
+      #expect(page.web?.title != "Run monitor")
       page.review.answer(.always)
-      try await wait { page.web?.title == "Run monitor" }
+      try await wait(for: "the metrics page title") { page.web?.title == "Run monitor" }
       #expect(prefs.value.destinations?[host.id] == [.init(name: "metrics", port: 6006)])
     } catch {
       page.stop()
