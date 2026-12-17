@@ -1,3 +1,4 @@
+import HouseStyle
 import SwiftUI
 
 struct VNCEditing: View {
@@ -7,6 +8,7 @@ struct VNCEditing: View {
         if pointer.enabled {
             #if os(macOS)
             EditMenu(keyboard: pointer.keyboard)
+            SystemKeysButton(capture: pointer.keyboard.capture)
             #else
             TouchKeys(keyboard: pointer.keyboard)
             #endif
@@ -33,6 +35,12 @@ struct EditMenu: View {
 
     var body: some View {
         Menu {
+            Menu("Send Shortcut", systemImage: "keyboard") {
+                ForEach(VNCShortcut.allCases, id: \.self) { shortcut in
+                    Button(shortcut.rawValue) { keyboard.sendShortcut(shortcut) }
+                }
+            }
+            Divider()
             Button("Copy from Desktop", systemImage: "doc.on.doc") { keyboard.command("c") }
             Button("Cut", systemImage: "scissors") { keyboard.command("x") }
             Button("Paste to Desktop", systemImage: "clipboard") { keyboard.paste() }
@@ -56,7 +64,7 @@ struct EditMenu: View {
                 Button("Paste into Terminal") { keyboard.paste(terminal: true) }
             }
         } label: {
-            Label("Edit remote desktop", systemImage: "doc.on.clipboard")
+            Label("Edit remote desktop", systemImage: "ellipsis.circle")
                 .labelStyle(.iconOnly)
                 #if os(iOS)
                 .frame(width: 44, height: 44)
@@ -71,6 +79,7 @@ struct EditMenu: View {
 #if os(iOS)
 private struct TouchKeys: View {
     @ObservedObject var keyboard: VNCKeyboard
+    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         HStack(spacing: 2) {
@@ -89,9 +98,10 @@ private struct TouchKeys: View {
                     HStack(spacing: 1) {
                         key("Esc", .escape)
                         key("Tab", .tab)
-                        Button("Ctrl") { keyboard.nextControl.toggle() }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(keyboard.nextControl ? Color.accentColor.opacity(0.3) : .clear, in: Capsule())
+                        Button { keyboard.nextControl.toggle() } label: {
+                            Text("Ctrl").mobileControlTarget()
+                        }
+                            .background(keyboard.nextControl ? MobileAccent.link.opacity(0.25) : .clear, in: Capsule())
                             .accessibilityValue(keyboard.nextControl ? "Next key" : "Off")
                         key("←", .left)
                         key("↑", .up)
@@ -101,11 +111,17 @@ private struct TouchKeys: View {
                         key("Home", .home)
                         key("End", .end)
                     }
-                }.scrollIndicators(.hidden).frame(maxWidth: 475)
+                    .padding(.trailing, 20)
+                }
+                .scrollIndicators(.hidden).frame(maxWidth: 475)
+                .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: UnitPoint(x: 0.90, y: 0.5),
+                                     endPoint: .trailing))
             }
         }
         .font(.subheadline.weight(.medium)).buttonStyle(.plain)
-        .padding(.horizontal, 5).glassEffect(.regular, in: Capsule())
+        .padding(.horizontal, 5)
+        .background { if opaque { Capsule().fill(HouseColor.card) } }
+        .glassEffect(opaque ? .identity : .regular, in: Capsule())
         .background {
             if keyboard.showing {
                 RemoteKeyboardInput(keyboard: keyboard).frame(width: 1, height: 1)
@@ -117,7 +133,7 @@ private struct TouchKeys: View {
     private func key(_ label: String, _ value: VNCKey) -> some View {
         Button { keyboard.press(value.rawValue) } label: {
             Text(label).frame(minWidth: 44, minHeight: 44)
-        }
+        }.accessibilityIdentifier("remote-key-" + label)
     }
 }
 #endif

@@ -114,17 +114,22 @@ package struct DemoHost: RangeFiles, HostConnection {
   }
   package func files() async throws -> any RemoteFiles { self }
   /// Isolated first-connection tests follow the real host-key prompt before accepting or refusing a login.
-  private var login: (SignIn, Bool)?
-  package func checking(_ auth: SignIn, accept: Bool) -> Self {
+  private var login: (auth: SignIn, accept: Bool, promptForPassword: Bool)?
+  package func checking(_ auth: SignIn, accept: Bool, promptForPassword: Bool = false) -> Self {
     var host = self
-    host.login = (auth, accept)
+    host.login = (auth, accept, promptForPassword)
     return host
   }
 
   package func run(_ publish: @escaping @MainActor @Sendable (ConnectionEvent) -> Void) async {
-    if let (auth, accept) = login {
-      guard await auth.verify(Self.identity) else { return }
-      guard accept else {
+    if let login {
+      guard await login.auth.verify(Self.identity) else { return }
+      if login.promptForPassword {
+        // Exercise the same secure field and continuation as a password host.
+        // The fixture neither retains the answer nor sends it to a server.
+        do { _ = try await login.auth.password() } catch { return }
+      }
+      guard login.accept else {
         await publish(.failed("Sign-in refused. Check the username and try again.", passwordRefused: true))
         return
       }
@@ -190,7 +195,7 @@ package struct DemoHost: RangeFiles, HostConnection {
   }
 
   /// `id` names the host; the gallery passes a fixed one, so the same screen draws the same pixels on every run.
-  @MainActor package func install(in core: MobileComposition, id: UUID = UUID()) async throws -> Profile {
+  @MainActor package func install(in core: MobileComposition, id: UUID = UUID(), recentMedia: Bool = false) async throws -> Profile {
     await core.runtime.settled()
     let prefs = core.profiles
     let pins = core.trust
@@ -225,6 +230,23 @@ package struct DemoHost: RangeFiles, HostConnection {
               "Reviewers preferred template B in 31 of 48 comparisons, most clearly on posters with long headlines.",
             date: Date().addingTimeInterval(-720), stamp: stamp,
             position: .init(heading: heading.isEmpty ? nil : heading)))
+      }
+      if recentMedia {
+        profile.host = "studio-mini.tail123456.ts.net"
+        value.hosts = [profile]
+        value.pinnedServices?[profile.id] = []
+        value.pinnedPlaces?[profile.id] = []
+        let folder = Self.folder + "/projects/autumn-animation/films/final/"
+        let clips = ["night-train.mp4", "coastal-light.mp4", "morning-tide.mp4",
+                     "a-long-title-for-the-second-cut-of-the-film.mp4"]
+        for index in value.history.indices {
+          value.history[index].date = Date().addingTimeInterval(-Double(index + 1) * 86400)
+        }
+        for (index, name) in clips.enumerated().reversed() {
+          value.record(.init(profile: profile.id, path: folder + name, title: name, excerpt: "",
+            date: Date().addingTimeInterval(-Double(index + 1) * 3600),
+            stamp: .init(size: 1024, modified: 1, directory: false), position: .init()))
+        }
       }
     }
     return profile

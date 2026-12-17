@@ -8,6 +8,7 @@ struct ServiceBar<Actions: View>: View {
   let port: UInt16
   let count: Int
   let state: HostState
+  @Environment(\.prefersSideToolbar) private var sideToolbar
   let back: () -> Void
   let go: () -> Void
   let reload: () -> Void
@@ -16,7 +17,7 @@ struct ServiceBar<Actions: View>: View {
   var body: some View {
     MobileGlassGroup {
       HStack(spacing: 8) {
-        IconButton(label: "Back", symbol: "chevron.left", action: back)
+        if !sideToolbar { IconButton(label: "Back", symbol: "chevron.left", action: back) }
         HStack(spacing: 0) {
           Button(action: go) {
             HStack(spacing: 8) {
@@ -61,8 +62,7 @@ struct LocalhostOffer: View {
   var body: some View {
     PageScroll {
       VStack(alignment: .leading, spacing: 16) {
-        Text("This server answers only to localhost").mobileFont(24, .bold).dynamicTypeSize(
-          ...DynamicTypeSize.xxxLarge)
+        Text("This server answers only to localhost").mobileFont(24, .bold)
         Text(
           "\(title) on \(host) can open as localhost through a listener on this device that checks every request."
         ).mobileFont(16)
@@ -70,8 +70,8 @@ struct LocalhostOffer: View {
           "Pages on this website can read a session token. Choose this for websites you trust.",
           systemImage: "lock"
         ).mobileFont(15).padding().card()
-        MainButton(title: "Open as Localhost", action: accept)
-        Button("Not now", action: decline).frame(maxWidth: .infinity, minHeight: 44)
+        MobilePrimaryButton(title: "Open as Localhost", action: accept)
+        MobileSecondaryButton("Not now", role: .cancel, action: decline)
         Text("Remembered for \(title) on \(host)").secondaryText()
       }.padding(20)
     }.background(HouseColor.panel)
@@ -84,6 +84,7 @@ struct ServicePreview {
 }
 
 struct OpenServices: View {
+  @Environment(\.prefersSideToolbar) private var sideToolbar
   @Environment(\.dynamicTypeSize) private var typeSize
   let hosts: [Profile]
   let data: Preferences
@@ -100,21 +101,28 @@ struct OpenServices: View {
   let close: (Profile, ServiceAddress) -> Void
   var body: some View {
     VStack {
-      HStack {
-        Text("Open websites").mobileFont(28, .bold).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        Spacer()
-        Button("Done", action: done)
-      }.padding(.horizontal, 20)
+      HStack(spacing: 12) {
+        if !sideToolbar {
+          IconButton(label: "Back", symbol: "chevron.backward", action: done)
+        }
+        Text("Open websites").mobileFont(24, .bold).accessibilityAddTraits(.isHeader)
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MobileMetrics.inset)
       PageScroll {
         VStack(alignment: .leading, spacing: 12) {
           ForEach(hosts) { host in
             if let tabs = data.serviceTabs?[host.id], !tabs.isEmpty {
-              HStack {
-                StatusMark(state: states[host.id] ?? .idle)
-                Text(host.host).mobileFont(17, .semibold)
-                Spacer()
+              let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 12))
+              layout {
+                HStack {
+                  StatusMark(state: states[host.id] ?? .idle)
+                  Text(host.host).mobileFont(17, .semibold).truncationMode(.middle)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if host.id == current, states[host.id] == .connected {
-                  Button("Disconnect", action: disconnect).foregroundStyle(MobileAccent.link)
+                  Button(action: disconnect) {
+                    Text("Disconnect").mobileControlTarget()
+                  }.foregroundStyle(MobileAccent.link)
                 } else {
                   Text(states[host.id]?.label ?? "Not connected").secondaryText()
                 }
@@ -164,10 +172,10 @@ struct OpenServices: View {
                       Button {
                         close(host, address)
                       } label: {
-                        Glyph("xmark").font(.caption).padding(10)
+                        Glyph("xmark").font(.body.weight(.medium)).mobileControlTarget()
                       }.accessibilityLabel("Close website")
                     }
-                  }.card()
+                  }.mobileCard().clipShape(RoundedRectangle(cornerRadius: MobileMetrics.card, style: .continuous))
                 }
               }
             }
@@ -180,13 +188,13 @@ struct OpenServices: View {
       MobileGlassGroup {
         HStack(spacing: 8) {
           Button(action: new) {
-            Label("Open a website", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 46)
+            Label("Open a website", systemImage: "plus").frame(maxWidth: .infinity, minHeight: MobileMetrics.target)
               .contentShape(Capsule())
           }.buttonStyle(.plain).mobileGlassSurface(in: Capsule(), interactive: true)
           IconButton(label: "Hosts", symbol: "server.rack", action: showHosts ?? disconnect)
         }
       }.padding(.horizontal, 16).padding(.bottom, 5)
-    }.background(HouseColor.paper)
+    }.mobileWorkPane().background(HouseColor.paper)
   }
 }
 
@@ -209,6 +217,7 @@ struct PadServiceHeader: View {
   let title: String
   let host: String
   let port: UInt16
+  @Environment(\.prefersSideToolbar) private var sideToolbar
   let back, forward, reload, close: () -> Void
   var route: String? = nil
   @Environment(\.readerControls) private var controls
@@ -225,7 +234,9 @@ struct PadServiceHeader: View {
             Color.clear.frame(width: inset, height: 1)
           }
           HStack(spacing: 0) {
-            IconButton(label: "Back", symbol: "chevron.left", circle: false, action: back)
+            if !sideToolbar {
+              IconButton(label: "Back", symbol: "chevron.left", circle: false, action: back)
+            }
             IconButton(label: "Forward", symbol: "chevron.right", circle: false, action: forward)
             IconButton(label: "Reload", symbol: "arrow.clockwise", circle: false, action: reload)
           }.mobileGlassSurface(in: Capsule())

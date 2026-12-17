@@ -18,6 +18,11 @@ import WebKit
     pages[address] = page
     return page
   }
+  func goBack(_ address: ServiceAddress) -> Bool {
+    guard let web = pages[address]?.web, web.canGoBack else { return false }
+    web.goBack()
+    return true
+  }
   func preview(_ address: ServiceAddress) -> ServicePreview? {
     pages.first { $0.key.saved == address }?.value.preview
   }
@@ -118,7 +123,7 @@ import WebKit
   func start(
     core: MobileComposition, profile: Profile, address: ServiceAddress,
     generation: Int, routes: [WebRoute], requested: WebRoute?, remembered: Bool?,
-    saveTitle: @escaping (String) -> Void
+    saveTitle: ((String) -> Void)?
   ) async {
     compatible = routes.contains(.localhost) && address.scheme == "http"
     self.remembered = remembered
@@ -136,9 +141,11 @@ import WebKit
     }
     self.profile = profile
     self.address = address
-    pictureCache = core.cache
-    pictureKey = core.websiteKey(address, host: profile)
-    self.labeller = core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.first
+    // A private desktop has no website tab. Avoid an extra title request to its
+    // login endpoint and make it ineligible for the website preview cache.
+    pictureCache = saveTitle == nil ? nil : core.cache
+    pictureKey = saveTitle == nil ? nil : core.websiteKey(address, host: profile)
+    labeller = saveTitle == nil ? nil : core.runtime.contributions(ServiceLabellers.self, realm: profile.realm).entries.first
     self.saveTitle = saveTitle
     reason = ""
     do {
@@ -362,6 +369,7 @@ import WebKit
     // NavigationStack can build a destination offscreen while another layout
     // is showing the same site. Only a mounted container may claim the live view.
     final class Host: UIView {
+      let readingPan = WebReadingPan()
       var page: WKWebView?
 
       override func didMoveToWindow() {
@@ -379,7 +387,13 @@ import WebKit
       return host
     }
 
-    func updateUIView(_ view: Host, context: Context) {}
+    func updateUIView(_ view: Host, context: Context) {
+      view.readingPan.attach(web, state: context.environment.readingScroll, usePageColor: true)
+    }
+
+    static func dismantleUIView(_ view: Host, coordinator: ()) {
+      view.readingPan.detach()
+    }
   }
 #else
   struct ServiceWebView: NSViewRepresentable {
@@ -425,18 +439,19 @@ struct ServicePage: View {
       }
       if finding {
         HStack {
-          TextField("Find on page", text: $query).onSubmit(find)
-          Button("Next", action: find)
-          Button("Done") { finding = false }
-        }.padding()
+          TextField(mobile: "Find on page", text: $query).onSubmit(find)
+            .padding(.horizontal, 14).frame(minHeight: MobileMetrics.target).mobileCard()
+          Button(action: find) { Text("Next").mobileControlTarget() }
+          IconButton(label: "Close Find", symbol: "xmark") { finding = false }
+        }.padding(.horizontal, MobileMetrics.inset).padding(.vertical, 6)
       }
       if !browser.reason.isEmpty {
         VStack {
           Text(browser.reason)
-          Button("Retry") {
+          MobilePrimaryButton(title: "Retry") {
             browser.stop()
             attempt = UUID()
-          }
+          }.frame(maxWidth: 340).padding(.horizontal, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if let web = browser.web {
@@ -563,7 +578,7 @@ struct ServicePage: View {
   }
 }
 
-private struct ServiceReviewPanel: ViewModifier {
+struct ServiceReviewPanel: ViewModifier {
   @ObservedObject var review: ServiceReview
   let host: String
   func body(content: Content) -> some View {

@@ -74,6 +74,7 @@ enum HeadingTracking {
     func updateUIView(_ view: WKWebView, context: Context) {
       let coordinator = context.coordinator
       coordinator.parent = self
+      coordinator.readingPan.attach(view, state: context.environment.readingScroll)
       coordinator.handler.files = files
       let zoom = UIFontMetrics(forTextStyle: .body).scaledValue(for: 16) / 16
       if view.pageZoom != zoom { view.pageZoom = zoom }
@@ -99,7 +100,12 @@ enum HeadingTracking {
         <meta http-equiv="Content-Security-Policy" content="\(policy)">
         """ + html()
     }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+      coordinator.readingPan.detach()
+    }
+
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
+      let readingPan = WebReadingPan()
       var parent: MarkdownView
       var loaded: UUID?
       var restored = false

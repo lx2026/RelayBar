@@ -1,6 +1,15 @@
 {
-  "originHash" : "4e04f95bda954b1ce0d7088652b348e2141ec88fddb5588e68866180970a57a6",
+  "originHash" : "d50b55ee1929f8b8513c43cfbe011f21485230a24ad9ad74b0021396dca9047e",
   "pins" : [
+    {
+      "identity" : "bigint",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/attaswift/BigInt.git",
+      "state" : {
+        "revision" : "e07e00fa1fd435143a2dcf8b7eec9a7710b2fdfe",
+        "version" : "5.7.0"
+      }
+    },
     {
       "identity" : "highlighterswift",
       "kind" : "remoteSourceControl",

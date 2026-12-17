@@ -28,72 +28,76 @@ struct SettingsContent: View {
   @State private var error = ""
   @State var sizes: [UUID: Int] = [:]
   @Environment(\.renderingGallery) private var gallery
+  @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.mobileRailOnLeft) private var railOnLeft
+
   var body: some View {
-    PageScroll {
-      VStack(alignment: .leading, spacing: 14) {
-        HStack {
-          Text("Settings").mobileFont(32, .bold)
-          Spacer()
-          Button("Done", action: done)
-        }
-        NavigationLink {
-          PluginsWorkspace(composer: core.composer, layout: .touch, realmTitle: title)
-        } label: {
-          HStack {
-            Label("Plugins", systemImage: "puzzlepiece.extension")
-            Spacer()
-            Glyph("chevron.right")
-          }.padding().card()
-        }
-        Text("Storage").secondaryText()
-        ForEach(profiles.value.hosts) { host in
-          HStack {
-            VStack(alignment: .leading) {
-              Text(host.host)
-              Text(
-                ByteCountFormatter.string(
-                  fromByteCount: Int64(sizes[host.id] ?? 0), countStyle: .file)
-              ).secondaryText()
+    GeometryReader { area in
+      let pane = MobilePanes(size: area.size, division: area.activeDivision, preferLeft: railOnLeft).controls
+      PageScroll {
+        VStack(alignment: .leading, spacing: 20) {
+          if gallery { Text("Settings").font(.title.bold()) }
+          NavigationLink {
+            PluginsWorkspace(composer: core.composer, layout: .touch, realmTitle: title)
+          } label: {
+            HStack {
+              Label("Plugins", systemImage: "puzzlepiece.extension")
+              Spacer()
+              Glyph("chevron.forward").foregroundStyle(HouseColor.muted)
             }
-            Spacer()
-            Button("Clear") {
-              Task {
-                do {
-                  try await core.cache.clear(host.id)
-                  sizes[host.id] = await core.cache.size(host.id)
-                } catch { self.error = error.localizedDescription }
-              }
-            }
-          }.padding().card().task { sizes[host.id] = await core.cache.size(host.id) }
-        }
-        Text("Device public key").secondaryText()
-        VStack(alignment: .leading, spacing: 8) {
-          Text(key.isEmpty ? (keyMissing ? "No device key exists yet." : "Checking device key…") : key).font(.caption.monospaced()).textSelection(
-            .enabled)
-          if keyMissing && key.isEmpty {
-            Button("Create Key") {
-              Task {
-                do { key = try await core.keyProvider.key().authorizedKey }
-                catch { self.error = error.localizedDescription }
+            .frame(minHeight: MobileMetrics.row).padding(.horizontal, MobileMetrics.inset)
+            .mobileCard().contentShape(Rectangle())
+          }.buttonStyle(.plain)
+          if !profiles.value.hosts.isEmpty {
+            section("Storage") {
+              ForEach(profiles.value.hosts) { host in
+                if host.id != profiles.value.hosts.first?.id { Hairline() }
+                storage(host)
               }
             }
           }
-          Button("Copy") { HouseClipboard.copy(key) }.disabled(key.isEmpty)
-        }.padding().card()
-        Text("About").secondaryText()
-        Text(
-          "RelayBar · "
-            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-              ?? "—") + " ("
-            + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—") + ")")
-        if CommandLine.arguments.contains("--demo-host"), let host = profiles.value.hosts.first {
-          NavigationLink("Demo approval sheets") {
-            DemoApprovalScreens(profile: host)
+          section("Device public key") {
+            Text(key.isEmpty ? (keyMissing ? "No device key exists yet." : "Checking device key…") : key)
+              .font(.caption.monospaced()).textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true).padding(.top, MobileMetrics.inset)
+            if keyMissing && key.isEmpty {
+              Button {
+                Task {
+                  do { key = try await core.keyProvider.key().authorizedKey }
+                  catch { self.error = error.localizedDescription }
+                }
+              } label: { Text("Create Key").mobileControlTarget() }
+            } else {
+              Button { HouseClipboard.copy(key) } label: {
+                Label("Copy", systemImage: "doc.on.doc").mobileControlTarget()
+              }.disabled(key.isEmpty)
+            }
           }
-        }
-        if !error.isEmpty { Text(error).foregroundStyle(HouseColor.failure) }
-      }.padding(20)
-    }.background(HouseColor.paper).task {
+          section("About") {
+            aboutLink("Privacy Policy", "https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md#iphone-and-ipad")
+            Hairline()
+            aboutLink("RelayBar Support", "https://github.com/lx2026/RelayBar/issues")
+          }
+          HStack(spacing: 10) {
+            RelayMark(size: 24)
+            Text("RelayBar · \(version) (\(build))").font(.subheadline).foregroundStyle(HouseColor.muted)
+          }.padding(.horizontal, 4)
+          if CommandLine.arguments.contains("--demo-host"), let host = profiles.value.hosts.first {
+            NavigationLink("Demo approval sheets") {
+              DemoApprovalScreens(profile: host)
+            }
+          }
+          if !error.isEmpty { Text(error).foregroundStyle(HouseColor.failure) }
+        }.frame(maxWidth: 560, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+      }.inMobilePane(pane)
+    }
+    .background(HouseColor.paper)
+    .navigationTitle("Settings")
+    #if os(iOS)
+    .navigationBarTitleDisplayMode(.inline)
+    #endif
+    .modifier(MobileClose(label: "Close Settings", action: done))
+    .task {
       if !gallery {
         do {
           let provider = core.keyProvider
@@ -105,6 +109,52 @@ struct SettingsContent: View {
       }
     }
   }
+  private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—" }
+  private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—" }
+
+  private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(HouseColor.muted)
+        .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: 0, content: rows)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, MobileMetrics.inset).mobileCard()
+    }
+  }
+
+  private func storage(_ host: Profile) -> some View {
+    let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                  : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(host.host).lineLimit(2).truncationMode(.middle)
+        Text(ByteCountFormatter.string(fromByteCount: Int64(sizes[host.id] ?? 0), countStyle: .file))
+          .secondaryText()
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      Button {
+        Task {
+          do {
+            try await core.cache.clear(host.id)
+            sizes[host.id] = await core.cache.size(host.id)
+          } catch { self.error = error.localizedDescription }
+        }
+      } label: { Text("Clear").mobileControlTarget() }
+        .accessibilityLabel("Clear cache for \(host.host)")
+    }
+    .padding(.vertical, 8)
+    .task { sizes[host.id] = await core.cache.size(host.id) }
+  }
+
+  private func aboutLink(_ title: String, _ address: String) -> some View {
+    Link(destination: URL(string: address)!) {
+      HStack {
+        Text(title)
+        Spacer()
+        Glyph("arrow.up.right").font(.subheadline).foregroundStyle(HouseColor.muted)
+      }.frame(minHeight: MobileMetrics.row).contentShape(Rectangle())
+    }
+  }
+
   private func title(_ realm: String) -> String {
     profiles.value.hosts.first { $0.realm == realm }?.host ?? realm
   }
@@ -144,11 +194,11 @@ struct HostPluginSettings: View {
           HStack {
             Text(endpoint.label)
             Spacer()
-            Button("Remove") {
+            Button {
               do { try profiles.update { _ = $0.destinations?[host.id]?.remove(endpoint) } } catch {
                 self.error = error.localizedDescription
               }
-            }
+            } label: { Text("Remove").mobileControlTarget() }
           }
         }
       }

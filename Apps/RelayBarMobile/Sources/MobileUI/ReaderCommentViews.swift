@@ -59,19 +59,33 @@ struct ReaderCommentEditor: View {
   }
 
   var body: some View {
+    NavigationStack {
+      editor
+        .navigationTitle("Comment")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            MobileCancelButton { dismiss() }
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            #if os(iOS)
+            Button(role: .confirm, action: submit).accessibilityLabel("Save").disabled(!canSave)
+            #else
+            Button("Save", action: submit).disabled(!canSave)
+            #endif
+          }
+        }
+    }
+  }
+
+  private func submit() {
+    Task { if await save(bodyText.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() } }
+  }
+
+  private var editor: some View {
     VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Button { dismiss() } label: { Text("Cancel").mobileControlTarget() }
-        Spacer()
-        Text("Comment").mobileFont(18, .semibold)
-        Spacer()
-        Button {
-          Task { if await save(bodyText.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() } }
-        } label: {
-          Text("Save").fontWeight(.semibold).foregroundStyle(canSave ? MobileAccent.link : HouseColor.muted).mobileControlTarget()
-        }.disabled(!canSave)
-      }.mobileFont(16)
-      Hairline()
       CommentPassage(text: quote)
       ZStack(alignment: .topLeading) {
         TextEditor(text: $bodyText).textEditorStyle(.plain).mobileFont(17).scrollContentBackground(.hidden)
@@ -81,7 +95,7 @@ struct ReaderCommentEditor: View {
             .padding(.horizontal, 13).padding(.top, 16).allowsHitTesting(false).accessibilityHidden(true)
         }
       }
-      .card(12).clipShape(RoundedRectangle(cornerRadius: 12))
+      .mobileCard().clipShape(RoundedRectangle(cornerRadius: MobileMetrics.card, style: .continuous))
       if let issue = comments.issue { Text(issue).secondaryText() }
     }.padding(.horizontal, 20).padding(.vertical, 12)
       .foregroundStyle(HouseColor.ink).buttonStyle(.plain).background(HouseColor.paper)
@@ -95,20 +109,30 @@ struct ReaderCommentList: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
+    NavigationStack {
+      list
+        .navigationTitle("Comments")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .modifier(MobileClose(label: "Close comments", action: { dismiss() }))
+        .toolbar {
+          ToolbarItem(placement: .primaryAction) {
+            Menu {
+              #if os(iOS)
+              Button("Copy All") { UIPasteboard.general.string = comments.markdown }
+              #endif
+              ScreenEffects.shareLink(comments.markdown)
+            } label: {
+              Label("Share comments", systemImage: "square.and.arrow.up")
+            }.accessibilityLabel("Share comments")
+          }
+        }
+    }
+  }
+
+  private var list: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Text("Comments").mobileFont(20, .semibold)
-        Spacer()
-        Menu {
-          #if os(iOS)
-            Button("Copy All") { UIPasteboard.general.string = comments.markdown }
-          #endif
-          ScreenEffects.shareLink(comments.markdown)
-        } label: { Image(systemName: "square.and.arrow.up").mobileControlTarget() }
-          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Share comments")
-        Button { dismiss() } label: { Text("Done").mobileFont(16, .semibold).mobileControlTarget() }
-      }.padding(.horizontal, 20).padding(.vertical, 8)
-      Hairline()
       ScrollViewReader { proxy in
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {

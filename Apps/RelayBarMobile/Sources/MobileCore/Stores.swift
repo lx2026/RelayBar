@@ -70,6 +70,7 @@ package struct Visit: Codable, Equatable, Sendable {
 package struct Preferences: Codable, Equatable {
   package var hosts: [Profile] = []
   package var lastHost: UUID?
+  package var dcvDesktops: [DCVBookmark]?
   package var history: [Visit] = []
   package var homeFolders: [UUID: String]?
   package var currentPlaces: [UUID: String]?
@@ -171,7 +172,7 @@ package struct Preferences: Codable, Equatable {
 
 extension Preferences {
   private enum CodingKeys: String, CodingKey {
-    case hosts, lastHost, history, homeFolders, currentPlaces, folderOrder, favourites, serviceTabs, plugins, hostPlugins,
+    case hosts, lastHost, dcvDesktops, history, homeFolders, currentPlaces, folderOrder, favourites, serviceTabs, plugins, hostPlugins,
       pluginSettings
   }
 
@@ -185,6 +186,7 @@ extension Preferences {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     hosts = try values.decode([Profile].self, forKey: .hosts)
     lastHost = try values.decodeIfPresent(UUID.self, forKey: .lastHost)
+    dcvDesktops = try values.decodeIfPresent([DCVBookmark].self, forKey: .dcvDesktops)
     history = try values.decode([Visit].self, forKey: .history)
     homeFolders = try values.decodeIfPresent([UUID: String].self, forKey: .homeFolders)
     currentPlaces = try values.decodeIfPresent([UUID: String].self, forKey: .currentPlaces)
@@ -316,6 +318,8 @@ package struct HostEndpoint {
   package let host: String
   package let account: String?
   package let port: UInt16
+  /// A one-time navigation request, never part of SSH identity or the saved host.
+  package let folder: String?
   package var address: String { host + (port == 22 ? "" : ":\(port)") }
 
   package static func validUsername(_ name: String) -> Bool {
@@ -327,14 +331,26 @@ package struct HostEndpoint {
     host.caseInsensitiveCompare(profile.host) == .orderedSame && port == profile.port
   }
 
-  package init(_ profile: Profile) {
+  package init(_ profile: Profile, folder: String? = nil) {
     host = profile.host
     account = profile.account
     port = profile.port
+    self.folder = folder
   }
   package init(_ input: String) throws {
-    let invalid = CompositionError("Enter a host, user@host:port or ssh -p PORT user@host.")
-    var parts = input.split(whereSeparator: \.isWhitespace).map(String.init)
+    let invalid = CompositionError("Enter a host, user@host:port, host:/folder or ssh -p PORT user@host.")
+    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.rangeOfCharacter(from: .controlCharacters) == nil, !text.contains("://") else { throw invalid }
+    let target: String
+    if let separator = text.range(of: ":/") {
+      target = String(text[..<separator.lowerBound])
+      guard !target.contains(where: \.isWhitespace) else { throw invalid }
+      folder = String(text[text.index(after: separator.lowerBound)...])
+    } else {
+      target = text
+      folder = nil
+    }
+    var parts = target.split(whereSeparator: \.isWhitespace).map(String.init)
     if parts.first == "ssh" { parts.removeFirst() }
     var portText: String?
     if parts.first == "-p", parts.count == 3 {

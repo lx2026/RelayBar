@@ -38,7 +38,9 @@ let package = Package(
         .product(name: "ReaderCore", package: "AppComposition"),
         .product(name: "RelayTransport", package: "RelayTransport"),
       ], resources: [.copy("Workspace")], swiftSettings: checks),
-    .target(name: "MobileUI", dependencies: ["MobileCore", .product(name: "ServerViewers", package: "AppComposition")], swiftSettings: checks),
+    .target(
+      name: "MobileUI", dependencies: ["MobileCore", .product(name: "ServerViewers", package: "AppComposition")],
+      resources: [.process("Artwork")], swiftSettings: checks),
     // The screen gallery draws the app's screens from test fixtures; it is not what the app ships, and only the
     // gallery and the tests link it, so no read it makes counts as the app's.
     .target(
@@ -58,6 +60,7 @@ let package = Package(
     .testTarget(
       name: "MobileCoreTests", dependencies: [
         "MobileCore", "MobileUI", "MobileGallery", .product(name: "CompositionFixtures", package: "AppComposition"),
+        .product(name: "HouseStyle", package: "AppComposition"),
         .product(name: "ServerViewers", package: "AppComposition"),
         .product(name: "OpenSSHTestServer", package: "RelayTransport"),
       ], swiftSettings: checks),

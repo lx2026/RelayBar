@@ -105,6 +105,8 @@ struct HistoryLine: View {
   var missing: String?
   /// The host's home folder, so the folder a file is in reads as on the Mac start page.
   var home: String? = nil
+  var onHome = false
+  var rule = true
   let open: () -> Void
   @State private var changed = false
   @State private var image: CGImage?
@@ -118,7 +120,11 @@ struct HistoryLine: View {
           : (visit.path as NSString).lastPathComponent + " · "
             + displayPath((visit.path as NSString).deletingLastPathComponent, home: home)
             + (changed ? " · changed since you read it" : "")),
-      changed: changed, image: limit == 0 ? nil : facts[visit.path]?.image ?? image, action: open
+      time: onHome ? visit.date.formatted(.relative(presentation: .named, unitsStyle: .narrow)) : nil,
+      changed: changed, rule: rule, image: limit == 0 ? nil : facts[visit.path]?.image ?? image,
+      onHome: onHome,
+      location: onHome && missing == nil && !imageFile(visit.path, kinds: kinds)
+        ? FileLocation(visit, home: home) : nil, action: open
     )
     .task(id: RowRead(path: visit.path, stamp: visit.stamp, limit: limit, connected: reader != nil,
       order: order, kinds: kinds))
@@ -172,6 +178,10 @@ struct FolderScreen: View {
     return paths.reversed()
   }
   @State private var query = ""
+  @Environment(\.homeActions) private var home
+  @State private var filtering = false
+  @FocusState private var filterFocused: Bool
+  private var sideLayout: Bool { workspace.sideToolbar && home != nil }
   @State private var changedOnly = false
   @Environment(\.padReader) var pad
   @Environment(\.pageWidth) var width
@@ -193,13 +203,15 @@ struct FolderScreen: View {
   @State private var message = ""
   var body: some View {
     VStack(spacing: 0) {
-      if pad {
+      if pad && !sideLayout {
         MobileGlassGroup {
           HStack(spacing: 6) {
             if let controls {
               HStack(spacing: 0) {
-                IconButton(label: "Back", symbol: "chevron.left", circle: false, action: controls.back)
-                  .disabled(!controls.canGoBack)
+                if !workspace.sideToolbar {
+                  IconButton(label: "Back", symbol: "chevron.left", circle: false, action: controls.back)
+                    .disabled(!controls.canGoBack)
+                }
                 IconButton(label: "Forward", symbol: "chevron.right", circle: false, action: controls.next)
                   .disabled(!controls.canGoForward)
               }.mobileGlassSurface(in: Capsule())
@@ -208,21 +220,22 @@ struct FolderScreen: View {
             Spacer(minLength: 0)
             toolbar
           }
-        }.padding(.horizontal, 12).padding(.vertical, 6)
+        }.padding(.horizontal, 12).padding(.bottom, 5)
       }
       PageScroll {
-        if pad {
+        if pad && !sideLayout {
           GoPage(
             workspace: workspace, fromHome: false, hosts: workspace.profiles.value.hosts,
-            states: workspace.states.values, canvas: AnyView(contents), heading: AnyView(header),
-            folderPath: path
+            states: workspace.states.values, canvas: AnyView(contents), heading: AnyView(header)
           )
           .padding(.horizontal, width < 520 ? 16 : 36)
         } else {
           VStack(alignment: .leading, spacing: 0) {
             header
             contents
-          }.padding(.horizontal, 20)
+          }.padding(.horizontal, pad ? 26 : 20)
+            .padding(.top, sideLayout ? 14 : 0)
+            .padding(.bottom, sideLayout || !pad ? 78 : 0)
         }
       }
       #if os(iOS)
@@ -234,9 +247,31 @@ struct FolderScreen: View {
         }
       #endif
     }
+    #if os(iOS)
+    .toolbar {
+      if #available(iOS 27.1, *), sideLayout, !workspace.showingHome {
+        ToolbarItem(placement: .topBarTrailing) {
+          folderMenu
+        }.axisBehavior(.verticalPreferred).visibilityPriority(.high)
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if let home, (sideLayout || !pad), !filterFocused, !home.showing {
+        MobileGlassGroup {
+          HStack(spacing: 8) {
+            HomeBar(title: nil, actions: home, showNavigation: !sideLayout)
+            if !sideLayout {
+              folderMenu.mobileGlassSurface(in: Circle(), interactive: true)
+            }
+          }
+        }.padding(.horizontal, 14).padding(.bottom, 8)
+      }
+    }
+    .mobileWorkPane()
+    #endif
     .onAppear {
       guard pad, !snapshot else { return }
-      listOnPad = workspace.folderMemory.lists[path] ?? false
+      listOnPad = workspace.folderMemory.lists[path] ?? sideLayout
       changedOnly = workspace.folderMemory.changedOnly[path] ?? false
     }
     .onDisappear {
@@ -281,8 +316,89 @@ struct FolderScreen: View {
       } catch { if !Task.isCancelled { message = error.localizedDescription } }
     }
   }
+  private var sortChoices: some View {
+    Picker("Sort by", selection: Binding(
+      get: { order },
+      set: { choice in
+        workspace.update {
+          if $0.folderOrder == nil { $0.folderOrder = [:] }
+          $0.folderOrder?[workspace.profile.id] = choice
+        }
+      })
+    ) {
+      ForEach(FolderOrder.allCases, id: \.self) { choice in
+        Text(choice.rawValue).tag(choice)
+      }
+    }.pickerStyle(.inline)
+  }
+
+  @ViewBuilder private var placeActions: some View {
+    if let actions {
+      ForEach(workspace.placeActions(FileActionRegistry(actions.entries),
+        .init(path: path, directory: true), at: .folderBar(order: 0))) { item in
+        Button {
+          item.action.start(item.context)
+        } label: {
+          let title = item.action.title(item.context)
+          if let symbol = item.action.symbol?(item.context) {
+            Label(title, systemImage: symbol)
+          } else {
+            Text(title)
+          }
+        }
+      }
+    }
+  }
+
+  #if os(iOS)
+  private var folderMenu: some View {
+    Menu {
+      placeActions
+      Button(filtering ? "Clear folder filter" : "Filter by name", systemImage: "text.magnifyingglass") {
+        filtering.toggle()
+        if filtering {
+          scroll.scrollTo(edge: .top)
+          filterFocused = true
+        } else {
+          query = ""
+        }
+      }
+      Toggle("Changed only", isOn: $changedOnly)
+      let showList = pad ? cards : grid
+      Button(showList ? "Show list" : "Show grid", systemImage: showList ? "list.bullet" : "square.grid.2x2") {
+        if pad { listOnPad.toggle() } else { grid.toggle() }
+      }
+      Section("Sort by") { sortChoices }
+      if let controls, controls.canGoForward {
+        Button("Forward", systemImage: "chevron.forward", action: controls.next)
+      }
+    } label: {
+      Glyph("ellipsis").font(.system(size: MobileMetrics.symbol, weight: .medium)).mobileControlTarget()
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
+    .accessibilityLabel("Folder menu")
+  }
+  #endif
+
+  private var sortMenu: some View {
+    Menu {
+      sortChoices
+    } label: {
+      HStack(spacing: 4) {
+        Glyph("arrow.up.arrow.down")
+        if pad && width >= 800 && !typeSize.isAccessibilitySize {
+          Text(order == .modified ? "Date changed" : "Name").mobileFont(14)
+        }
+      }.mobileControlTarget()
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
+    .accessibilityLabel("Sort by " + order.rawValue)
+  }
   private var toolbar: some View {
     HStack(spacing: 0) {
+      if pad && width >= 420 {
+        workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
+      }
       IconButton(
         label: "Change layout", symbol: (pad ? cards : grid) ? "list.bullet" : "square.grid.2x2",
         circle: false
@@ -295,34 +411,11 @@ struct FolderScreen: View {
           circle: false
         ) { changedOnly.toggle() }
       }
-      Menu {
-        ForEach(FolderOrder.allCases, id: \.self) { choice in
-          Button {
-            workspace.update {
-              if $0.folderOrder == nil { $0.folderOrder = [:] }
-              $0.folderOrder?[workspace.profile.id] = choice
-            }
-          } label: {
-            if choice == order {
-              Label(choice.rawValue, systemImage: "checkmark")
-            } else {
-              Text(choice.rawValue)
-            }
-          }
-        }
-      } label: {
-        HStack(spacing: 4) {
-          Glyph("arrow.up.arrow.down")
-          if pad && width >= 800 && !typeSize.isAccessibilitySize {
-            Text(order == .modified ? "Date changed" : "Name").mobileFont(14)
-          }
-        }.frame(minWidth: 44, minHeight: 44)
-      }
-      .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
-      .accessibilityLabel("Sort by " + order.rawValue)
+      sortMenu
       if pad {
         Menu {
-          Button(changedOnly ? "Show all files" : "Show changed files") { changedOnly.toggle() }
+          if width < 420 { placeActions }
+          Toggle("Changed only", isOn: $changedOnly)
         } label: {
           Glyph("ellipsis.circle").frame(width: 44, height: 44)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
@@ -335,26 +428,17 @@ struct FolderScreen: View {
   }
   private var header: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if pad && segments.count > 1 { breadcrumbTrail }
-      ViewThatFits(in: .horizontal) {
-        HStack {
-          folderTitle.fixedSize(horizontal: true, vertical: false)
-          Spacer(minLength: 8)
-          if !pad { toolbar }
-        }
-        VStack(alignment: .leading, spacing: 8) {
-          folderTitle
-          if !pad { toolbar }
-        }
-      }
-      if !pad {
+      if sideLayout || (pad && segments.count > 1) { breadcrumbTrail }
+      folderTitle
+      if !pad && home == nil { toolbar.padding(.top, 8) }
+      if !pad && !sideLayout {
         breadcrumbTrail
       } else if failure == nil {
         let rows = listing.shown
         let folders = rows.count(where: { $0.stamp.directory })
         let files = rows.count - folders
         Text("\(files) \(files == 1 ? "file" : "files") · \(folders) \(folders == 1 ? "folder" : "folders")")
-          .secondaryText()
+          .secondaryText().padding(.top, 3)
       }
     }
   }
@@ -374,7 +458,10 @@ struct FolderScreen: View {
       Glyph("network").font(.title2).foregroundStyle(HouseColor.muted)
       Text(RemoteFolderFailure.title).mobileFont(20, .semibold)
       if let failure { Text(failure).secondaryText().textSelection(.enabled) }
-      HStack(spacing: 10) {
+      let layout = width < 360 || typeSize >= .xxLarge
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        : AnyLayout(HStackLayout(spacing: 8))
+      layout {
         FailureButton(title: RemoteFolderFailure.retry, prominent: true) {
           failure = nil
           attempt += 1
@@ -393,30 +480,42 @@ struct FolderScreen: View {
   private var contents: some View {
     VStack(alignment: .leading, spacing: 0) {
       if failure != nil { failed }
-      if pad, let visit = history.first, (visit.path as NSString).deletingLastPathComponent == path
+      if pad && !sideLayout, let visit = history.first, (visit.path as NSString).deletingLastPathComponent == path
       {
         ContinueLine(visit: visit) { open(.recent(visit)) }
       }
       if !message.isEmpty { Text(message).secondaryText() }
-      if !pad && rows.count > 15 {
-        TextField("Filter folder", text: $query).mobileField().mobileFont(16).frame(minHeight: 44)
-          .padding(.horizontal, 10).card()
+      if (sideLayout || !pad) && changedOnly {
+        Button("Showing changed files · Show all") { changedOnly = false }.mobileControlTarget()
+      }
+      if filtering || (!pad && !sideLayout && rows.count > 15) {
+        HStack(spacing: 6) {
+          TextField(mobile: "Filter folder", text: $query).focused($filterFocused).mobileField().mobileFont(16)
+            .onSubmit { filterFocused = false }.frame(minHeight: MobileMetrics.target)
+          if filterFocused || !query.isEmpty || filtering {
+            IconButton(label: "Clear folder filter", symbol: "xmark.circle.fill", circle: false) {
+              filterFocused = false
+              query = ""
+              filtering = false
+            }.foregroundStyle(HouseColor.muted)
+          }
+        }.padding(.leading, 14).padding(.trailing, 4).mobileCard().padding(.top, 8)
       }
       ForEach([true, false], id: \.self) { folders in
         let group = group(folders)
         if !group.isEmpty {
           let sections =
-            pad && !folders && order == .modified
+            pad && !sideLayout && !folders && order == .modified
             ? ["Today", "This week", "Earlier"] : [folders ? "Folders" : "Files"]
           ForEach(sections, id: \.self) { title in
             let items = sections.count == 1 ? group : group.filter { period($0) == title }
             if !items.isEmpty {
-              Text(title).secondaryText().fontWeight(.semibold).padding(.top, 22).padding(
+              Text(title).secondaryText().fontWeight(.semibold).padding(.top, pad ? 18 : 22).padding(
                 .bottom, 8)
               LazyVGrid(
                 columns: cards
                   ? Array(
-                    repeating: GridItem(.flexible(), spacing: 16),
+                    repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
                     count: typeSize.isAccessibilitySize || width < 420 ? 1 : width >= 820 ? (folders ? 5 : 3) : 2)
                   : Array(repeating: GridItem(.flexible()), count: grid && !pad ? 2 : 1),
                 spacing: cards ? 14 : 0
@@ -455,8 +554,8 @@ struct FolderScreen: View {
       }, order: order)
   }
   private var folderTitle: some View {
-    Text(path == homePath ? "Home" : (path as NSString).lastPathComponent)
-      .mobileFont(pad ? 34 : 26, .bold).lineLimit(2).truncationMode(.middle)
+    Text(path == homePath ? "Home folder" : (path as NSString).lastPathComponent)
+      .mobileFont(pad ? (width < 760 ? 28 : 32) : 26, .bold).lineLimit(2).truncationMode(.middle)
   }
   private var breadcrumbTrail: some View {
     ViewThatFits(in: .horizontal) {
@@ -466,16 +565,29 @@ struct FolderScreen: View {
     }
   }
   private var breadcrumbs: some View {
-    HStack(spacing: 0) {
-      ForEach(segments, id: \.self) { segment in
-        if segment != segments.first {
+    // With no bottom location bar, identify the host here. The page title
+    // already names the current folder, so only ancestors need links.
+    let showHost = workspace.sideToolbar && !pad
+    let trail = segments.dropLast(sideLayout || showHost ? 1 : 0)
+    return HStack(spacing: 0) {
+      if showHost {
+        HStack(spacing: 6) {
+          StatusMark(state: workspace.state).scaleEffect(0.75)
+          Text(verbatim: workspace.homeHost).secondaryText()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(workspace.profile.host), \(workspace.state.label)")
+        .padding(.trailing, 8)
+      }
+      ForEach(trail, id: \.self) { segment in
+        if showHost || segment != trail.first {
           Glyph("chevron.right").font(.caption2).foregroundStyle(HouseColor.faint)
         }
-        Button(segment == homePath ? "Home" : (segment as NSString).lastPathComponent) {
+        Button(segment == homePath ? "Home folder" : (segment as NSString).lastPathComponent) {
           open(.folder(segment))
         }
-        // Even gaps between names of any length; the row height carries the touch target.
-        .secondaryText().padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+        .secondaryText().padding(.leading, segment == trail.first && !showHost ? 0 : 8)
+        .padding(.trailing, 8).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         .accessibilityLabel("Open " + segment)
       }
     }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize(horizontal: true, vertical: false)
@@ -535,7 +647,8 @@ private struct FailureButton: View {
     Button(action: action) {
       Text(title).mobileFont(16, .semibold).lineLimit(1).padding(.horizontal, 18).frame(minHeight: 44)
         .foregroundStyle(prominent ? HouseColor.buttonText : HouseColor.ink)
-        .background(prominent ? HouseColor.button : HouseColor.fill, in: Capsule())
+        .background(prominent ? MobileAccent.link : HouseColor.fill, in: Capsule())
+        .contentShape(Capsule())
     }.buttonStyle(.plain)
   }
 }
@@ -564,7 +677,7 @@ private struct FolderLine: View {
       visit?.title ?? (saver ? nil : (facts[child]?.preview ?? preview)?.title) ?? row.name
     let excerpt =
       visit?.excerpt ?? (saver ? nil : (facts[child]?.preview ?? preview)?.excerpt)
-      ?? "Not Opened Yet"
+      ?? ""
     return Group {
       if cards && !row.stamp.directory {
         Button(action: open) {
@@ -575,18 +688,28 @@ private struct FolderLine: View {
                 .frame(height: 152).background(HouseColor.stage)
               Text(row.name).mobileFont(15, .semibold).padding(8)
             }.card(12).transition(Motion.appearing)
-          } else if tile == .page {
-            CanvasCard(
-              title: title, excerpt: excerpt,
-              detail: [row.stamp.modified.map(modifiedTime), row.name].compactMap { $0 }.joined(
-                separator: " · "), height: 200)
           } else {
-            VStack(alignment: .leading) {
-              LibraryIcon(row.stamp.directory ? "folder" : kinds.facts(forName: child).listGlyph, size: 34)
-              Text(row.name).mobileFont(17, .semibold)
-              Spacer()
-              Text(size ?? "").secondaryText()
-            }.padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 200).card(12)
+            let detail = [row.stamp.modified.map(modifiedTime), size].compactMap { $0 }.joined(separator: " · ")
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 12) {
+                LibraryIcon(kinds.facts(forName: child).listGlyph, size: 26)
+                  .frame(width: 32).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(verbatim: title).mobileFont(16, .semibold).lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                  if title != row.name {
+                    Text(verbatim: row.name).secondaryText().lineLimit(1).truncationMode(.middle)
+                  }
+                  if !detail.isEmpty { Text(detail).secondaryText().lineLimit(2) }
+                }
+              }
+              if tile == .page && !excerpt.isEmpty {
+                Text(verbatim: excerpt).mobileFont(14).foregroundStyle(HouseColor.muted).lineLimit(3)
+              }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14).card(14).contentShape(Rectangle())
           }
         }
       } else {
@@ -596,7 +719,7 @@ private struct FolderLine: View {
           subtitle: row.stamp.directory
             ? count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
             : FileKind(child, kinds: kinds) == .document
-              ? [title == row.name ? nil : row.name, excerpt].compactMap { $0 }.joined(
+              ? [title == row.name ? nil : row.name, excerpt.isEmpty ? size : excerpt].compactMap { $0 }.joined(
                 separator: " · ") : visit.map { _ in row.name } ?? size ?? "",
           time: row.stamp.directory
             ? nil

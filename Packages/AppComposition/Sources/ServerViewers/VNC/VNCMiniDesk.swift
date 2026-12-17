@@ -75,7 +75,7 @@ private struct MiniDesk: View {
                     function("Tab", .tab)
                     Button("Ctrl") { keyboard.nextControl.toggle() }
                         .frame(minWidth: 44, minHeight: 44)
-                        .foregroundStyle(keyboard.nextControl ? Color.accentColor : .primary)
+                        .foregroundStyle(keyboard.nextControl ? MobileAccent.link : .primary)
                         .accessibilityValue(keyboard.nextControl ? "Next key" : "Off")
                     Spacer(minLength: 0)
                     EditMenu(keyboard: keyboard)
@@ -152,7 +152,7 @@ private struct Keycap: ButtonStyle {
         configuration.label
             .frame(maxWidth: .infinity).frame(height: height)
             .foregroundStyle(accent ? HouseColor.buttonText : HouseColor.ink)
-            .background(accent ? HouseColor.button : scheme == .dark ? Color.white.opacity(0.12) : .white, in: shape)
+            .background(accent ? MobileAccent.link : scheme == .dark ? HouseColor.fill : HouseColor.card, in: shape)
             .overlay(shape.strokeBorder(.primary.opacity(0.07)))
             .shadow(color: .black.opacity(0.17), radius: 0.6, y: configuration.isPressed ? 0 : 1.5)
             .contentShape(shape)

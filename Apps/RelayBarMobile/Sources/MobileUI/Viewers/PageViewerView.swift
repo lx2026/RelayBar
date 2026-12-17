@@ -20,11 +20,6 @@ struct PageViewerView: View {
       if doc.isHTML && !session.source {
         let allowed = host.internet
         let scripts = host.scripts
-        Button(
-          allowed
-            ? "Internet resources allowed · Turn off" : "Allow internet resources for this host",
-          action: host.toggleInternet
-        ).secondaryText().padding(10)
         if let galleryImage = host.galleryImage {
           Image(decorative: galleryImage, scale: 1).resizable()
         } else {

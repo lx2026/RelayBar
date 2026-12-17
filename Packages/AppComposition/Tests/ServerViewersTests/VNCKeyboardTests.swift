@@ -26,6 +26,93 @@ final class VNCKeyboardTests: XCTestCase {
         withUnsafeBytes(of: symbol.bigEndian) { Array($0) }
     }
 
+    func testSendShortcutAlwaysBalancesTheModifiersAndIgnoresPendingControl() async {
+        let board = Board()
+        let keyboard = board.makeKeyboard()
+        keyboard.sendShortcut(.controlSpace)
+        XCTAssertTrue(board.packets.isEmpty)
+        keyboard.activate(true)
+        for shortcut in VNCShortcut.allCases {
+            keyboard.nextControl = true
+            keyboard.sendShortcut(shortcut)
+            XCTAssertFalse(keyboard.nextControl)
+        }
+        let control = pair(0xffe3), command = pair(0xffeb)
+        func chord(_ modifier: Data, _ key: UInt32) -> Data {
+            modifier.prefix(8) + pair(key) + modifier.suffix(8)
+        }
+        let expected = [chord(control, 0x20), chord(command, 0x20), chord(control, 0xff09), chord(command, 0xff09)]
+        XCTAssertEqual(board.packets, expected)
+        keyboard.macShortcuts = true
+        keyboard.command("a")
+        XCTAssertEqual(board.packets.last, command.prefix(8) + pair(97) + command.suffix(8))
+        keyboard.activate(false)
+        keyboard.sendShortcut(.controlSpace)
+        XCTAssertEqual(board.packets.count, 5)
+    }
+
+    #if os(macOS)
+    func testFocusedShortcutsLeaveRoomForLiveMicAndStopAtMinimumWidth() async throws {
+        _ = NSApplication.shared
+        let pointer = VNCPointer()
+        pointer.setSize(CGSize(width: 800, height: 600))
+        pointer.setEnabled(true)
+        try pointer.keyboard.capture.begin(focused: true) { {} }
+        defer { pointer.keyboard.capture.release() }
+        let bar = VNCSessionBar(pointer: pointer, ready: true, viewport: .constant(VNCViewport()),
+                                microphone: AnyView(Color.clear.frame(width: 76, height: 24)), disconnect: {})
+        let view = NSHostingView(rootView: bar.fixedSize())
+        XCTAssertGreaterThan(view.fittingSize.width, 200)
+        XCTAssertLessThanOrEqual(view.fittingSize.width, 420)
+        XCTAssertLessThanOrEqual(view.fittingSize.height, 48)
+    }
+
+    func testCaptureRequiresFocusAndReleasesOnceOnEscapeControlOffAndDisconnect() async throws {
+        let pointer = VNCPointer()
+        pointer.setSize(CGSize(width: 8, height: 8))
+        pointer.setEnabled(true)
+        let surface = VNCSurface.MouseSurface(pointer: pointer)
+        let capture = pointer.keyboard.capture
+        var pushes = 0, pops = 0
+        func push() -> (() -> Void)? {
+            pushes += 1
+            return { pops += 1 }
+        }
+        XCTAssertThrowsError(try capture.begin(focused: false, push: push))
+        XCTAssertThrowsError(try capture.begin(focused: true, push: { nil }))
+        XCTAssertEqual(pushes, 0)
+        try capture.begin(focused: true, push: push)
+        try capture.begin(focused: true, push: push)
+        XCTAssertEqual(pushes, 1)
+        func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: 0, context: nil, characters: "\0", charactersIgnoringModifiers: "\0",
+                isARepeat: false, keyCode: code))
+        }
+        XCTAssertTrue(try surface.handleShortcut(event(49, .control)))
+        XCTAssertTrue(try surface.handleShortcut(event(49, .command)))
+        XCTAssertTrue(try surface.handleShortcut(event(53, [.control, .option])))
+        XCTAssertFalse(capture.active)
+        XCTAssertFalse(try surface.handleShortcut(event(49, .command)))
+        let control = pair(0xffe3), command = pair(0xffeb)
+        let first = control.prefix(8) + pair(0x20) + control.suffix(8)
+        let second = command.prefix(8) + pair(0x20) + command.suffix(8)
+        XCTAssertEqual(pointer.drain(), first + second)
+        XCTAssertEqual(pops, 1)
+        try capture.begin(focused: true, push: push)
+        pointer.setEnabled(false)
+        XCTAssertEqual(pops, 2)
+        pointer.setEnabled(true)
+        try capture.begin(focused: true, push: push)
+        _ = surface.resignFirstResponder()
+        XCTAssertEqual(pops, 3)
+        try capture.begin(focused: true, push: push)
+        pointer.finish()
+        capture.release()
+        XCTAssertEqual(pops, 4)
+    }
+    #endif
+
     func testControlGatesKeysAndClipboardAndOnlyOneRequestedReplyCanWrite() async {
         let board = Board()
         let keyboard = board.makeKeyboard()

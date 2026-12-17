@@ -4,25 +4,22 @@ import MobileCore
 import ReaderCore
 import SwiftUI
 
-enum MobileAccent {
-  #if os(macOS)
-    static let link = Color(
-      nsColor: NSColor(name: nil) { appearance in
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return NSColor(
-          srgbRed: dark ? 0.57 : 0.141, green: dark ? 0.72 : 0.337, blue: dark ? 0.98 : 0.651,
-          alpha: 1)
-      })
-  #else
-    static let link = Color(
-      uiColor: UIColor { traits in
-        let dark = traits.userInterfaceStyle == .dark
-        return UIColor(
-          red: dark ? 0.57 : 0.141, green: dark ? 0.72 : 0.337, blue: dark ? 0.98 : 0.651, alpha: 1)
-      })
-  #endif
+/// A full page and its floating controls move together when the fold changes.
+/// Split pages already have separate frames and keep them when the fold is outside the page.
+private struct WorkPane: ViewModifier {
+  @Environment(\.mobileRailOnLeft) private var railOnLeft
+
+  func body(content: Content) -> some View {
+    GeometryReader { area in
+      let pane = MobilePanes(size: area.size, division: area.activeDivision, preferLeft: railOnLeft).controls
+      content.environment(\.pageWidth, pane.width).inMobilePane(pane)
+    }
+  }
 }
+
 extension View {
+  func mobileWorkPane() -> some View { modifier(WorkPane()) }
+
   /// Use the system scroll-edge treatment where the address bar floats over the page.
   func mobileBottomBar<Bar: View>(@ViewBuilder content: () -> Bar) -> some View {
     #if os(iOS)
@@ -36,26 +33,20 @@ extension View {
     modifier(MobileGlassSurface(shape: shape, interactive: interactive))
   }
 
-  func mobileControlTarget() -> some View {
-    frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+  func card(_ radius: CGFloat = MobileMetrics.card) -> some View { mobileCard(radius) }
+  func mobileInputCard(focused: Bool) -> some View {
+    frame(minHeight: MobileMetrics.row).mobileCard()
+      .overlay {
+        RoundedRectangle(cornerRadius: MobileMetrics.card, style: .continuous)
+          .strokeBorder(MobileAccent.link.opacity(focused ? 0.85 : 0), lineWidth: 1.5)
+          .allowsHitTesting(false).animation(Motion.fade(), value: focused)
+      }
   }
 
-  func card(_ radius: CGFloat = 16) -> some View {
-    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    return background(HouseColor.card, in: shape)
-      .overlay { shape.strokeBorder(HouseColor.line, lineWidth: 0.5).allowsHitTesting(false) }
-  }
-  func secondaryText() -> some View { mobileFont(13).foregroundStyle(HouseColor.muted) }
+  func secondaryText() -> some View { font(.footnote).foregroundStyle(HouseColor.muted) }
   func mobileField() -> some View {
     #if os(iOS)
       self.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
-    #else
-      self
-    #endif
-  }
-  func hideNavigation() -> some View {
-    #if os(iOS)
-      self.toolbarVisibility(.hidden, for: .navigationBar)
     #else
       self
     #endif
@@ -99,6 +90,25 @@ private struct MobileGlassSurface<S: Shape>: ViewModifier {
   }
 }
 
+/// A dismissal with no pending changes. A draft or session has its own exit.
+struct MobileClose: ViewModifier {
+  let label: String
+  let action: () -> Void
+
+  func body(content: Content) -> some View {
+    content.toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        #if os(iOS)
+        Button(role: .close, action: action).accessibilityLabel(label).tint(HouseColor.ink)
+          .keyboardShortcut(.cancelAction)
+        #else
+        Button("Done", action: action)
+        #endif
+      }
+    }
+  }
+}
+
 struct Glyph: View {
   let name: String
   init(_ name: String) { self.name = name }
@@ -111,21 +121,11 @@ struct IconButton: View {
   let action: () -> Void
   var body: some View {
     let button = Button(action: action) {
-      Glyph(symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+      Glyph(symbol).font(.system(size: MobileMetrics.symbol, weight: .medium)).mobileControlTarget()
         .contentTransition(.opacity).animation(Motion.fade(Motion.state), value: symbol)
     }.buttonStyle(.plain).accessibilityLabel(label)
     if circle { button.mobileGlassSurface(in: Circle(), interactive: true) }
     else { button }
-  }
-}
-struct MainButton: View {
-  let title: String
-  let action: () -> Void
-  var body: some View {
-    Button(action: action) {
-      Text(title).mobileFont(17, .semibold).frame(maxWidth: .infinity, minHeight: 50)
-        .foregroundStyle(HouseColor.buttonText).background(HouseColor.button, in: Capsule())
-    }.buttonStyle(.plain)
   }
 }
 struct StatusMark: View {
@@ -177,7 +177,7 @@ struct LocationBar: View {
           }
           .padding(.horizontal, 16).frame(minHeight: 46).contentShape(Capsule())
         }.buttonStyle(.plain).mobileGlassSurface(in: Capsule(), interactive: true)
-          .accessibilityLabel("Open Location, \(host), \(location), \(state.label)")
+          .accessibilityLabel("Search, \(host), \(location), \(state.label)")
       }
     }.padding(.horizontal, 14).padding(.vertical, 5)
   }
@@ -194,6 +194,7 @@ func searchTitle(_ title: String, query: String, prepared: SearchMatching.Candid
 
 struct FileLine: View {
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.prefersSideToolbar) private var sideToolbar
   let icon: String
   let title: String
   let subtitle: String
@@ -203,35 +204,51 @@ struct FileLine: View {
   var chevron = false
   var rule = true
   var image: CGImage? = nil
+  var onHome = false
+  var location: FileLocation?
   let action: () -> Void
   var body: some View {
     VStack(spacing: 0) {
       Button(action: action) {
-        HStack(spacing: 12) {
+        HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
           ZStack {
             // A thumbnail fades in as it arrives (Task 119).
             if let image {
               Image(decorative: image, scale: 1).resizable().scaledToFill()
                 .background(HouseColor.fill).transition(Motion.appearing)
+            } else if onHome {
+              LibraryIcon(icon, size: 24).transition(Motion.appearing)
             } else {
               LibraryIcon(icon, size: 28).foregroundStyle(HouseColor.muted).transition(Motion.appearing)
             }
-          }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
-          VStack(alignment: .leading, spacing: 1) {
-            searchTitle(title, query: searchQuery ?? "").mobileFont(16, .medium)
-            if !subtitle.isEmpty { searchTitle(subtitle, query: searchQuery ?? "").secondaryText() }
+          }.frame(width: 40, height: 40)
+            .background(onHome && !chevron ? HouseColor.fill : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: sideToolbar && onHome ? HomeEdges.icon : 11,
+                                        style: sideToolbar && onHome ? .continuous : .circular))
+          VStack(alignment: .leading, spacing: onHome ? 4 : 1) {
+            searchTitle(title, query: searchQuery ?? "").font(.callout.weight(.medium))
+              .lineLimit(onHome && !typeSize.isAccessibilitySize ? 2 : nil)
+              .truncationMode(onHome ? .middle : .tail)
+              .fixedSize(horizontal: false, vertical: true)
+            if let location {
+              location.secondaryText()
+            } else if !subtitle.isEmpty {
+              searchTitle(subtitle, query: searchQuery ?? "").secondaryText()
+                .lineLimit(onHome && !typeSize.isAccessibilitySize ? 1 : nil)
+                .truncationMode(onHome ? .head : .tail)
+            }
             if typeSize.isAccessibilitySize, let time { Text(time).secondaryText() }
-          }.padding(.vertical, searchQuery == nil ? 0 : 7).multilineTextAlignment(.leading)
-          Spacer(minLength: 4)
+          }.padding(.vertical, onHome ? 10 : searchQuery == nil ? 0 : 7).multilineTextAlignment(.leading)
+          Spacer(minLength: onHome ? 0 : 4)
           if !typeSize.isAccessibilitySize, let time {
-            Text(time).secondaryText().monospacedDigit()
+            Text(time).secondaryText().monospacedDigit().fixedSize(horizontal: onHome, vertical: false)
           }
           if changed {
             Circle().fill(MobileAccent.link).frame(width: 8, height: 8).accessibilityLabel(
               "Changed since you read it")
           }
           if chevron { Glyph("chevron.right").font(.caption).foregroundStyle(HouseColor.faint) }
-        }.frame(minHeight: 54).contentShape(Rectangle())
+        }.frame(minHeight: onHome && !chevron ? 64 : 54).contentShape(Rectangle())
       }.buttonStyle(.plain)
       if rule { Hairline().padding(.leading, 52) }
     }
@@ -286,35 +303,5 @@ extension View {
       }
       .allowsHitTesting(shown)
     }
-  }
-}
-
-/// Anchor the form to the top of its pane. A keyboard appearing or disappearing
-/// can shorten the scrolling area without moving the field under a finger.
-extension View {
-  func entryPanel<Panel: View>(
-    shown: Bool, height: CGFloat, cancel: @escaping () -> Void, @ViewBuilder panel: @escaping () -> Panel
-  ) -> some View {
-    self.disabled(shown).allowsHitTesting(!shown).accessibilityHidden(shown).overlay {
-      if shown {
-        GeometryReader { geometry in
-          let pane = ConnectionLayout(size: geometry.size, division: geometry.activeDivision,
-                                      first: false, accessible: false).form
-          let width = min(520, max(0, pane.width - 24))
-          let available = max(0, pane.height - 24)
-          let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-          Color.black.opacity(0.4).ignoresSafeArea().accessibilityHidden(true)
-          panel()
-            .frame(width: width, height: min(height, available))
-            .background(HouseColor.panel)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(HouseColor.line).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape, cancel)
-            .offset(x: pane.midX - width / 2, y: pane.minY + 12)
-        }.transition(Motion.appearing)
-      }
-    }.animation(Motion.fade(), value: shown)
   }
 }

@@ -109,6 +109,12 @@ final class TunnelStore: ObservableObject {
         return profiles[tunnel.id]?.hostKey
     }
 
+    func screenSocket(for route: ScreenRoute) -> URL? {
+        guard tunnels.contains(route.tunnel), route.tunnel.rules.contains(route.rule),
+              route.rule.viewerEndpoint != nil, route.rule.targetsSSHHost else { return nil }
+        return profiles[route.tunnel.id]?.screenSocket
+    }
+
 #if DEBUG
     /// Gives deterministic previews and snapshot tests lifecycle state without
     /// creating an SSH process. Production builds cannot call this seam.

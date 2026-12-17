@@ -1,15 +1,12 @@
 import Foundation
-#if os(macOS)
 import BigInt
 import CommonCrypto
 import CryptoKit
 import Security
-#endif
 
 /// Apple Remote Desktop authentication (RFB security type 30) inside the existing SSH connection.
 /// The legacy wire format fixes the key derivation, cipher and two null-terminated 64-byte fields.
 enum MacScreenSharing {
-    #if os(macOS)
     // SHA-256 of the big-endian RFC 2409 group 2 and RFC 3526 groups 5, 14, 15 and 16.
     // Recognizing these avoids an expensive primality test on every connection, especially
     // for Macs that offer a 4096-bit modulus with generator 5.
@@ -21,8 +18,6 @@ enum MacScreenSharing {
         "4ee95187682bcb230ad26a95205f6920e84708f6251b3894329b09ec23919e33"
     ]
 
-    #endif
-
     static func validate(username: String, password: String) throws {
         for value in [username, password] {
             guard !value.isEmpty, value.utf8.count < 64, !value.utf8.contains(0) else {
@@ -31,7 +26,6 @@ enum MacScreenSharing {
         }
     }
 
-    #if os(macOS)
     static func reply(_ input: VNCInput, username: String, password: String) async throws -> Data {
         try validate(username: username, password: password)
         let generator = try await input.number(2)
@@ -78,5 +72,4 @@ enum MacScreenSharing {
         guard status == kCCSuccess, written == 128 else { throw VNCError.invalid }
         return Data(encrypted) + publicKey
     }
-    #endif
 }

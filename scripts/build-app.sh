@@ -84,6 +84,7 @@ codesign \
   --sign "$SIGNING_IDENTITY" \
   --options runtime \
   --timestamp \
+  --entitlements "$ROOT/Apps/RelayBar/Packaging/RelayBar.entitlements" \
   "$APP" >/dev/null
 codesign --verify --deep --strict --verbose=2 "$APP"
 

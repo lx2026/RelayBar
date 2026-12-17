@@ -87,11 +87,15 @@ struct HostWorkspace: View, WorkspaceViews {
   @ObservedObject var sections: Contributions<HomeSection>
   @Environment(\.scenePhase) private var phase
   @StateObject private var servicePages = ServicePages()
+  @Environment(\.prefersSideToolbar) var sideToolbar
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.mobileRailOnLeft) private var railOnLeft
   @Environment(\.horizontalSizeClass) private var horizontal
   @Environment(\.verticalSizeClass) private var vertical
   @SceneStorage private var savedPad: Data?
   @State private var pad: PadSelection
   @State var activeViewer: ServerViewer?
+  @State var screenDraft: ScreenDraft?
   @State var searchFocus = 0
   @State var searchingReader = false
   @State var siblingPaths: [String] = []
@@ -100,7 +104,8 @@ struct HostWorkspace: View, WorkspaceViews {
   @SceneStorage private var leftAt: Double
   @State fileprivate var matches: [Location] = []
   @State private var allRecent = false
-  @State fileprivate var go = false
+  @State var showingHome = false
+  @State var go = false
   @State fileprivate var message = ""
   /// The questions its places' menus, the folder's bar and a folder that failed ask before an action goes on: the
   /// workspace shows them and answers each, no once it goes away. They are its window's own: each window that shows a
@@ -183,9 +188,31 @@ struct HostWorkspace: View, WorkspaceViews {
     }
     push(place?.directory == false ? fresh(.document(path)) : .folder(path))
   }
+  func locationCaption(_ route: Route?) -> String {
+    guard let route else { return "Open a path, port or host" }
+    if route.kind == "service" { return "Website" }
+    if route.kind == "tabs" { return "Open websites" }
+    return route.kind == "folder" ? displayPath(route.path, home: homePath)
+      : (route.path as NSString).lastPathComponent
+  }
+
+  func presentHome() {
+    withAnimation(Motion.movement(Motion.space)) { showingHome = true }
+  }
+  func dismissHome() {
+    withAnimation(Motion.movement(Motion.space)) { showingHome = false }
+  }
+  func searchLabel(_ route: Route?) -> String {
+    "Search, \(profile.host), \(locationCaption(route)), \(state.label)"
+  }
+  func openLocationFromBar() {
+    if case .failed = state { hosts() } else { showLocation() }
+  }
+
   func showLocation() {
+    if showingHome { dismissHome() }
     if usesPadLayout {
-      searchingReader = pad.primary != nil && pad.primary?.kind != "folder"
+      searchingReader = sideToolbar || (pad.primary != nil && pad.primary?.kind != "folder")
       searchFocus += 1
     } else {
       go = true
@@ -209,8 +236,15 @@ struct HostWorkspace: View, WorkspaceViews {
     route.kind == "document"
       && BuiltInKinds.viewer(for: kinds.facts(forName: route.path).id, in: kinds).heldDrawing == .faint
   }
+  func homeActions(for route: Route) -> HomeActions? {
+    guard ["document", "folder"].contains(route.kind), !usesPadLayout || pad.beside == nil else { return nil }
+    return HomeActions(open: presentHome, back: back, search: openLocationFromBar,
+                       searchLabel: searchLabel(route), showing: showingHome)
+  }
+
   func page(_ route: Route) -> some View {
-    Group {
+    let covered = showingHome && pad.treeSelection == route
+    return Group {
       if route.plainTable != true,
         let missing = core.missingPlugin(page: route.kind, path: route.path, host: profile)
       {
@@ -219,6 +253,17 @@ struct HostWorkspace: View, WorkspaceViews {
           description: Text((route.path as NSString).lastPathComponent))
       } else {
         pages[route.kind]?.render(self, route.path).environment(\.readerMarks, route.marks)
+      }
+    }
+    #if os(iOS)
+    .containerBackground(HouseColor.paper, for: .navigation)
+    #endif
+    .environment(\.homeActions, homeActions(for: route))
+    .allowsHitTesting(!covered).accessibilityHidden(covered)
+    .overlay {
+      if covered {
+        HomeCover(workspace: self)
+          .transition(Motion.reducesMotion ? .opacity : .move(edge: .bottom))
       }
     }
   }
@@ -231,75 +276,86 @@ struct HostWorkspace: View, WorkspaceViews {
   nonisolated static func serviceAddress(for path: String, profile: Profile) -> ServiceAddress? {
     ServiceAddress.parse(path, profile: profile, kind: "address") ?? ServiceAddress.external(path, profile: profile)
   }
+  private var expanded: some View {
+    PadWorkspace(
+      workspace: self, selection: $pad,
+      pick: { route, beside in pad.select(fresh(route), beside: beside) },
+      service: { address, beside in
+        if let url = address.url(host: profile.host) {
+          do {
+            try profiles.update { $0.open(address, host: profile.id) }
+            pad.select(.init(kind: "service", path: url.absoluteString), beside: beside)
+          } catch { message = error.localizedDescription }
+        }
+      }
+    ) {
+      if let primary = pad.primary {
+        heldPage(primary)
+      } else {
+        if sideToolbar { home() } else { PadStart(workspace: self) }
+      }
+    } secondary: {
+      if let route = pad.beside {
+        heldPage(route)
+      }
+    }
+    .overlay {
+      if searchingReader {
+        PageScroll {
+          GoPage(
+            workspace: self, fromHome: false, hosts: profiles.value.hosts,
+            states: states.values,
+            canvas: AnyView(EmptyView())
+          ).padding(sideToolbar ? 18 : 36)
+        }.mobileWorkPane().background(HouseColor.paper)
+        .transition(Motion.floating())
+      }
+    }
+    .overlay(alignment: .bottomLeading) {
+      if !message.isEmpty { Text(message).secondaryText().padding(8).card() }
+    }
+  }
+
   var body: some View {
     Group {
       if usesPadLayout {
-        PadWorkspace(
-          workspace: self, selection: $pad,
-          pick: { route, beside in pad.select(fresh(route), beside: beside) },
-          service: { address, beside in
-            if let url = address.url(host: profile.host) {
-              do {
-                try profiles.update { $0.open(address, host: profile.id) }
-                pad.select(.init(kind: "service", path: url.absoluteString), beside: beside)
-              } catch { message = error.localizedDescription }
-            }
+        #if os(iOS)
+          NavigationStack {
+            expanded
           }
-        ) {
-          if let primary = pad.primary {
-            heldPage(primary)
-          } else {
-            PadStart(workspace: self)
-          }
-        } secondary: {
-          if let route = pad.beside {
-            heldPage(route)
-          }
-        }
-        .overlay {
-          if searchingReader {
-            PageScroll {
-              GoPage(
-                workspace: self, fromHome: false, hosts: profiles.value.hosts,
-                states: states.values,
-                canvas: AnyView(EmptyView())
-              ).padding(36)
-            }.background(HouseColor.paper)
-            .transition(Motion.floating())
-          }
-        }
-        .overlay(alignment: .bottomLeading) {
-          if !message.isEmpty { Text(message).secondaryText().padding(8).card() }
-        }
+        #else
+          expanded
+        #endif
       } else {
         NavigationStack(path: $pad.compactPath) {
-          page(.init(kind: "home", path: "")).navigationDestination(for: Route.self) {
-            page($0).hideNavigation()
-          }.hideNavigation()
+          page(.init(kind: "home", path: ""))
+            .modifier(WorkspaceToolbar(workspace: self, route: nil))
+            .navigationDestination(for: Route.self) { route in
+              page(route).modifier(WorkspaceToolbar(workspace: self, route: route))
+            }
         }.safeAreaInset(edge: .bottom, spacing: 0) {
           VStack(spacing: 0) {
             if !message.isEmpty { Text(message).secondaryText().padding(6).card() }
-            if !["service", "tabs"].contains(pad.treeSelection?.kind ?? "") {
+            if !sideToolbar, let route = pad.treeSelection, !["service", "tabs"].contains(route.kind),
+              homeActions(for: route) == nil || core.missingPlugin(page: route.kind, path: route.path, host: profile) != nil {
               LocationBar(
                 host: profile.host,
-                location: pad.treeSelection.map {
-                  $0.kind == "folder"
-                    ? displayPath($0.path, home: homePath) : ($0.path as NSString).lastPathComponent
-                } ?? "Open a path, port or host", state: state,
-                back: pad.treeSelection == nil ? nil : { back() }
-              ) {
-                if case .failed = state { hosts() } else { go = true }
-              }
+                location: locationCaption(route),
+                state: state, back: { back() }
+              ) { openLocationFromBar() }
             }
           }
         }
       }
-    }.overlay {
+    }
+    .disabled(go).accessibilityHidden(go)
+    .overlay {
       if go {
         // Go to fades in rising a little, and fades out (Task 119).
         GoPage(
           workspace: self, fromHome: pad.treeSelection == nil,
           hosts: profiles.value.hosts, states: states.values)
+        .mobileWorkPane().background(HouseColor.paper)
         .transition(Motion.floating())
       }
     }
@@ -315,8 +371,12 @@ struct HostWorkspace: View, WorkspaceViews {
       { pad = saved }
       leftAt = 0
     }
-    .onChange(of: pad.treeSelection) { searchingReader = false }
+    .onChange(of: pad.treeSelection) {
+      showingHome = false
+      searchingReader = false
+    }
     .onChange(of: usesPadLayout) {
+      if usesPadLayout && pad.beside != nil { showingHome = false }
       if !usesPadLayout && searchingReader { go = true }
       searchingReader = false
       searchFocus = 0
@@ -331,7 +391,9 @@ struct HostWorkspace: View, WorkspaceViews {
     }
     .modifier(ActionQuestionDialog(questions: placeQuestions))
     .background {
-      Button("File Search", action: showLocation).keyboardShortcut("o").opacity(0).accessibilityHidden(true)
+      Button(action: showLocation) { Color.clear.frame(width: 1, height: 1) }
+        .keyboardShortcut("o").accessibilityLabel("File Search")
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
     .onChange(of: phase) {
       if phase != .active { servicePages.suspend() }
@@ -380,6 +442,12 @@ struct HostWorkspace: View, WorkspaceViews {
     return selection
   }
   func push(_ route: Route) {
+    if showingHome {
+      dismissHome()
+      // Continue reading the current file without pushing a second copy or losing the scroll position.
+      if let current = pad.treeSelection, current.kind == route.kind, current.path == route.path,
+        route.marks == nil { return }
+    }
     searchingReader = false
     searchFocus = 0
     if usesPadLayout {
@@ -388,6 +456,17 @@ struct HostWorkspace: View, WorkspaceViews {
       pad.compactPath.append(route)
     }
   }
+  func sideBack(from route: Route) {
+    if showingHome { dismissHome(); return }
+    if route.kind == "service", let address = Self.serviceAddress(for: route.path, profile: profile),
+      servicePages.goBack(address) { return }
+    if usesPadLayout, pad.selectedBeside == true, pad.beside != nil {
+      pad.closeBeside()
+    } else {
+      back()
+    }
+  }
+
   func back() {
     if usesPadLayout {
       if pad.previous.isEmpty { pad.primary = nil } else { pad.back() }
@@ -397,34 +476,35 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   func home() -> AnyView {
     AnyView(
-      PageScroll {
-        VStack(alignment: .leading, spacing: 12) {
-          HStack(spacing: 8) {
-            Text("Home").mobileFont(32, .bold).layoutPriority(1)
-            Spacer(minLength: 0)
-            MobileGlassGroup {
-              HStack(spacing: 8) {
-                serverViewers
-                IconButton(label: "Settings", symbol: "gearshape", action: settings)
-              }
+      GeometryReader { viewport in
+        // A side status strip leaves the Duo cover short, with no top inset.
+        let pane = MobilePanes(size: viewport.size, division: viewport.activeDivision, preferLeft: railOnLeft).controls
+        let short = pane.height < 720
+        let columns = sideToolbar && pane.width >= 760 && typeSize < .xxLarge
+          && viewport.activeDivision == nil && !recentVisits.isEmpty
+        let margin: CGFloat = columns ? 24 : 18
+        let ordered = sections.entries.sorted { $0.order < $1.order }
+        PageScroll {
+          VStack(alignment: .leading, spacing: sideToolbar ? 14 : 18) {
+            HomeHeader(workspace: self, short: short)
+            if columns {
+              ForEach(ordered.filter { $0.column == .full }) { $0.render(self) }
+              HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                  ForEach(ordered.filter { $0.column == .destinations }) { $0.render(self) }
+                }.frame(width: (pane.width - 2 * margin - 20) * 0.37)
+                VStack(alignment: .leading, spacing: 12) {
+                  ForEach(ordered.filter { $0.column == .files }) { $0.render(self) }
+                }.frame(maxWidth: .infinity)
+              }.environment(\.homeColumns, true)
+            } else {
+              ForEach(ordered) { $0.render(self) }
             }
           }
-          HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 0) {
-              Button(action: hosts) {
-                HStack {
-                  StatusMark(state: state)
-                  Text(profile.host).mobileFont(20, .bold).dynamicTypeSize(
-                    ...DynamicTypeSize.xxxLarge)
-                  Glyph("chevron.down").font(.caption)
-                }
-              }.frame(minHeight: 44).accessibilityLabel("Switch host").accessibilityValue(profile.host)
-              Text(profile.account + " · " + state.label).secondaryText()
-            }
-            Spacer()
-          }.padding(.bottom, 6)
-          ForEach(sections.entries.sorted { $0.order < $1.order }) { section in section.render(self) }
-        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
+          .frame(maxWidth: sideToolbar ? .infinity : 650)
+          .padding(.horizontal, margin)
+          .padding(.top, showingHome ? 0 : (sideToolbar ? 14 : short ? 22 : 10)).padding(.bottom, 24)
+        }.inMobilePane(pane)
       }.background(HouseColor.paper))
   }
   func continueReading() -> AnyView {
@@ -436,6 +516,8 @@ struct HostWorkspace: View, WorkspaceViews {
         {
           ReadingCard(
             visit: visit, home: profiles.value.homeFolders?[owner.id],
+            kind: FileKind(visit.path, kinds: core.catalog(for: owner).kinds),
+            host: owner.id == profile.id ? nil : owner.host,
             plugin: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: owner)?.title
           ) {
             if owner.id == profile.id {
@@ -449,39 +531,38 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   func places() -> AnyView {
     AnyView(
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Places").mobileFont(17, .semibold)
-        PlaceRows(workspace: self).padding(.horizontal, 12).card(20)
-        if pinned.isEmpty { Text("Pin a folder to keep it here.").secondaryText() }
+      HomeGroup(.places(hasPins: !pinned.isEmpty)) {
+        PlaceRows(workspace: self)
       })
   }
-  func recent() -> AnyView {
-    let recent = visits.filter { visit in !pinned.contains { $0.path == visit.path } }.filter {
-      $0.path != profiles.value.history.first?.path
-        || $0.profile != profiles.value.history.first?.profile
+  private var recentVisits: [Visit] {
+    let places = pinned
+    let current = profiles.value.history.first
+    return visits.filter { visit in
+      (visit.path != current?.path || visit.profile != current?.profile)
+        && !places.contains { $0.path == visit.path }
     }
+  }
+  func recent() -> AnyView {
+    let recent = recentVisits
     return AnyView(
       Group {
         if !recent.isEmpty {
-          VStack(alignment: .leading, spacing: 0) {
-            Text("Recent").mobileFont(17, .semibold).padding(.top, 10)
-            ForEach(recent.prefix(allRecent ? recent.count : 5), id: \.path) { visit in
-              historyLine(visit)
-            }
-            if recent.count > 5 {
-              Button(allRecent ? "Show Less" : "Show All") { allRecent.toggle() }.frame(
-                minHeight: 44)
+          HomeGroup(.recent(showAll: recent.count > 5 ? $allRecent : nil)) {
+            let shown = recent.prefix(allRecent ? recent.count : 5)
+            ForEach(shown, id: \.path) { visit in
+              historyLine(visit, onHome: true, rule: visit.path != shown.last?.path)
             }
           }
         }
       })
   }
-  fileprivate func historyLine(_ visit: Visit) -> some View {
+  fileprivate func historyLine(_ visit: Visit, onHome: Bool = false, rule: Bool = true) -> some View {
     HistoryLine(
       visit: visit, files: files.value, reader: readerPort.value, limit: thumbnailLimit, kinds: kinds,
       order: profiles.value.folderOrder?[profile.id] ?? .modified,
       missing: core.missingPlugin(page: visit.pageKind ?? "document", path: visit.path, host: profile)?.title,
-      home: homePath
+      home: homePath, onHome: onHome, rule: rule
     ) {
       go = false
       push(.recent(visit))
@@ -501,18 +582,27 @@ struct HostWorkspace: View, WorkspaceViews {
   }
   func services() -> AnyView {
     AnyView(
-      VStack(alignment: .leading, spacing: 0) {
-        Text("Websites").mobileFont(17, .semibold)
+      HomeGroup(.websites) {
         ForEach(serviceList, id: \.self) { address in
           FileLine(
             icon: pins.contains(address) ? "pin" : "network",
-            title: address.destination ?? profiles.value.serviceTitles?[profile.id]?[address.port]
-              ?? "Website",
-            subtitle: ":\(address.port)"
+            title: websiteTitle(address), subtitle: "Port \(address.port)",
+            rule: address != serviceList.last, onHome: true
           ) { openService(address) }
         }
         if serviceList.isEmpty {
-          Button("Open a website", action: showLocation).secondaryText().frame(minHeight: 44)
+          Button(action: showLocation) {
+            if sideToolbar {
+              HStack(spacing: 12) {
+                Glyph("plus.circle").font(.title2).frame(width: 40)
+                Text("Open a website").mobileFont(16, .medium)
+              }.foregroundStyle(MobileAccent.link)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+            } else {
+              Label("Open a website", systemImage: "plus.circle").mobileFont(16, .medium)
+                .foregroundStyle(MobileAccent.link).frame(minHeight: 44)
+            }
+          }
         }
       })
   }
@@ -701,13 +791,13 @@ struct Entries<Entry, Content: View>: View {
 
 struct GoPage: View {
   @Environment(\.renderingGallery) var snapshot
+  @Environment(\.dynamicTypeSize) private var typeSize
   let workspace: HostWorkspace
   let fromHome: Bool
   let hosts: [Profile]
   let states: [UUID: HostState]
   var canvas: AnyView?
   var heading: AnyView?
-  var folderPath: String?
   /// Why a path did not open, for the screen gallery.
   var galleryMessage: String?
   private var reason: String { galleryMessage ?? workspace.message }
@@ -729,41 +819,43 @@ struct GoPage: View {
     let titles = workspace.profiles.value.serviceTitles?[profile.id] ?? [:]
     return Group {
       if let canvas {
-        VStack(alignment: .leading, spacing: 18) {
-          let headerLayout =
-            width < 760 && heading != nil && query.isEmpty
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        VStack(alignment: .leading, spacing: heading == nil || !query.isEmpty ? 18 : 6) {
+          let inlineHeading = width >= 760 && !typeSize.isAccessibilitySize
+          let headerLayout = !inlineHeading && heading != nil && query.isEmpty
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             : AnyLayout(HStackLayout(spacing: 8))
           headerLayout {
             if query.isEmpty, let heading {
               heading
-              if width >= 760 { Spacer(minLength: 12) }
+              if inlineHeading { Spacer(minLength: 12) }
             }
 
             HStack {
-              Glyph("magnifyingglass")
-              let prompt = heading != nil && query.isEmpty
+              if !typeSize.isAccessibilitySize {
+                Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
+              }
+              let title: LocalizedStringKey = heading != nil && query.isEmpty
                 ? "Search or go to" : "Find an article, folder or website"
-              TextField(prompt, text: $query, prompt: Text(prompt).foregroundStyle(HouseColor.muted))
-              .mobileField().mobileFont(17).focused($focus).onSubmit { submit() }
-              Text("⌘K").secondaryText()
+              TextField(mobile: title, text: $query, hint: typeSize.isAccessibilitySize ? "Search" : nil)
+                .accessibilityLabel(title).mobileField().font(.body).focused($focus).onSubmit { submit() }
+              if !typeSize.isAccessibilitySize { Text("⌘K").secondaryText().accessibilityHidden(true) }
             }.padding(.horizontal, 18).frame(minHeight: heading == nil || !query.isEmpty ? 50 : 44)
-              .mobileGlassSurface(in: Capsule())
-              .frame(maxWidth: width >= 760 && heading != nil && query.isEmpty ? 320 : .infinity)
+              .mobileCard()
+              .frame(maxWidth: inlineHeading && heading != nil && query.isEmpty ? 320 : .infinity)
               .overlay {
                 if !query.isEmpty {
-                  Capsule().strokeBorder(MobileAccent.link).allowsHitTesting(false)
+                  RoundedRectangle(cornerRadius: MobileMetrics.card, style: .continuous)
+                    .strokeBorder(MobileAccent.link).allowsHitTesting(false)
                 }
               }
-            if query.isEmpty, let path = folderPath {
-              workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
-            }
             if !query.isEmpty || workspace.searchingReader {
-              Button("Cancel") {
+              Button {
                 query = ""
                 focus = false
                 workspace.searchingReader = false
                 workspace.searchFocus = 0
+              } label: {
+                Text("Cancel").mobileControlTarget()
               }.foregroundStyle(MobileAccent.link)
             }
           }
@@ -774,21 +866,23 @@ struct GoPage: View {
       } else {
         PageScroll {
           VStack(alignment: .leading, spacing: 6) {
-            Text("Go to").secondaryText()
+            HStack(spacing: 8) {
+              StatusMark(state: states[profile.id] ?? .idle)
+              Text(profile.host).mobileFont(15, .semibold).lineLimit(1).truncationMode(.middle)
+            }.padding(.bottom, 6)
             HStack {
               HStack {
-                StatusMark(state: states[profile.id] ?? .idle)
-                Text(profile.host).mobileFont(15, .semibold).lineLimit(1).truncationMode(.middle)
-                Rectangle().fill(HouseColor.line).frame(width: 1, height: 20)
+                Glyph("magnifyingglass").foregroundStyle(HouseColor.muted)
                 Group {
                   if snapshot {
                     Text(query.isEmpty ? "Path, port or host" : query).foregroundStyle(
-                      query.isEmpty ? HouseColor.faint : HouseColor.ink
+                      query.isEmpty ? HouseColor.muted : HouseColor.ink
                     ).lineLimit(1)
                     .frame(
                       maxWidth: .infinity, alignment: .leading)
                   } else {
-                    TextField("Path, port or host", text: $query).focused($focus).mobileField()
+                    TextField(mobile: "Path, port or host", text: $query, hint: typeSize.isAccessibilitySize ? "Search" : nil)
+                      .accessibilityLabel("Path, port or host").focused($focus).mobileField()
                       .onSubmit {
                         workspace.openLocation(query)
                       }
@@ -796,28 +890,32 @@ struct GoPage: View {
                 }.mobileFont(16)
               }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, 12).frame(
                 minHeight: 50
-              ).card(14)
+              ).mobileCard()
                 .overlay {
-                  RoundedRectangle(cornerRadius: 14).strokeBorder(MobileAccent.link, lineWidth: 1.5)
+                  RoundedRectangle(cornerRadius: MobileMetrics.card, style: .continuous)
+                    .strokeBorder(MobileAccent.link, lineWidth: 1.5)
                 }
               Button { workspace.go = false } label: { Text("Cancel").mobileFont(15).mobileControlTarget() }
                 .foregroundStyle(MobileAccent.link)
             }
             if query.isEmpty {
-              HStack(spacing: 8) {
-                Text("Try").secondaryText()
-                ForEach(
-                  ["~/runs", ":6006", "user@host"].filter { example in
-                    workspace.resolvers.contains { $0.resolve(example) != nil }
-                  }, id: \.self
-                ) {
-                  example in
-                  Button {
-                    query = example
-                  } label: {
-                    Text(example).font(.footnote.monospaced()).padding(8).background(
-                      HouseColor.fill, in: RoundedRectangle(cornerRadius: 8))
-                  }.frame(minHeight: 44)
+              ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                  Text("Try").secondaryText()
+                  ForEach(
+                    ["~/runs", ":6006", "user@host"].filter { example in
+                      workspace.resolvers.contains { $0.resolve(example) != nil }
+                    }, id: \.self
+                  ) {
+                    example in
+                    Button {
+                      query = example
+                    } label: {
+                      Text(example).font(.footnote.monospaced()).padding(8).background(
+                        HouseColor.fill, in: RoundedRectangle(cornerRadius: 8))
+                        .mobileControlTarget()
+                    }.buttonStyle(.plain)
+                  }
                 }
               }
             }
@@ -888,6 +986,7 @@ struct GoPage: View {
             }
             if !filteredHosts.isEmpty { Text("Hosts").secondaryText().padding(.top, 12) }
             ForEach(filteredHosts) { host in
+              if host.id != filteredHosts.first?.id { Hairline() }
               HostRow(
                 profile: host, state: states[host.id] ?? .idle,
                 lastVisit: workspace.profiles.value.history.first { $0.profile == host.id }
@@ -1130,12 +1229,12 @@ struct PlaceRows: View {
     workspace.placeActions(registry, place, at: .placeMenu(order: 0))
   }
   @ViewBuilder private func row(_ place: Place?, rule: Bool) -> some View {
-    let title = place.map { ($0.path as NSString).lastPathComponent } ?? "Home"
-    let icon = place == nil ? "house" : place?.directory == true ? "folder" : "doc"
+    let title = place.map { ($0.path as NSString).lastPathComponent } ?? "Home folder"
+    let icon = place == nil ? (workspace.sideToolbar ? "folder" : "house") : place?.directory == true ? "folder" : "doc"
     FileLine(
       icon: icon, title: title,
-      subtitle: place.map { displayPath($0.path, home: workspace.homePath) } ?? "~",
-      chevron: true, rule: rule
+      subtitle: place.map { displayPath(($0.path as NSString).deletingLastPathComponent, home: workspace.homePath) } ?? "",
+      chevron: true, rule: rule, onHome: true
     ) { workspace.choosePlace(place) }
   }
 }

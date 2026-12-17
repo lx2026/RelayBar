@@ -2,11 +2,7 @@ import Composition
 import HouseStyle
 import SwiftUI
 
-#if os(macOS)
 private let screenTitle = "Screen"
-#else
-private let screenTitle = "VNC"
-#endif
 
 public extension Plugin {
     static let vnc = Plugin(builtIn: "vnc", parts: [
@@ -29,6 +25,11 @@ final class VNCMonitor: ObservableObject {
     private(set) var requiresMacUser = false
     @Published var storageFailed = false
 
+    func clearIssue() {
+        issue = nil
+        requiresMacUser = false
+    }
+
     func start() {
         pointer = VNCPointer()
         issue = nil
@@ -50,13 +51,14 @@ final class VNCMonitor: ObservableObject {
         guard id == attempt else { return }
         let pointer = pointer
         let account = ScreenAccount(username: macUser)
+        let credentials = screenStore ?? store?.login(at: port)
         do {
             try await connection.open(port) { stream in
                 try Task.checkCancellation()
                 let secret: String
                 if useSaved {
-                    guard let screenStore, await self.attempt == id,
-                          let saved = try? await screenStore.password(for: account)
+                    guard let credentials, await self.attempt == id,
+                          let saved = try? await credentials.password(for: account)
                     else { throw VNCError.savedLoginUnavailable }
                     secret = saved
                 } else {
@@ -66,18 +68,12 @@ final class VNCMonitor: ObservableObject {
                 try await pointer.run(stream, password: secret, macUser: macUser) { image in
                     try Task.checkCancellation()
                     try await self.present(image, id: id) {
-                        if let screenStore {
-                            // An unchecked replacement is a one-time login. Only Forget removes a password.
-                            if remember && pointer.usedPassword && !useSaved {
-                                try screenStore.save(secret, for: account)
-                            }
-                            return
-                        }
-                        guard let store, macUser == nil else { return }
-                        if remember {
-                            try store.remember(port: port, password: pointer.usedPassword ? password : nil)
-                        } else {
-                            try store.forget(port: port)
+                        // Saving is opt-in per attempt. Only the explicit Forget action removes an entry.
+                        guard remember, !useSaved else { return }
+                        if pointer.usedPassword {
+                            try credentials?.save(secret, for: account)
+                        } else if !account.macUser {
+                            try store?.rememberPort(port)
                         }
                     }
                 }
@@ -102,6 +98,35 @@ final class VNCMonitor: ObservableObject {
     }
 }
 
+#if os(macOS)
+struct VNCSessionBar: View {
+    let pointer: VNCPointer
+    let ready: Bool
+    @Binding var viewport: VNCViewport
+    let microphone: AnyView?
+    let disconnect: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VNCControlSwitch(pointer: pointer, ready: ready)
+            VNCEditing(pointer: pointer)
+            VNCDisplayMenu(resolution: pointer.resolution, viewport: $viewport).disabled(!ready)
+            Spacer(minLength: 0)
+            if ready, let microphone {
+                microphone
+                Divider().frame(height: 16)
+            }
+            Button("Disconnect", systemImage: "power", role: .destructive, action: disconnect)
+                .labelStyle(.iconOnly).help("Disconnect")
+                .frame(minWidth: 28, minHeight: 28)
+        }
+        .buttonStyle(.borderless)
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .padding(.horizontal, 12).frame(minHeight: 48)
+    }
+}
+#endif
+
 private struct VNCView: View {
     let connection: ServerConnection
     @StateObject private var monitor = VNCMonitor()
@@ -109,13 +134,12 @@ private struct VNCView: View {
     @Environment(\.vncLoginStore) private var store
     @Environment(\.screenLoginStore) private var screenStore
     @State private var form = VNCLoginForm()
+    @Environment(\.screenSessionActive) private var sessionActive
     #if os(iOS)
-    @State private var portSelection: TextSelection?
-    @FocusState private var portFocused: Bool
+    @Environment(\.screenDraft) private var screenDraft
     #endif
     #if os(macOS)
     @Environment(\.screenLogin) private var screen
-    @Environment(\.screenSessionActive) private var sessionActive
     @State private var initialized = false
     #endif
     private var port: UInt16? { connection.fixedPort ?? UInt16(form.portText) }
@@ -125,15 +149,10 @@ private struct VNCView: View {
         VStack(spacing: 0) {
             if let attempt {
                 #if os(macOS)
-                HStack {
-                    VNCControlSwitch(pointer: monitor.pointer, ready: monitor.ready)
-                    VNCEditing(pointer: monitor.pointer)
-                    VNCGestureHelp()
-                    VNCDisplayMenu(resolution: monitor.pointer.resolution, viewport: $viewport).disabled(!monitor.ready)
-                    Spacer(minLength: 0)
-                    Button("Disconnect", systemImage: "power", role: .destructive, action: disconnect)
-                        .labelStyle(.iconOnly).help("Disconnect")
-                }.padding(.horizontal, 12).frame(minHeight: 48)
+                VNCSessionBar(pointer: monitor.pointer, ready: monitor.ready, viewport: $viewport,
+                              microphone: monitor.ready ? screen?.microphone?(form.account) : nil,
+                              disconnect: disconnect)
+                    .id(attempt)
                 #endif
                 ZStack {
                     Color.black
@@ -157,49 +176,43 @@ private struct VNCView: View {
                 .overlay(alignment: .top) { VNCInputNotice(keyboard: monitor.pointer.keyboard) }
                 #if os(iOS)
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        VNCControlSwitch(pointer: monitor.pointer, ready: monitor.ready)
+                    ToolbarItem(placement: .cancellationAction) {
+                        if monitor.ready {
+                            MobileDesktopExit(host: connection.host, usesSSH: !connection.isSampleDesktop,
+                                              disconnect: disconnect)
+                        } else {
+                            MobileCancelButton("Cancel connection", action: disconnect)
+                        }
                     }
-                    ToolbarItem {
-                        VNCDisplayMenu(resolution: monitor.pointer.resolution, viewport: $viewport)
-                            .disabled(!monitor.ready)
-                    }
-                    ToolbarItem {
-                        Button("Disconnect", systemImage: "power", role: .destructive, action: disconnect)
+                    if monitor.ready {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            VNCDisplayMenu(resolution: monitor.pointer.resolution, viewport: $viewport)
+                            VNCControlSwitch(pointer: monitor.pointer, ready: true)
+                        }
                     }
                 }
                 #endif
             } else {
                 #if os(iOS)
-                GeometryReader { geometry in
-                    // Keep a single form mounted as the hinge or keyboard moves.
-                    let division = geometry.activeDivision
-                    let across = division.map { $0.height > $0.width } ?? false
-                    let fold = division.flatMap { region in
-                        let room = across ? geometry.size.width - region.maxX : geometry.size.height - region.maxY
-                        return room >= 180 ? region : nil
-                    }
-                    ZStack(alignment: .topLeading) {
-                        if let fold {
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 16) { introduction }
-                                    .frame(maxWidth: 390, alignment: .leading).padding(24)
-                            }
-                            .frame(width: across ? max(0, fold.minX) : nil,
-                                   height: across ? nil : max(0, fold.minY))
+                MobileScreenSignIn(connection: connection, monitor: monitor, form: $form, connect: connect)
+                    .onAppear {
+                        if !connection.isSampleDesktop {
+                            form.openMobile(store, suggestedUser: connection.suggestedUsername ?? "",
+                                            restoring: screenDraft?.wrappedValue, retrying: monitor.issue != nil,
+                                            requiresMacUser: monitor.requiresMacUser)
                         }
-                        login(showIntroduction: fold == nil)
-                            .padding(.leading, across ? fold?.maxX ?? 0 : 0)
-                            .padding(.top, across ? 0 : fold?.maxY ?? 0)
                     }
-                }
                 #else
                 if let screen { screenForm(screen) }
-                else { login(showIntroduction: true) }
+                else { login }
                 #endif
             }
         }
+        #if os(iOS)
+        .background(attempt == nil ? HouseColor.paper : Color.black)
+        #else
         .background(HouseColor.paper)
+        #endif
         .task(id: attempt) {
             guard let attempt, let port else { return }
             let account = form.account
@@ -214,13 +227,12 @@ private struct VNCView: View {
         } message: {
             Text("Your desktop is connected. The saved login could not be changed.")
         }
-        #if os(macOS)
         .onChange(of: attempt != nil) { _, active in sessionActive?.wrappedValue = active }
+        #if os(iOS)
+        .onChange(of: form.draft) { _, next in screenDraft?.wrappedValue = next }
         #endif
         .onDisappear {
-            #if os(macOS)
             if monitor.attempt != nil { sessionActive?.wrappedValue = false }
-            #endif
             form.password = ""
             monitor.stop()
         }
@@ -239,35 +251,14 @@ private struct VNCView: View {
                 if let screenStore { form.openScreen(screenStore, retrying: monitor.issue != nil) }
             }
     }
-    #endif
 
-    @ViewBuilder private var introduction: some View {
-        #if os(macOS)
-        Label { Text(screenTitle) } icon: { LibraryIcon("display", size: 25) }.font(.title2.bold())
-        #else
-        Label { Text("VNC desktop") } icon: { LibraryIcon("display", size: 25) }.font(.title2.bold())
-        #endif
-        Text(connection.host).font(.headline).textSelection(.enabled)
-        Text("Starts in view-only mode. Turn on Control to click, type and transfer text.")
-            .foregroundStyle(HouseColor.muted)
-    }
-
-    private var portField: some View {
-        let value = Binding<String>(
-            get: { form.portText }, set: { form.select($0, store: store) }
-        )
-        #if os(iOS)
-        return TextField("VNC port", text: value, selection: $portSelection)
-            .keyboardType(.numberPad)
-            .accessibilityLabel("VNC port")
-            .focused($portFocused)
-            .onChange(of: portFocused) { _, focused in
-                let text = form.portText
-                portSelection = focused ? TextSelection(range: text.startIndex..<text.endIndex) : nil
-            }
-        #else
-        return TextField("VNC port", text: value).accessibilityLabel("VNC port")
-        #endif
+    private var introduction: some View {
+        Group {
+            Label { Text(screenTitle) } icon: { LibraryIcon("display", size: 25) }.font(.title2.bold())
+            Text(connection.host).font(.headline).textSelection(.enabled)
+            Text("Starts in view-only mode. Turn on Control to click, type and transfer text.")
+                .foregroundStyle(HouseColor.muted)
+        }
     }
 
     private var usernameField: some View {
@@ -286,77 +277,32 @@ private struct VNCView: View {
         }.pickerStyle(.segmented).labelsHidden()
     }
 
-    private var savedLoginFields: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text("Port").fixedSize()
-                portField.monospacedDigit().multilineTextAlignment(.trailing)
-                if !form.ports.isEmpty {
-                    Menu {
-                        ForEach(form.ports, id: \.self) { saved in
-                            Button(String(saved)) { form.select(String(saved), store: store) }
-                        }
-                    } label: {
-                        Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Saved VNC ports")
-                }
-            }.frame(minHeight: 54)
-            Divider()
-            HStack(spacing: 12) {
-                Text("Password").layoutPriority(1)
-                SecureField("Optional", text: $form.password)
-                    .accessibilityLabel("VNC password")
-                    .multilineTextAlignment(.trailing)
-                    .onSubmit(connect)
-                if form.filledFromKeychain {
-                    Label("Saved", systemImage: "key.fill").font(.footnote.weight(.medium))
-                        .foregroundStyle(HouseColor.muted).accessibilityLabel("Saved in Keychain")
-                }
-            }.frame(minHeight: 54)
-            Divider()
-            Toggle("Remember in Keychain", isOn: $form.remember).frame(minHeight: 54)
-        }
-        .textFieldStyle(.plain)
-        .padding(.horizontal, 16)
-        .background(HouseColor.card, in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(HouseColor.line).allowsHitTesting(false) }
-    }
-
-    private func login(showIntroduction: Bool) -> some View {
+    private var login: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if showIntroduction { introduction }
-                #if os(macOS)
+                introduction
                 signInMethod
                 if form.macUser && !monitor.requiresMacUser {
                     Text("Use an account allowed to share this Mac’s screen.")
                         .font(.callout).foregroundStyle(HouseColor.muted)
                 }
-                #endif
-                if store != nil && connection.fixedPort == nil {
-                    savedLoginFields
-                    if let notice = form.notice {
-                        Label(notice, systemImage: "exclamationmark.circle").font(.callout)
+                if let fixed = connection.fixedPort {
+                    if let destination = connection.forwardedTo {
+                        Text("Local port \(String(fixed)) → \(destination)").monospacedDigit()
+                    } else {
+                        Text("Local port \(String(fixed))").monospacedDigit()
                     }
                 } else {
-                    if let fixed = connection.fixedPort {
-                        if let destination = connection.forwardedTo {
-                            Text("Local port \(String(fixed)) → \(destination)").monospacedDigit()
-                        } else {
-                            Text("Local port \(String(fixed))").monospacedDigit()
-                        }
-                    } else {
-                        portField
-                    }
-                    if connection.startsTunnelOnConnect {
-                        Text("Connect starts the SSH tunnel if needed. It stays on after you disconnect.")
-                            .font(.callout).foregroundStyle(HouseColor.muted)
-                    }
-                    if form.macUser { usernameField }
-                    SecureField(form.macUser ? "Mac password" : "VNC password (if required)", text: $form.password)
-                        .accessibilityLabel(form.macUser ? "Mac password" : "VNC password")
-                        .onSubmit(connect)
+                    TextField("VNC port", text: $form.portText).accessibilityLabel("VNC port")
                 }
+                if connection.startsTunnelOnConnect {
+                    Text("Connect starts the SSH tunnel if needed. It stays on after you disconnect.")
+                        .font(.callout).foregroundStyle(HouseColor.muted)
+                }
+                if form.macUser { usernameField }
+                SecureField(form.macUser ? "Mac password" : "VNC password (if required)", text: $form.password)
+                    .accessibilityLabel(form.macUser ? "Mac password" : "VNC password")
+                    .onSubmit(connect)
                 if form.macUser && !form.valid && !form.username.isEmpty && !form.password.isEmpty {
                     Text(VNCError.macCredentials.localizedDescription).font(.callout)
                 } else if let issue = monitor.issue {
@@ -365,33 +311,20 @@ private struct VNCView: View {
                 Button(action: connect) {
                     Text(monitor.issue == nil ? "Connect" : "Try again").frame(maxWidth: .infinity)
                 }
-                #if os(iOS)
-                .buttonStyle(.glassProminent)
-                .tint(HouseColor.button)
-                .foregroundStyle(HouseColor.buttonText)
-                #else
                 .buttonStyle(.borderedProminent)
-                #endif
                 .controlSize(.large)
                 .disabled((port ?? 0) == 0 || !form.valid)
-                if let store, let port, form.ports.contains(port) {
-                    Button("Forget port " + String(port), role: .destructive) {
-                        form.forget(port, store: store)
-                    }.foregroundStyle(.red).frame(maxWidth: .infinity, minHeight: 44)
-                }
             }
             .textFieldStyle(.roundedBorder)
             .frame(maxWidth: 390).padding(24).frame(maxWidth: .infinity)
             .onAppear {
-                if let store { form.open(store, retrying: monitor.issue != nil) }
-                #if os(macOS)
                 if monitor.requiresMacUser {
                     form.selectMacUser(true, suggestedUser: connection.suggestedUsername ?? "")
                 }
-                #endif
             }
         }
     }
+    #endif
 
     private func disconnect() {
         if !monitor.ready { monitor.stop() }

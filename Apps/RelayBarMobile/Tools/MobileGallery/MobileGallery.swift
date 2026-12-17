@@ -127,7 +127,7 @@
           galleryImage: MobileGallery.showsPicture(doc) ? image : page, document: doc,
           comments: review, find: find)
       }
-      func chrome(_ view: some View, path: String, back: Bool = true, state: HostState = .connected)
+      func chrome(_ view: some View, path: String, state: HostState = .connected)
         -> AnyView
       {
         AnyView(
@@ -136,7 +136,7 @@
             if state == .connecting {
               Text("Saved copy from this session").secondaryText().padding(6).card()
             }
-            LocationBar(host: profile.host, location: path, state: state, back: back ? {} : nil) {}
+            LocationBar(host: profile.host, location: path, state: state, back: {}) {}
           })
       }
       let idle = Profile(host: "studio-mini", account: "reader")
@@ -318,7 +318,7 @@
               workspace: workspace, fromHome: true, hosts: galleryHosts, states: states,
               query: "~/ru", completions: completions))
         ),
-        ("Home", chrome(workspace.home(), path: "Open a path, port or host", back: false)),
+        ("Home", workspace.home()),
         ("Folder", chrome(folder, path: displayPath(DemoHost.folder, home: demo.home()))),
         ("Image", chrome(reader(picture), path: (picture.path as NSString).lastPathComponent)),
         (

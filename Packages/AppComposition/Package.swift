@@ -28,7 +28,7 @@ let package = Package(
         .target(name: "Composition"),
         .target(name: "ServerViewers", dependencies: [
                     "Composition", "HouseStyle", "CZlib",
-                    .product(name: "BigInt", package: "BigInt", condition: .when(platforms: [.macOS]))
+                    .product(name: "BigInt", package: "BigInt")
                 ],
                 resources: [.copy("BigInt-LICENSE.txt")],
                 swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),

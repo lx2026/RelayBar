@@ -20,9 +20,8 @@ package struct ReaderViewerHost {
   /// The search highlights to draw, while they are not cleared.
   package let marks: ReaderMarks?
   package let form: HouseForm
-  /// Whether the host's web pages may load internet resources, and turning that over.
+  /// Whether the host's web pages may load internet resources, as set by the reader menu.
   package let internet: Bool
-  package let toggleInternet: () -> Void
   package let scripts: Bool
   package let follow: (ReaderLink) -> Void
   package let save: (ReadingPosition, String?) -> Void
@@ -49,7 +48,6 @@ package struct ReaderViewerHost {
     marks: ReaderMarks?,
     form: HouseForm,
     internet: Bool,
-    toggleInternet: @escaping () -> Void,
     scripts: Bool,
     follow: @escaping (ReaderLink) -> Void,
     save: @escaping (ReadingPosition, String?) -> Void,
@@ -74,7 +72,6 @@ package struct ReaderViewerHost {
     self.marks = marks
     self.form = form
     self.internet = internet
-    self.toggleInternet = toggleInternet
     self.scripts = scripts
     self.follow = follow
     self.save = save

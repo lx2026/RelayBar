@@ -7,25 +7,25 @@ import SwiftUI
   let core: MobileComposition?
   let demo: DemoHost?
   let error: String?
-  public init() {
+  public init(sampleFiles: Bool = false) {
     do {
-      if CommandLine.arguments.contains("--demo-host") || CommandLine.arguments.contains("--demo-empty") {
+      let empty = !sampleFiles && CommandLine.arguments.contains("--demo-empty")
+      if sampleFiles || CommandLine.arguments.contains("--demo-host") || empty {
         let host = try DemoHost()
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let fixture = try MobileComposition(
           directory: folder, cache: folder.appending(path: "cache"), plugins: MobileComposition.plugins, keys: DemoKeys()
         ) {
           profile, auth, _ in
-          CommandLine.arguments.contains("--demo-empty")
-            ? host.checking(auth, accept: profile.account != "typo") : host
+          empty ? host.checking(auth, accept: profile.account != "typo", promptForPassword: profile.method == .password) : host
         }
-        if CommandLine.arguments.contains("--demo-empty"), CommandLine.arguments.contains("--demo-saved-typo") {
+        if empty, CommandLine.arguments.contains("--demo-saved-typo") {
           let saved = Profile(host: "workstation.research.example.net", account: "typo", port: 2222)
           try fixture.profiles.update { $0.hosts = [saved] }
           try fixture.trust.update { $0[saved.id.uuidString] = DemoHost.identity }
         }
         core = fixture
-        demo = CommandLine.arguments.contains("--demo-empty") ? nil : host
+        demo = empty ? nil : host
       } else {
         core = try MobileComposition(
           directory: .applicationSupportDirectory,
@@ -60,8 +60,9 @@ public struct MobileScreen: View {
         Text(application.error ?? message).task {
           guard let core = application.core else { return }
           do {
-            if let profile = try await application.demo?.install(in: core),
-               CommandLine.arguments.contains("--demo-sidebar") {
+            if let profile = try await application.demo?.install(
+              in: core, recentMedia: CommandLine.arguments.contains("--demo-recent-media")
+            ), CommandLine.arguments.contains("--demo-sidebar") {
               try core.profiles.update {
                 $0.hosts[0].host = "workstation.research.example.net"
                 $0.pinnedServices?[profile.id] = []
@@ -84,22 +85,25 @@ struct RemoveHostConfirmation: View {
   let cancel: () -> Void
   let confirm: () -> Void
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text("Remove this saved host?").font(.title2.bold())
-      Text(profile.account + "@" + profile.host + (profile.port == 22 ? "" : ":" + String(profile.port)))
-        .font(.body.monospaced())
-      Text(
-        "Its pinned places, recent files, website tabs, saved password and cached copies are removed from this device. Files on the host do not change."
-      ).secondaryText()
-      Button("Remove Saved Host", role: .destructive, action: confirm).frame(minHeight: 44)
-      Button("Cancel", action: cancel).frame(minHeight: 44)
-    }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
-      HouseColor.panel)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Remove this saved host?").font(.title2.bold())
+        Text(profile.account + "@" + profile.host + (profile.port == 22 ? "" : ":" + String(profile.port)))
+          .font(.body.monospaced())
+        Text(
+          "Its pinned places, recent files, website tabs, saved password and cached copies are removed from this device. Files on the host do not change."
+        ).secondaryText()
+        MobileSecondaryButton("Remove Saved Host", role: .destructive, action: confirm)
+        MobileSecondaryButton("Cancel", role: .cancel, action: cancel)
+      }.frame(maxWidth: 484, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+    }.background(HouseColor.paper)
   }
 }
 
 /// One window of the app: each has its own workspace and its own questions, whichever host it shows.
 struct SceneScreen: View {
+  @Environment(\.sampleWorkspace) private var sampleWorkspace
+  @Environment(\.dismiss) private var dismiss
   let core: MobileComposition
   @ObservedObject var profiles: PreferenceStore<Preferences>
   @ObservedObject var states: HostStates
@@ -107,7 +111,6 @@ struct SceneScreen: View {
   /// them. Nil in the app.
   var showsWorkspace: ((ActionQuestions) -> Void)? = nil
   @Environment(\.scenePhase) var phase
-  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var scene = UUID()
   /// The questions this window's workspace asks, its own whichever host it shows.
   @StateObject private var questions = ActionQuestions()
@@ -115,18 +118,28 @@ struct SceneScreen: View {
   @State private var initialRoute: Route?
   @State private var query = ""
   @State private var editing: HostEndpoint?
+  @State private var showingScreen = false
+  @State private var focusHostAfterScreen = false
+  @State private var hostFocusRequest: UUID?
   @State private var draft: Profile?
   private var target: Profile? { draft ?? selected }
-  private enum Sheet { case connection, settings }
-  @State private var sheet: Sheet?
-  private var panelHeight: CGFloat {
-    guard !typeSize.isAccessibilitySize else { return .infinity }
-    if editing != nil { return 362 }
-    if let target, case .failed = states.values[target.id] { return 396 }
-    return 720
+  private enum Sheet: String, Identifiable {
+    case connection, settings
+    var id: String { rawValue }
   }
+  @State private var sheet: Sheet?
   @State private var requestedConnection = false
   @State private var message = ""
+  private var screenLauncher: some View {
+    ScreenPanel(core: core, source: nil, draft: .constant(nil), sample: false,
+                chooseHost: { focusHostAfterScreen = true })
+  }
+
+  private func screenDismissed() {
+    if focusHostAfterScreen { hostFocusRequest = UUID() }
+    focusHostAfterScreen = false
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       if let selected {
@@ -146,14 +159,17 @@ struct SceneScreen: View {
           add: {
             query = $0
             prepare()
-          }, settings: { sheet = .settings }, hosts: cancelConnection, questions: questions
+          }, settings: { sheet = .settings }, hosts: {
+            if sampleWorkspace { dismiss() } else { cancelConnection() }
+          }, questions: questions
         )
         workspace.id(selected.id).onAppear { showsWorkspace?(workspace.placeQuestions) }
       } else {
         HostsPage(
           hosts: profiles.value.hosts, history: profiles.value.history, states: states.values,
           query: $query, error: message, connect: prepare, settings: { sheet = .settings }, choose: select,
-          edit: editUsername,
+          openScreen: core.dcvClient == nil ? nil : { showingScreen = true },
+          focusRequest: hostFocusRequest, edit: editUsername,
           remove: { profile in
             Task {
               do { try await core.removeHost(profile.id) } catch { message = error.localizedDescription }
@@ -166,6 +182,11 @@ struct SceneScreen: View {
         requestedConnection = false
         demand()
       }
+      #if os(iOS)
+      .fullScreenCover(isPresented: $showingScreen, onDismiss: screenDismissed) { screenLauncher }
+      #else
+      .sheet(isPresented: $showingScreen, onDismiss: screenDismissed) { screenLauncher }
+      #endif
       .onChange(of: query) { message = "" }
       .onChange(of: target) { demand() }.onChange(of: phase) { demand() }
       // A host removed in another window leaves this one too.
@@ -197,16 +218,23 @@ struct SceneScreen: View {
           }.id(target.id)
         }
       }
-      .bottomPanel(shown: sheet == .settings, fraction: 0.9) {
-        SettingsScreen(core: core, profiles: profiles, done: { sheet = nil })
-      }
-      .entryPanel(shown: sheet == .connection, height: panelHeight, cancel: cancelConnection) {
-        if let editing {
-          connection(editing, nil, nil)
-        } else if let target {
-          AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: target.realm)) { auth in
-            connection(HostEndpoint(target), target, auth)
-          }.id(target.id)
+      // Read both values in the presenting body. A bare host can set editing and present in one turn.
+      .sheet(item: $sheet) { [editing, target] panel in
+        switch panel {
+        case .settings:
+          SettingsScreen(core: core, profiles: profiles, done: { sheet = nil })
+        case .connection:
+          NavigationStack {
+            Group {
+              if let editing {
+                connection(editing, nil, nil)
+              } else if let target {
+                AuthPortView(port: core.runtime.port(AuthenticationPort.self, realm: target.realm)) { auth in
+                  connection(HostEndpoint(target), target, auth)
+                }.id(target.id)
+              }
+            }
+          }.interactiveDismissDisabled()
         }
       }
   }
@@ -281,7 +309,7 @@ struct SceneScreen: View {
         connect(endpoint, account: account)
       } else {
         let matches = profiles.value.hosts.filter(endpoint.matches)
-        editing = matches.count == 1 ? HostEndpoint(matches[0]) : endpoint
+        editing = matches.count == 1 ? HostEndpoint(matches[0], folder: endpoint.folder) : endpoint
         sheet = .connection
       }
     } catch { message = error.localizedDescription }
@@ -292,13 +320,13 @@ struct SceneScreen: View {
     message = ""
     requestedConnection = true
     sheet = .connection
-    initialRoute = nil
     if let saved = profiles.value.hosts.first(where: { endpoint.matches($0) && $0.account == account }) {
       select(saved)
     } else {
       selected = nil
       draft = Profile(host: endpoint.host, account: account, port: endpoint.port)
     }
+    initialRoute = endpoint.folder.map(Route.folder)
   }
   private func retry(_ profile: Profile) {
     message = ""
@@ -367,7 +395,6 @@ struct HostRow: View {
             .accessibilityValue(profile.account + "@" + HostEndpoint(profile).address)
         }
       }
-      Hairline().padding(.leading, 26)
     }
   }
 }

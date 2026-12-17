@@ -167,6 +167,35 @@ import WebKit
   import CompositionFixtures
   @testable import MobileUI
 
+  @Test(.timeLimit(.minutes(1))) @MainActor func sideBackUsesOnlyTheSelectedWebsite() async throws {
+    QuietWindow.prepareTestProcess()
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let pages = ServicePages()
+    let address = ServiceAddress(port: 6006)
+    let web = WKWebView()
+    pages.page(address).web = web
+    defer { pages.suspend() }
+    func waitForPage(_ name: String) async throws {
+      let deadline = SuspendingClock.now + .seconds(15)
+      while web.title != name || web.isLoading {
+        guard SuspendingClock.now < deadline else { throw URLError(.timedOut) }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+    }
+    for name in ["Report", "Results"] {
+      let url = root.appending(path: name + ".html")
+      try Data("<title>\(name)</title>".utf8).write(to: url)
+      web.loadFileURL(url, allowingReadAccessTo: root)
+      try await waitForPage(name)
+    }
+    #expect(!pages.goBack(ServiceAddress(port: 8080)))
+    try #require(pages.goBack(address))
+    try await waitForPage("Report")
+    #expect(!pages.goBack(address))
+  }
+
   @Test(.timeLimit(.minutes(1))) @MainActor func leavingServiceAndBackgroundingReleaseTheGrant() async throws {
     QuietWindow.prepareTestProcess()
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)

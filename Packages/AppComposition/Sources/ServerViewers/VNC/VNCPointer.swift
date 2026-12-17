@@ -151,6 +151,7 @@ final class VNCPointer: ObservableObject {
 
     func run(_ stream: ServerStream, password: String, macUser: String? = nil,
              display: @escaping @Sendable (CGImage) async throws -> Void) async throws {
+        keyboard.macShortcuts = macUser != nil
         let signals = wake.stream
         let queued = ServerStream(read: stream.read, write: { packet in
             try Task.checkCancellation()

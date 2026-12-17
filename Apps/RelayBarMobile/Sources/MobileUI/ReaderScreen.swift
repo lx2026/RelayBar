@@ -26,11 +26,12 @@ private struct ReaderUpdate: Equatable {
 /// Resize only when a control actually changes layout. The page itself
 /// follows the parent's exact bounds throughout a sidebar or divider drag.
 struct ReaderLayout: Equatable {
-  let narrowTitle, stackedFind, segmentedSource, folderButtons, outlineRail: Bool
+  let narrowTitle, stackedFind, compactTools, segmentedSource, folderButtons, outlineRail: Bool
 
   init(width: CGFloat) {
     narrowTitle = width < 390
     stackedFind = width < 420
+    compactTools = width < 600
     segmentedSource = width >= 740
     folderButtons = width >= 880
     outlineRail = width >= 1000
@@ -54,6 +55,7 @@ struct ReaderScreen: View {
   @State private var position: String?
   @StateObject private var questions = ActionQuestions()
   @Environment(\.padReader) private var pad
+  @Environment(\.prefersSideToolbar) private var sideToolbar
   @Environment(\.readerControls) private var controls
   @Environment(\.readerFocused) var focused
   @Environment(\.renderingGallery) var snapshot
@@ -93,6 +95,13 @@ struct ReaderScreen: View {
   @StateObject private var textEntry = TextEntryWatch()
   @State private var clearedMarks: ReaderMarks?
   @State private var outline = false
+  @Environment(\.homeActions) private var home
+  @StateObject private var readingScroll = ReadingScroll()
+  @State private var permissionRequest: Bool?
+  private var floatingReader: Bool { home != nil && !split && (sideToolbar || !pad) }
+  private var internetAllowed: Bool {
+    galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
+  }
   @State private var error = ""
   /// A short notice for a link the reader did not open; it goes after seven seconds, as in RelayBar.
   @State private var notice: String?
@@ -110,14 +119,16 @@ struct ReaderScreen: View {
         let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
         let session = stage.session(for: doc)
         let host = actionHost(doc)
-        readerBar(doc, session: session, actions: actions, host: host)
+        if !floatingReader {
+          readerBar(doc, session: session, actions: actions, host: host)
+        }
         if titleBelowControls {
           documentTitle(doc).padding(.horizontal, 16).padding(.bottom, 6)
         }
         if find.presented && Self.findsText(doc) {
           findBar(actions: actions, host: host)
         }
-        if pad { Hairline() }
+        if pad && !floatingReader { Hairline() }
         CommentsNotice(comments: comments)
         if doc.changed {
           Text("Changed since you read it").secondaryText().padding(.horizontal, 20)
@@ -125,6 +136,8 @@ struct ReaderScreen: View {
         if let view = ReaderViewers.view(doc.viewerDefinition.id) {
           view.make(session, ViewerChrome(showsRail: false, pad: pad, focused: focused, ready: { contentSwap.ready() }))
             .environment(\.readerViewerHost, viewerHost(doc))
+            .environment(\.readingScroll, floatingReader ? readingScroll : nil)
+            .padding(.bottom, floatingReader && !Self.takesPageTools(doc) && !find.presented ? 68 : 0)
         }
         if files.value == nil {
           Text("Saved copy from \(doc.file.date.formatted(.relative(presentation: .named)))")
@@ -142,14 +155,99 @@ struct ReaderScreen: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
       HouseColor.paper
     )
+    #if os(iOS)
+    .containerBackground(for: .navigation) {
+      if sideToolbar && home?.showing == false {
+        (readingScroll.paper ?? HouseColor.paper).ignoresSafeArea()
+      } else {
+        HouseColor.paper.ignoresSafeArea()
+      }
+    }
+    .toolbar {
+      if #available(iOS 27.1, *), floatingReader, sideToolbar, home?.showing == false, let doc = document {
+        ToolbarItem(placement: .topBarTrailing) {
+          documentMenu(doc)
+        }.axisBehavior(.verticalPreferred).visibilityPriority(.high)
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if let home, floatingReader, !find.presented, !typing, !home.showing {
+        HStack(spacing: 8) {
+          HomeBar(title: (path as NSString).lastPathComponent, actions: home,
+                  showNavigation: !sideToolbar, minimized: readingScroll.collapsed)
+          if !sideToolbar, let doc = document {
+            documentMenu(doc).mobileGlassSurface(in: Circle(), interactive: true)
+          }
+        }
+        .padding(.horizontal, 14).padding(.bottom, 8)
+        .padding(.top, 18)
+        .background {
+          let paper = readingScroll.paper ?? HouseColor.paper
+          LinearGradient(colors: [paper.opacity(0), paper.opacity(0.74), paper],
+                         startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
+      }
+    }
+    .background {
+      if floatingReader, home?.showing == false, let doc = document {
+        let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+        let host = actionHost(doc)
+        let route = Self.keyRoute(doc, session: stage.session(for: doc), typing: typing, page: pageTyping)
+        ReaderShortcuts(registry: actions, host: host, route: route)
+        ReaderKeyPresses(registry: actions, host: host, route: route)
+      }
+    }
+    .sheet(isPresented: Binding(get: { floatingReader && outline }, set: { outline = $0 })) {
+      if let doc = document {
+        outlineSheet(doc)
+      }
+    }
+    .sheet(isPresented: Binding(get: { floatingReader && comments.listed }, set: { comments.listed = $0 })) {
+      ReaderCommentList(comments: comments)
+    }
+    .sheet(isPresented: Binding(get: { floatingReader && comments.draft != nil },
+                                set: { if !$0 { comments.draft = nil } })) {
+      if let draft = comments.draft {
+        ReaderCommentEditor(quote: draft.quote.exact, bodyText: "", comments: comments, save: comments.add)
+          .commentEditorPresentation()
+      }
+    }
+    #endif
+    .alert(
+      "Internet resources for \(profile.host)",
+      isPresented: Binding(get: { permissionRequest != nil }, set: { if !$0 { permissionRequest = nil } }),
+      presenting: permissionRequest
+    ) { allow in
+      Button(allow ? "Allow for This Host" : "Block for This Host") {
+        do {
+          try profiles.update { value in
+            if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
+              value.hosts[i].allowsInternetResources = allow
+            }
+          }
+        } catch { show(error.localizedDescription) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { allow in
+      Text(allow
+        ? "All HTML previews on this host will be able to request internet resources. External sites may receive requests when you open a file."
+        : "Block internet resources for all HTML previews on this host. The current preview will reload.")
+    }
     // The find bar takes its room sliding down, and the page makes room with it (Task 119).
     .animation(Motion.movement(Motion.space), value: find.presented)
     .clipped()
+    .background {
+      if floatingReader && sideToolbar {
+        (readingScroll.paper ?? HouseColor.paper).ignoresSafeArea()
+      }
+    }
     .overlay(alignment: .bottom) {
       if let notice = notice ?? galleryNotice {
         Text(notice).mobileFont(15).multilineTextAlignment(.center)
           .padding(.horizontal, 16).padding(.vertical, 12).card(14)
-          .frame(maxWidth: 560).padding(16)
+          .frame(maxWidth: 560).padding(16).padding(.bottom, floatingReader ? 62 : 0)
           .accessibilityAddTraits(.isStaticText)
           .onTapGesture { self.notice = nil }
           .transition(Motion.floating())
@@ -254,6 +352,7 @@ struct ReaderScreen: View {
       }
     #endif
     .onGeometryChange(for: ReaderLayout.self) { ReaderLayout(width: $0.size.width) } action: { layout = $0 }
+    .mobileWorkPane()
     // ImageRenderer has no presentation host for a system sheet.
     .bottomPanel(shown: !pad && galleryOutline, fraction: 0.68) {
       if let doc = document { outlineView(doc) }
@@ -267,21 +366,34 @@ struct ReaderScreen: View {
       return OutlineEntry(title: String(text.dropFirst(level)).trimmingCharacters(in: .whitespaces), level: max(1, level))
     }
   }
-  private func outlineView(_ doc: ReadDocument) -> some View {
+  private func outlineSheet(_ doc: ReadDocument) -> some View {
+    NavigationStack {
+      outlineView(doc, inSheet: true)
+        .navigationTitle("On this page")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .modifier(MobileClose(label: "Close outline", action: { outline = false }))
+    }
+    .presentationDetents([.fraction(0.68), .large])
+    .presentationDragIndicator(.visible)
+  }
+
+  private func outlineView(_ doc: ReadDocument, inSheet: Bool = false) -> some View {
     let model = stage.session(for: doc).outline
     let entries = entries(model)
     let selected = model?.active ?? entries.firstIndex { $0.title == doc.position.heading } ?? 0
     return VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
-        Spacer()
-        Text(model?.label ?? "").secondaryText()
-        if !pad {
-          Button("Done") { outline = false }
-            .fontWeight(.semibold).frame(minHeight: 44)
-        }
-      }.padding(.horizontal, 12)
-      Hairline()
+      if !inSheet {
+        HStack {
+          Text("On this page").mobileFont(pad ? 14 : 20, .semibold)
+          Spacer()
+          Text(model?.label ?? "").secondaryText()
+        }.padding(.horizontal, 12)
+        Hairline()
+      } else if let label = model?.label, !label.isEmpty {
+        Text(label).secondaryText().padding(.horizontal, 16)
+      }
       ScrollViewReader { proxy in
         PageScroll {
           LazyVStack(alignment: .leading, spacing: 0) {
@@ -300,7 +412,7 @@ struct ReaderScreen: View {
                     .leading, CGFloat(max(0, entry.level - 1)) * 12 + 10
                   )
                   .padding(.trailing, 8).padding(.vertical, 7).frame(
-                    maxWidth: .infinity, minHeight: 40, alignment: .leading
+                    maxWidth: .infinity, minHeight: MobileMetrics.target, alignment: .leading
                   )
                   .background(
                     active ? HouseColor.fill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
@@ -346,20 +458,10 @@ struct ReaderScreen: View {
 
   /// What the view of the viewer on show is given.
   func viewerHost(_ doc: ReadDocument) -> ReaderViewerHost {
-    let allowed = galleryInternet ?? profiles.value.hosts.first { $0.id == profile.id }?.allowsInternetResources ?? false
     return ReaderViewerHost(
       path: path, files: files.value, filesGeneration: files.generation, host: profile.host, find: find,
       comments: comments, typing: pageTyping, marks: marks == clearedMarks ? nil : marks, form: paperForm,
-      internet: allowed,
-      toggleInternet: {
-        do {
-          try profiles.update { value in
-            if let i = value.hosts.firstIndex(where: { $0.id == profile.id }) {
-              value.hosts[i].allowsInternetResources = !allowed
-            }
-          }
-        } catch { self.error = error.localizedDescription }
-      },
+      internet: internetAllowed,
       scripts: scriptPort.value == true, follow: follow, save: save, fail: { self.error = $0 },
       outline: { AnyView(outlineView(doc)) }, hasOutline: !entries(stage.session(for: doc).outline).isEmpty,
       playback: playbackURL, fetched: fetched,
@@ -397,11 +499,75 @@ struct ReaderScreen: View {
     }.lineLimit(1)
   }
 
+  @ViewBuilder private func internetAction(_ doc: ReadDocument) -> some View {
+    if doc.isHTML {
+      Button {
+        permissionRequest = !internetAllowed
+      } label: {
+        Label(internetAllowed ? "Internet resources allowed…" : "Internet resources blocked…",
+              systemImage: internetAllowed ? "globe" : "shield")
+      }
+    }
+  }
+
+  #if os(iOS)
+  private func documentMenu(_ doc: ReadDocument) -> some View {
+    let session = stage.session(for: doc)
+    let actions = core.runtime.contributions(ReaderKeys.FileActions.self, realm: profile.realm)
+    let host = actionHost(doc)
+    let parent = (path as NSString).deletingLastPathComponent
+    return Menu {
+      Section {
+        if let toggle = session.sourceToggle {
+          Button(toggle.showsSource ? "Show rendered" : "Show source",
+                 systemImage: toggle.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right") {
+            toggle.setShowsSource(!toggle.showsSource)
+          }
+        }
+        if Self.offersOutline(session) {
+          Button("On this page", systemImage: "list.bullet") { outline = true }
+        }
+        if Self.takesPageTools(doc), comments.connected != nil {
+          let count = comments.entries.count(where: { $0.status == .open })
+          Button(count == 0 ? "Comments" : "Comments (\(count))", systemImage: "text.bubble") {
+            comments.listed = true
+          }
+        }
+        internetAction(doc)
+      }
+      PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false),
+                        host: host, content: menuItem)
+      Section {
+        Button("Show in " + (parent as NSString).lastPathComponent, systemImage: "folder") { openFolder(parent) }
+        if let controls {
+          if controls.canGoForward { Button("Forward", systemImage: "chevron.forward", action: controls.next) }
+          if controls.canSplit { Button("Open beside reader", systemImage: "rectangle.split.2x1", action: controls.split) }
+          PlacedFileActions(registry: actions, place: .navigation(order: 0), host: host, content: menuItem)
+        }
+        if Self.barControl(doc) == .pin {
+          PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host, content: menuItem)
+        }
+        PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host, content: menuItem)
+      } header: {
+        Text(verbatim: displayPath(parent, home: profiles.value.homeFolders?[profile.id]))
+      }
+    } label: {
+      Glyph(doc.isHTML && internetAllowed ? "ellipsis.circle.fill" : "ellipsis")
+        .font(.system(size: MobileMetrics.symbol, weight: .medium)).mobileControlTarget()
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
+    .accessibilityLabel("Document actions")
+    .accessibilityValue(doc.isHTML && internetAllowed ? "Internet resources allowed" : "")
+    .disabled(preparing != nil)
+  }
+  #endif
+
   /// Keep the title flexible while the navigation and action groups retain their touch targets.
   private func readerBar(_ doc: ReadDocument, session: any ViewerSession,
                          actions: Contributions<FileActionContribution>, host: MobileActionHost) -> some View {
     let control = Self.barControl(doc)
-    let segmented = control == .sourceSwitch && pad && !split && layout.segmentedSource && typeSize <= .xLarge
+    let compact = split || layout.compactTools || typeSize.isAccessibilitySize
+    let segmented = control == .sourceSwitch && pad && !compact && layout.segmentedSource && typeSize <= .xLarge
     return MobileGlassGroup {
       HStack(spacing: 8) {
         if let inset = controls?.leadingInset, inset > 0 {
@@ -413,10 +579,16 @@ struct ReaderScreen: View {
         } else {
           let parent = (path as NSString).deletingLastPathComponent
           Button { openFolder(parent) } label: {
-            Text(Self.captionsImage(doc)
-              ? imageCaption(path, position: facts[path]?.position ?? position)
-              : displayPath(parent, home: profiles.value.homeFolders?[profile.id]))
-              .secondaryText().truncationMode(.head).lineLimit(1).mobileControlTarget()
+            VStack(alignment: .leading, spacing: 1) {
+              if sideToolbar {
+                Text(verbatim: (path as NSString).lastPathComponent)
+                  .mobileFont(15, .semibold).truncationMode(.middle)
+              }
+              Text(Self.captionsImage(doc)
+                ? imageCaption(path, position: facts[path]?.position ?? position)
+                : displayPath(parent, home: profiles.value.homeFolders?[profile.id]))
+                .secondaryText().truncationMode(.head)
+            }.lineLimit(1).mobileControlTarget()
           }.accessibilityLabel("Open folder " + parent)
         }
         Spacer(minLength: 0)
@@ -429,7 +601,7 @@ struct ReaderScreen: View {
           }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }
         HStack(spacing: 0) {
-          if control == .pin {
+          if control == .pin && !compact {
             PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host) { action, context in
               IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
                 action.start(context)
@@ -448,38 +620,54 @@ struct ReaderScreen: View {
           } else if session.outline != nil && control != .pin {
             IconButton(label: "On this page", symbol: "list.bullet", circle: false) { outline = true }
               .sheet(isPresented: $outline) {
-                outlineView(doc)
-                  .padding(.top, 8)
-                  .presentationDetents([.fraction(0.68), .large])
-                  .presentationDragIndicator(.visible)
+                outlineSheet(doc)
               }
           }
-          if control == .sourceSwitch, !segmented, !split, let toggle = session.sourceToggle {
+          if control == .sourceSwitch, !segmented, !compact, let toggle = session.sourceToggle {
             let source = toggle.showsSource
             IconButton(label: source ? "Show rendered" : "Show source",
                        symbol: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right", circle: false) {
               toggle.setShowsSource(!source)
             }.foregroundStyle(source ? MobileAccent.link : HouseColor.ink)
           }
-          if let controls, controls.canSplit, !split {
+          if let controls, controls.canSplit, !compact {
             IconButton(label: "Open beside reader", symbol: "rectangle.split.2x1", circle: false,
                        action: controls.split)
           }
           if Self.takesPageTools(doc) { CommentsButton(comments: comments) }
           #if os(iOS)
             Menu {
+              if compact {
+                if let toggle = session.sourceToggle {
+                  Button(toggle.showsSource ? "Show rendered" : "Show source",
+                         systemImage: toggle.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right") {
+                    toggle.setShowsSource(!toggle.showsSource)
+                  }
+                }
+                if let controls, controls.canSplit, !split {
+                  Button("Open beside reader", systemImage: "rectangle.split.2x1", action: controls.split)
+                }
+                if control == .pin {
+                  PlacedFileActions(registry: actions, place: .viewerBar(order: 0), host: host, content: menuItem)
+                }
+                PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host, content: menuItem)
+              }
+              internetAction(doc)
               PlacedFileActions(registry: actions, place: .viewerMenu(order: 0, separatorBefore: false),
                                 host: host, content: menuItem)
             } label: {
-              Glyph("ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+              Glyph("ellipsis").font(.system(size: MobileMetrics.symbol, weight: .medium)).mobileControlTarget()
             }
+            .menuIndicator(.hidden).tint(HouseColor.ink)
             .accessibilityLabel("Document actions").disabled(preparing != nil)
           #else
             Glyph("ellipsis").frame(width: 44, height: 44)
           #endif
-          PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
-            IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
-              action.start(context)
+          if !compact {
+            PlacedFileActions(registry: actions, place: .viewerBarEnd(order: 0), host: host) { action, context in
+              IconButton(label: action.title(context), symbol: action.symbol?(context) ?? "", circle: false) {
+                action.start(context)
+              }
             }
           }
         }.buttonStyle(.plain).mobileGlassSurface(in: Capsule())
@@ -490,7 +678,7 @@ struct ReaderScreen: View {
       ReaderKeyPresses(registry: actions, host: host, route: route)
     }
     .padding(.leading, pad ? 12 : 18)
-    .padding(.trailing, split && controls == nil ? 54 : 12)
+    .padding(.trailing, split && controls == nil ? 64 : 12)
     .padding(.bottom, 5)
   }
 
@@ -541,7 +729,7 @@ struct ReaderScreen: View {
           if snapshot {
             Text(find.query).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
           } else {
-            TextField("Find in document", text: $find.query)
+            TextField(mobile: "Find in document", text: $find.query)
               .focused($findFocused).onSubmit { find.step(1) }
           }
           if !find.query.isEmpty && !find.searching {
@@ -555,9 +743,7 @@ struct ReaderScreen: View {
               action.start(context)
             }.actionShortcut(Self.shortcut(action, context)).disabled(!action.isEnabled(context))
           }
-          Button { find.close() } label: {
-            Text("Done").mobileFont(15, .semibold).padding(.horizontal, 12).mobileControlTarget()
-          }.foregroundStyle(MobileAccent.link)
+          IconButton(label: "Close Find", symbol: "xmark", circle: false) { find.close() }
         }.buttonStyle(.plain).mobileGlassSurface(in: Capsule())
       }
     }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 5)
@@ -575,7 +761,15 @@ struct ReaderScreen: View {
 
   /// An action as a menu item, with its shortcut where the item takes it, such as ⌘F for Find in Document.
   func menuItem(_ action: FileActionContribution, _ context: FileActionContext) -> some View {
-    Button(action.title(context)) { action.start(context) }
+    Button {
+      action.start(context)
+    } label: {
+      if let symbol = action.symbol?(context) {
+        Label(action.title(context), systemImage: symbol)
+      } else {
+        Text(action.title(context))
+      }
+    }
       .actionShortcut(Self.shortcut(action, context))
       .disabled(!action.isEnabled(context))
   }

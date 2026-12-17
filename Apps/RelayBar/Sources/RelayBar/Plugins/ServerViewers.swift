@@ -9,6 +9,11 @@ import SwiftUI
 
 /// The only socket a viewer may open on this Mac is the running rule's loopback listener.
 extension ForwardingRule {
+    var targetsSSHHost: Bool {
+        guard let tcp = destination?.tcp else { return false }
+        return ["localhost", "127.0.0.1", "::1"].contains(SSHForwardingFormat.unbracket(tcp.host).lowercased())
+    }
+
     var viewerEndpoint: NWEndpoint? {
         guard kind == .local, listen.kind == .tcp, let tcp = listen.tcp, !tcp.exposesBeyondLoopback,
               let port = UInt16(exactly: tcp.port), port > 0, let service = NWEndpoint.Port(rawValue: port)
@@ -20,9 +25,7 @@ extension ForwardingRule {
     func viewerConnection(host: String, startsTunnel: Bool = false,
                           prepare: @escaping @Sendable () async throws -> Void = {}) -> ServerConnection? {
         guard let endpoint = viewerEndpoint, case .hostPort(_, let port) = endpoint else { return nil }
-        let target = destination?.tcp.map { SSHForwardingFormat.unbracket($0.host).lowercased() } ?? ""
-        let onSSHHost = ["localhost", "127.0.0.1", "::1"].contains(target)
-        let username = onSSHHost ? host.firstIndex(of: "@").map { String(host[..<$0]) } : nil
+        let username = targetsSSHHost ? host.firstIndex(of: "@").map { String(host[..<$0]) } : nil
         return ServerConnection(host: host, fixedPort: port.rawValue, forwardedTo: destination?.displayText,
                                 suggestedUsername: username, startsTunnelOnConnect: startsTunnel) { _, use in
             try await prepare()
@@ -237,6 +240,9 @@ final class ForwardDesktops: ScreenSource {
             guard let self, self.current == current else { return }
             macUserByRoute[current.id] = mac
             context.defaults.set(macUserByRoute, forKey: loginKey)
+        }, microphone: { [weak store] user in
+            AnyView(ScreenMicButton(host: current.tunnel.sshHost, user: user,
+                localToHost: current.rule.targetsSSHHost, socket: { [weak store] in store?.screenSocket(for: current) }))
         }, edit: { [weak self] in self?.edit(current) })
         let loginStore = viewer.hasMacLogin ? makeLogins(current, store) : nil
         return AnyView(viewer.render(connection).environment(\.screenLogin, info)

@@ -17,7 +17,11 @@
     <key>CFBundleShortVersionString</key>
     <string>2.0.1</string>
     <key>CFBundleVersion</key>
-    <string>79</string>
+    <string>80</string>
+    <key>RelayBarMicrophoneProtocol</key>
+    <integer>1</integer>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Screen sends your microphone to the connected Mac over SSH only when you start microphone forwarding.</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSApplicationCategoryType</key>

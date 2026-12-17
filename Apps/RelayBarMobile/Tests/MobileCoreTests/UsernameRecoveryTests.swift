@@ -106,3 +106,18 @@ import Testing
   #expect(pins.value[other.id.uuidString] == nil)
   #expect(profiles.value.hosts == [old, new])
 }
+
+@Test func folderInHostAddressIsOnlyAnInitialLocation() throws {
+  let target = try HostEndpoint("  alex@studio:2222:/Shared Files/a@b:c  ")
+  #expect(target.account == "alex" && target.address == "studio:2222")
+  #expect(target.folder == "/Shared Files/a@b:c")
+  let host = Profile(host: "studio", account: "alex", port: 2222)
+  #expect(target.matches(host))
+  #expect(HostEndpoint(host, folder: target.folder).folder == target.folder)
+  #expect(HostEndpoint(host).folder == nil)
+  #expect(try HostEndpoint("studio:/").folder == "/")
+  #expect(try HostEndpoint("ssh -p 2222 alex@studio").folder == nil)
+  for invalid in ["https://studio", "alice@:/tmp", "studio/home", "studio:/tmp\nother", "ssh studio:/tmp"] {
+    #expect(throws: (any Error).self) { try HostEndpoint(invalid) }
+  }
+}

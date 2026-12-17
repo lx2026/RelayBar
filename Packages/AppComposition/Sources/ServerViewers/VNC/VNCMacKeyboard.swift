@@ -2,6 +2,40 @@
 import AppKit
 
 extension VNCSurface.MouseSurface: @MainActor NSTextInputClient {
+    func handleShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let keyboard = pointer.keyboard
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if keyboard.capture.active, event.keyCode == 53, flags == [.control, .option] {
+            keyboard.capture.release()
+            return true
+        }
+        guard flags.contains(.control) || (keyboard.capture.active && flags.contains(.command)) else {
+            return false
+        }
+        // Control-Space can arrive as NUL. Map the physical key before local text input.
+        let symbol: UInt32
+        if event.keyCode == 49 { symbol = 0x20 }
+        else if event.keyCode == 48 { symbol = VNCKey.tab.rawValue }
+        else if keyboard.capture.active, flags.contains(.command) {
+            guard event.keyCode != 53 else { return false }
+            if handleCommand(event) { return true }
+            if let key = navigation(event.keyCode) { symbol = key.rawValue }
+            else if let letter = event.charactersIgnoringModifiers?.lowercased().unicodeScalars.first,
+                    (32...126).contains(letter.value) { symbol = letter.value }
+            else { return false }
+        } else {
+            return false
+        }
+        var modifiers: [VNCKey] = []
+        if flags.contains(.control) { modifiers.append(.control) }
+        if flags.contains(.command) { modifiers.append(.command) }
+        if flags.contains(.option) { modifiers.append(keyboard.macShortcuts ? .macOption : .alt) }
+        if flags.contains(.shift) { modifiers.append(.shift) }
+        keyboard.press(symbol, modifiers: modifiers)
+        return true
+    }
+
     func handleCommand(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags
         guard flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
@@ -9,12 +43,8 @@ extension VNCSurface.MouseSurface: @MainActor NSTextInputClient {
         return pointer.keyboard.command(text, shift: flags.contains(.shift))
     }
 
-    func handleKey(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags
-        var modifiers: [VNCKey] = []
-        if flags.contains(.control) { modifiers.append(.control) }
-        if flags.contains(.shift) { modifiers.append(.shift) }
-        let navigation: VNCKey? = switch event.keyCode {
+    private func navigation(_ code: UInt16) -> VNCKey? {
+        switch code {
         case 36, 76: .enter
         case 48: .tab
         case 51: .backspace
@@ -30,15 +60,21 @@ extension VNCSurface.MouseSurface: @MainActor NSTextInputClient {
         case 126: .up
         default: nil
         }
-        if let navigation {
-            if flags.contains(.option) { modifiers.append(.alt) }
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags
+        var modifiers: [VNCKey] = []
+        if flags.contains(.control) { modifiers.append(.control) }
+        if flags.contains(.shift) { modifiers.append(.shift) }
+        if flags.contains(.option) { modifiers.append(pointer.keyboard.macShortcuts ? .macOption : .alt) }
+        if let navigation = navigation(event.keyCode) {
             pointer.keyboard.press(navigation.rawValue, modifiers: modifiers)
         } else if let code = event.specialKey?.rawValue, (0xf704...0xf71b).contains(code) {
             pointer.keyboard.press(0xffbe + UInt32(code - 0xf704), modifiers: modifiers)
         } else if flags.contains(.control),
                   let scalar = event.charactersIgnoringModifiers?.lowercased().unicodeScalars.first,
                   let key = VNCKey.symbol(scalar) {
-            if flags.contains(.option) { modifiers.append(.alt) }
             pointer.keyboard.press(key, modifiers: modifiers)
         } else {
             return false
@@ -47,7 +83,7 @@ extension VNCSurface.MouseSurface: @MainActor NSTextInputClient {
     }
 
     // Let the local input method compose accented and non-Latin text. Only the
-    // committed string leaves the window. No key monitor is installed.
+    // committed string leaves the window. Capture handles shortcuts separately.
     func insertText(_ string: Any, replacementRange: NSRange) {
         unmarkText()
         guard window?.firstResponder === self else { return }

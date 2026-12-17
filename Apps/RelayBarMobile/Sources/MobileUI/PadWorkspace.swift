@@ -193,7 +193,6 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
         if pinned {
           HStack(spacing: 0) {
             sidebar(floating: false, canSplit: split.canSplit)
-            Divider()
             if split.followsFold && split.axis == .horizontal { Color.clear.frame(width: split.gap) }
           }
           .frame(width: inset)
@@ -215,37 +214,34 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           let bounds = split.drawerBounds(in: size, accessible: typeSize.isAccessibilitySize)
           sidebar(floating: true, canSplit: split.canSplit)
             .frame(width: bounds.width, alignment: .leading)
-            .mobileGlassSurface(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .frame(maxHeight: bounds.height, alignment: .topLeading)
             .padding(10)
             .accessibilityAction(.escape) { dismissSidebar() }
             .transition(Motion.reducesMotion ? Motion.appearing : .move(edge: .leading))
         }
       }
+      .environment(\.workspaceSidebarVisible, pinned)
+      .modifier(WorkspaceToolbar(workspace: workspace, route: selection.treeSelection, sidebarVisible: pinned))
       .animation(Motion.movement(), value: pinned)
       .animation(Motion.movement(), value: floating)
       .animation(Motion.movement(), value: selection.beside != nil)
       .onChange(of: pinnedWidth != nil) { floatingSidebar = false }
     }
     .background(HouseColor.paper)
-    // The native presentation keeps the reader's WebKit accessibility tree
-    // and gestures out of the way while the port field has focus.
-    #if os(iOS)
-    .fullScreenCover(item: $websitePicker) { mode in
-      Color.clear.entryPanel(shown: true, height: pickerHeight, cancel: { websitePicker = nil }) {
-        picker(mode)
-      }.presentationBackground(.clear)
+    // A website can appear in both the sidebar and the picker. Only the
+    // foreground copy should be available to VoiceOver until the sheet closes.
+    .accessibilityHidden(websitePicker != nil)
+    .sheet(item: $websitePicker) { mode in
+      NavigationStack { picker(mode) }
     }
-    #else
-    .sheet(item: $websitePicker, content: picker)
-    #endif
     .onChange(of: selection.primary) {
       focused = false
       dismissSidebar()
     }
     .background {
-      Button("Open location", action: workspace.showLocation)
-        .keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true)
+      Button(action: workspace.showLocation) { Color.clear.frame(width: 1, height: 1) }
+        .keyboardShortcut("k", modifiers: .command).accessibilityLabel("Open location")
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
   }
 
@@ -254,12 +250,6 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       websitePicker = nil
       service(address, mode == .beside)
     }
-  }
-
-  private var pickerHeight: CGFloat {
-    if typeSize.isAccessibilitySize { return .infinity }
-    let count = workspace.serviceList.count
-    return count == 0 ? 314 : 366 + CGFloat(min(5, count)) * 58
   }
 
   /// A drawer keeps both pages readable in a split, and never squeezes a single
@@ -296,6 +286,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
         .simultaneousGesture(TapGesture().onEnded {
           if paired && selection.selectedBeside == true { selection.selectedBeside = false }
         })
+        .accessibilityElement(children: .contain)
       if paired {
         if split.adjustable {
           divider(split).zIndex(1)
@@ -317,6 +308,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           .overlay(alignment: .topTrailing) {
             if selection.beside?.kind != "service" {
               IconButton(label: "Close second page", symbol: "xmark") { selection.closeBeside() }
+                .padding(.trailing, 12).padding(.top, 6)
             }
           }
           .opacity(panes == .primary ? 0 : 1)
@@ -361,16 +353,26 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
 
   private func dismissSidebar() { floatingSidebar = false }
 
+  private var sidebarShape: RoundedRectangle {
+    RoundedRectangle(cornerRadius: workspace.sideToolbar ? HomeEdges.sidebar : 28, style: .continuous)
+  }
+
   @ViewBuilder private func sidebar(floating: Bool, canSplit: Bool) -> some View {
     let list = navigation(floating: floating, canSplit: canSplit)
-    if floating {
-      ViewThatFits(in: .vertical) {
-        list.fixedSize(horizontal: false, vertical: true)
-        ScrollView { list }
+    Group {
+      if floating {
+        ViewThatFits(in: .vertical) {
+          list.fixedSize(horizontal: false, vertical: true)
+          ScrollView { list }
+        }
+      } else {
+        PageScroll { list.padding(.vertical, 10) }
       }
-    } else {
-      PageScroll { list }.background(HouseColor.panel)
     }
+    .clipShape(sidebarShape).contentShape(sidebarShape)
+    .mobileGlassSurface(in: sidebarShape)
+    .padding(.horizontal, floating ? 0 : 8)
+    .padding(.vertical, !floating && workspace.sideToolbar ? 10 : 0)
   }
 
   private func navigation(floating: Bool, canSplit: Bool) -> some View {
@@ -379,31 +381,36 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     return VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 4) {
         Button(action: workspace.hosts) {
-          HStack(spacing: 9) {
-            StatusMark(state: workspace.state)
-            VStack(alignment: .leading, spacing: 2) {
-              let profile = workspace.profile
-              Text(profile.host.replacingOccurrences(of: ".", with: ".\u{200B}"))
-                .mobileFont(16, .semibold).lineLimit(2).truncationMode(.middle)
-              Text(profile.account + " · " + workspace.state.label).secondaryText().lineLimit(2)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Glyph("chevron.down").font(.caption.weight(.medium)).foregroundStyle(HouseColor.muted)
-          }.frame(minHeight: 44).contentShape(Rectangle())
-        }.accessibilityLabel("Switch host").accessibilityValue(workspace.profile.account + "@" + workspace.profile.host)
-        if floating {
+          sidebarHost.frame(minHeight: 44).contentShape(Rectangle())
+        }.accessibilityLabel("Switch host")
+          .accessibilityValue(workspace.profile.account + "@" + workspace.profile.host + ", " + workspace.state.label)
+        if workspace.sideToolbar && !floating {
+          IconButton(label: "Hide sidebar", symbol: "sidebar.left", circle: false) {
+            selection.sidebarVisible = false
+          }
+        } else if floating {
           IconButton(label: "Hide sidebar", symbol: "xmark", circle: false, action: dismissSidebar)
         }
       }.padding(.leading, 10).padding(.trailing, floating ? 0 : 10)
       Hairline().padding(.vertical, 6)
       Button {
-        selection.select(.init(kind: "start", path: ""), beside: false)
+        if workspace.sideToolbar, selection.beside == nil, let current = selection.primary,
+          ["document", "folder"].contains(current.kind) {
+          workspace.presentHome()
+        } else {
+          selection.select(.init(kind: "start", path: ""), beside: false)
+        }
         dismissSidebar()
       } label: {
-        sidebarLabel("Start", "safari", selected: selection.treeSelection == nil)
+        sidebarLabel(workspace.sideToolbar ? "Home" : "Start", workspace.sideToolbar ? "house" : "safari", selected: selection.treeSelection == nil || workspace.showingHome)
+      }
+      if !workspace.sideToolbar && selection.treeSelection != nil {
+        workspace.serverViewers(placement: .sidebar, beforeOpen: dismissSidebar)
       }
       if places.count > 1 { sectionTitle("Places") }
       ForEach(places, id: \.self) { root in
-        PlaceRow(workspace: workspace, path: root, selected: selection.markedFolder, roots: places) {
+        PlaceRow(workspace: workspace, path: root, selected: workspace.showingHome ? nil : selection.markedFolder, roots: places) {
+          workspace.dismissHome()
           pick(.folder($0), false)
           dismissSidebar()
         }
@@ -415,7 +422,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           dismissSidebar()
         } label: {
           WebsiteRow(address: address, title: workspace.websiteTitle(address))
-            .background(isSelected(address) ? HouseColor.fill : Color.clear, in: Capsule())
+            .modifier(SidebarSelection(selected: isSelected(address)))
         }.contextMenu {
           if canSplit && selection.primary != nil {
             Button("Open beside reader") {
@@ -431,14 +438,32 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       } label: {
         actionLabel("Open a website", "plus")
       }
-      Hairline().padding(.vertical, 6)
-      Button {
-        dismissSidebar()
-        workspace.settings()
-      } label: {
-        actionLabel("Settings", "gearshape")
+      if !workspace.sideToolbar || !floating {
+        Hairline().padding(.vertical, 6)
+        Button {
+          dismissSidebar()
+          workspace.settings()
+        } label: {
+          actionLabel("Settings", "gearshape")
+        }
       }
-    }.padding(12)
+    }.padding(.horizontal, 12).padding(.bottom, 12).padding(.top, floating ? 12 : 0)
+  }
+
+  @ViewBuilder private var sidebarHost: some View {
+    if typeSize.isAccessibilitySize {
+      StackedHostLabel(workspace: workspace).font(.callout.weight(.semibold))
+    } else {
+      HStack(spacing: 8) {
+        RelayMark(size: 26).frame(width: 20)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(workspace.homeHost.replacingOccurrences(of: ".", with: ".\u{200B}"))
+            .font(.callout.weight(.semibold)).lineLimit(2).truncationMode(.middle)
+          HostStatusLine(workspace: workspace)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        Glyph("chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(HouseColor.muted)
+      }
+    }
   }
 
   private func sectionTitle(_ title: String) -> some View {
@@ -447,7 +472,10 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
   }
 
   private func actionLabel(_ name: String, _ symbol: String) -> some View {
-    Label(name, systemImage: symbol).mobileFont(15).padding(.leading, 10)
+    HStack(spacing: 8) {
+      Glyph(symbol).font(.system(size: MobileMetrics.symbol)).frame(width: 20)
+      Text(name)
+    }.font(.subheadline).padding(.leading, 10)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
   }
 
@@ -469,12 +497,17 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     return paths
   }
 
-  /// A lone reader has its own top bar, so the sidebar button shares that bar instead of taking a row.
+  /// In the horizontal layout the sidebar control shares the page's own header.
   private var readerOwnsBar: Bool {
     ["document", "image", "folder", "service"].contains(selection.primary?.kind ?? "")
   }
   private func primaryPane(showSidebar: Bool, canPin: Bool, canSplit: Bool) -> some View {
-    primary().environment(\.padReader, true)
+    func toggleSidebar() {
+      focused = false
+      if canPin { selection.sidebarVisible = !showSidebar }
+      else { floatingSidebar = !showSidebar }
+    }
+    let page = primary().environment(\.padReader, true)
       .environment(\.readerFocused, focused)
       .environment(
         \.readerControls,
@@ -485,39 +518,87 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           open: { pick(.document($0), false) },
           split: {
             websitePicker = .beside
-          }, focus: { focused.toggle() }, leadingInset: readerOwnsBar ? 44 : 0, canSplit: canSplit)
+          }, focus: { focused.toggle() }, leadingInset: readerOwnsBar && !workspace.sideToolbar ? 44 : 0,
+          canSplit: canSplit)
       )
-      .padding(.top, readerOwnsBar ? 0 : 44)
-      .overlay(alignment: .topLeading) {
-        HStack(spacing: 12) {
-          IconButton(
-            label: showSidebar ? "Hide sidebar" : "Show sidebar", symbol: "sidebar.left"
-          ) {
-            focused = false
-            if canPin { selection.sidebarVisible = !showSidebar }
-            else { floatingSidebar = !showSidebar }
-          }
-          if selection.primary == nil {
-            Text("Start").mobileFont(22, .bold).lineLimit(1).layoutPriority(1)
-            Spacer(minLength: 0)
-            workspace.serverViewers
-          }
-        }.padding(.horizontal, 12)
+      #if os(iOS)
+      .toolbar {
+        if #available(iOS 27.1, *), workspace.sideToolbar, !showSidebar, !workspace.searchingReader {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("Show sidebar", systemImage: "sidebar.left", action: toggleSidebar)
+          }.axisBehavior(.verticalPreferred)
+        }
       }
+      #endif
+    let sidebarButton = IconButton(label: showSidebar ? "Hide sidebar" : "Show sidebar",
+                                   symbol: "sidebar.left", action: toggleSidebar)
+    // The Start header grows with Dynamic Type. Readers reserve their own slot for the same button.
+    return VStack(spacing: 0) {
+      if !workspace.sideToolbar && !readerOwnsBar {
+        HStack(spacing: 12) {
+          sidebarButton
+          if selection.primary == nil {
+            if showSidebar {
+              Text("Start").font(.title2.bold()).lineLimit(1)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("start.title")
+            } else {
+              Button(action: workspace.hosts) {
+                HStack(spacing: 6) {
+                  RelayMark(size: 25)
+                  Text(workspace.homeHost).font(.title3.bold()).lineLimit(1).truncationMode(.middle)
+                  StatusMark(state: workspace.state)
+                  Glyph("chevron.down").font(.caption.weight(.semibold))
+                }.frame(minHeight: 44).contentShape(Rectangle())
+              }.accessibilityLabel("Switch host")
+                .accessibilityValue([workspace.profile.host, workspace.profile.account, workspace.state.label]
+                  .joined(separator: ", "))
+                .layoutPriority(1)
+            }
+            Spacer(minLength: 0)
+            workspace.serverViewers()
+          }
+        }.padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      page.overlay(alignment: .topLeading) {
+        if !workspace.sideToolbar && readerOwnsBar { sidebarButton.padding(.horizontal, 12) }
+      }
+    }
+  }
+}
+
+private struct SidebarSelection: ViewModifier {
+  let selected: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  func body(content: Content) -> some View {
+    content.padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
+      .background(selected ? HouseColor.fill : Color.clear,
+                  in: RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 16 : 22, style: .continuous))
+      .animation(Motion.fade(Motion.state), value: selected)
+      .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
 private struct WebsiteRow: View {
   let address: ServiceAddress
   let title: String
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
+    let stacked = typeSize >= .xxLarge
+    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+      : AnyLayout(HStackLayout(spacing: 8))
     HStack(spacing: 10) {
       LibraryIcon("globe", size: 19)
-      Text(title).mobileFont(15).lineLimit(2)
-      Spacer(minLength: 0)
-      Text(verbatim: ":" + String(address.port)).font(.caption.monospaced()).foregroundStyle(HouseColor.muted)
-    }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+      layout {
+        Text(title).font(.subheadline).lineLimit(stacked ? nil : 2)
+        if !stacked { Spacer(minLength: 0) }
+        Text(verbatim: ":" + String(address.port)).font(.caption.monospaced()).foregroundStyle(HouseColor.muted)
+          .lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
+      }
+    }.padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .multilineTextAlignment(.leading).contentShape(Rectangle())
   }
 }
 
@@ -545,53 +626,57 @@ private struct WebsitePicker: View {
     let valid = address != nil
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
-        HStack {
-          Text(mode == .beside ? "Open beside reader" : "Open a website").mobileFont(22, .bold)
-            .accessibilityAddTraits(.isHeader)
-          Spacer(minLength: 0)
-          IconButton(label: "Cancel", symbol: "xmark", circle: false, action: cancel)
-        }
-        Text(workspace.profile.host).mobileFont(15).foregroundStyle(HouseColor.muted)
-        HStack {
-          Glyph("network").foregroundStyle(HouseColor.muted)
-          TextField("Port", text: $input).mobileField().focused($enteringPort)
-            .frame(minHeight: 48).contentShape(Rectangle()).onTapGesture { enteringPort = true }
+        Text(workspace.profile.host).font(.subheadline).foregroundStyle(HouseColor.muted)
+        MobileFieldRow("Port") {
+          TextField(mobile: "Website port", text: $input, hint: "e.g. 6006").mobilePortField(.go)
+            .focused($enteringPort).frame(minHeight: 48)
+            .contentShape(Rectangle()).onTapGesture { enteringPort = true }
             .accessibilityLabel("Website port").onSubmit(submit)
-            #if os(iOS)
-            .keyboardType(.asciiCapableNumberPad)
-            #endif
-          IconButton(label: "Clear port", symbol: "xmark.circle.fill", circle: false) {
-            input = ""
-            enteringPort = true
-          }.foregroundStyle(HouseColor.muted).opacity(input.isEmpty ? 0 : 1)
-            .disabled(input.isEmpty).accessibilityHidden(input.isEmpty)
-        }.padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52).card()
+          if !input.isEmpty {
+            IconButton(label: "Clear port", symbol: "xmark.circle.fill", circle: false) {
+              input = ""
+              enteringPort = true
+            }.foregroundStyle(HouseColor.muted)
+          }
+        }.padding(.leading, MobileMetrics.inset).padding(.trailing, 4)
+          .mobileInputCard(focused: enteringPort)
         Text("Enter a port from 1 to 65535.").mobileFont(14)
           .foregroundStyle(!input.isEmpty && !valid ? HouseColor.failure : HouseColor.muted)
-        MainButton(title: "Open", action: submit).disabled(!valid).opacity(valid ? 1 : 0.45)
+        MobilePrimaryButton(title: "Open", action: submit).disabled(!valid)
         if !websites.isEmpty {
           Text("Websites").secondaryText().padding(.top, 4)
           ForEach(websites, id: \.self) { address in
             Button { open(address) } label: {
               WebsiteRow(address: address, title: workspace.websiteTitle(address))
-            }
+            }.buttonStyle(.plain)
           }
         }
-      }.padding(20).frame(maxWidth: .infinity)
+      }.frame(maxWidth: 484).padding(20).frame(maxWidth: .infinity)
     }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
-      .buttonStyle(.plain)
+      .mobileWorkPane()
+      .background(HouseColor.paper)
+      .navigationTitle(mode == .beside ? "Open beside reader" : "Open a website")
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          MobileCancelButton(action: cancel)
+        }
+      }
       .onAppear { enteringPort = websites.isEmpty }
   }
 }
 
-@MainActor private func sidebarLabel(_ name: String, _ icon: String, selected: Bool) -> some View {
-  Label { Text(name) } icon: { LibraryIcon(icon, size: 19, tint: icon == "safari" ? .primary : nil) }
-    .mobileFont(15).padding(.leading, 10)
+@MainActor func sidebarLabel(_ name: String, _ icon: String, selected: Bool) -> some View {
+  HStack(spacing: 8) {
+    LibraryIcon(icon, size: 19, tint: icon == "safari" ? .primary : nil).frame(width: 20)
+    Text(name)
+  }
+    .font(.subheadline).padding(.leading, 10)
     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     .contentShape(Rectangle())
-    .background(selected ? HouseColor.fill : Color.clear, in: Capsule())
-    .animation(Motion.fade(Motion.state), value: selected)
-    .accessibilityAddTraits(selected ? .isSelected : [])
+    .modifier(SidebarSelection(selected: selected))
 }
 
 /// One place in the sidebar. It is marked while the page shows it or anything inside it.
@@ -610,8 +695,8 @@ private struct PlaceRow: View {
       pick(path)
     } label: {
       sidebarLabel(
-        path == workspace.homePath ? "Home" : (path as NSString).lastPathComponent,
-        path == workspace.homePath ? "house" : "folder", selected: owner == path)
+        path == workspace.homePath ? "Home folder" : (path as NSString).lastPathComponent,
+        path == workspace.homePath && !workspace.sideToolbar ? "house" : "folder", selected: owner == path)
     }
   }
 }
@@ -659,11 +744,17 @@ struct PadStart: View {
     }
   }
   private var sections: some View {
-    VStack(alignment: .leading, spacing: 30) {
+    let shortcutsOnly = workspace.serviceList.isEmpty && workspace.pinned.isEmpty
+    return VStack(alignment: .leading, spacing: 22) {
       if let visit = workspace.visits.first {
-        ReadingCard(visit: visit, home: workspace.homePath) { workspace.push(.recent(visit)) }
+        ReadingCard(
+          visit: visit, home: workspace.homePath, kind: FileKind(visit.path, kinds: workspace.kinds),
+          plugin: workspace.core.missingPlugin(
+            page: visit.pageKind ?? "document", path: visit.path, host: workspace.profile)?.title
+        ) { workspace.push(.recent(visit)) }
       }
-      section("Websites", minimum: 202) {
+      section(shortcutsOnly ? nil : "Websites", minimum: shortcutsOnly ? width / 3 : 180) {
+        if shortcutsOnly { homeFolder }
         ForEach(workspace.serviceList, id: \.self) { address in
           Button {
             workspace.openService(address)
@@ -684,62 +775,110 @@ struct PadStart: View {
           }
         }
         Button(action: workspace.showLocation) {
-          shortcut("Open a port", workspace.profile.host) {
-            Glyph("plus").font(.title3)
+          shortcut("Open a port", "") {
+            Glyph("plus").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           }
         }
       }
       if workspace.visits.count > 1 {
-        section("Recent", minimum: 250) {
-          ForEach(workspace.visits.dropFirst().prefix(6), id: \.path) { visit in
-            Button {
-              workspace.push(.recent(visit))
-            } label: {
-              CanvasCard(
-                title: visit.title, excerpt: visit.excerpt,
-                detail: (visit.path as NSString).deletingLastPathComponent.components(
-                  separatedBy: "/"
-                ).suffix(2).joined(separator: " › ")
-                  + " · " + visit.date.formatted(.relative(presentation: .named)), height: 144,
-                image: workspace.thumbnailLimit > 0
-                  ? facts[visit.path]?.image ?? thumbnails[visit.path] : nil
-              )
-              .task(id: workspace.thumbnailLimit) {
-                if imageFile(visit.path, kinds: workspace.kinds) {
-                  thumbnails[visit.path] = await smallImage(
-                    visit.path, visit.stamp, workspace.readerPort.value, workspace.thumbnailLimit)
-                }
-              }
-            }
-          }
-        }
+        recentFiles
       }
-      section("Places", minimum: 202) {
-        ForEach(
-          ([workspace.homePath].compactMap { $0 }.map { Place(path: $0, directory: true) }
-            + workspace.pinned)
-        ) { place in
-          Button {
-            workspace.choosePlace(place)
-          } label: {
-            let home = place.path == workspace.homePath
-            shortcut(home ? "Home" : (place.path as NSString).lastPathComponent,
-                     displayPath(place.path, home: workspace.homePath)) {
-              LibraryIcon(home ? "house" : place.directory == true ? "folder" : "doc", size: 26)
+      if !shortcutsOnly {
+        section("Places", minimum: 180) {
+          homeFolder
+          ForEach(workspace.pinned) { place in
+            Button {
+              workspace.choosePlace(place)
+            } label: {
+              let path = place.path as NSString
+              shortcut(path.lastPathComponent, displayPath(path.deletingLastPathComponent, home: workspace.homePath)) {
+                LibraryIcon(place.directory == true ? "folder" : "doc", size: 26)
+              }
             }
           }
         }
       }
     }
   }
+
+  // An eager grid keeps the cards in each row the same height when a filename wraps.
+  private var recentFiles: some View {
+    let visits = Array(workspace.visits.dropFirst().prefix(6))
+    let columns = typeSize.isAccessibilitySize ? 1 : min(3, max(1, Int((width - 50) / 260)))
+    return VStack(alignment: .leading, spacing: 8) {
+      Text("Recent").font(.title3.weight(.semibold))
+      Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 12) {
+        ForEach(Array(stride(from: 0, to: visits.count, by: columns)), id: \.self) { start in
+          GridRow {
+            ForEach(0..<columns, id: \.self) { column in
+              if start + column < visits.count {
+                recentFile(visits[start + column])
+              } else {
+                Color.clear.gridCellUnsizedAxes(.vertical)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func recentFile(_ visit: Visit) -> some View {
+    Button {
+      workspace.push(.recent(visit))
+    } label: {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 10) {
+          if workspace.thumbnailLimit > 0,
+            let picture = facts[visit.path]?.image ?? thumbnails[visit.path] {
+            Image(decorative: picture, scale: 1).resizable().scaledToFill()
+              .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 8))
+          } else {
+            LibraryIcon(workspace.kinds.facts(forName: visit.path).listGlyph, size: 26)
+              .frame(width: 32)
+          }
+          VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: visit.title).font(.callout.weight(.semibold))
+              .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+              .fixedSize(horizontal: false, vertical: true)
+            FileLocation(visit, home: workspace.homePath).font(.footnote).foregroundStyle(HouseColor.muted)
+          }
+        }
+        Text(visit.date.formatted(.relative(presentation: .named))).secondaryText()
+          .frame(maxHeight: .infinity, alignment: .bottom)
+      }
+      .multilineTextAlignment(.leading)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .padding(14).card(18).contentShape(Rectangle())
+      .id(visit.path)
+      .task(id: workspace.thumbnailLimit) {
+        if imageFile(visit.path, kinds: workspace.kinds) {
+          thumbnails[visit.path] = await smallImage(
+            visit.path, visit.stamp, workspace.readerPort.value, workspace.thumbnailLimit)
+        }
+      }
+    }
+  }
+
+  private var homeFolder: some View {
+    Button {
+      workspace.choosePlace(nil)
+    } label: {
+      shortcut("Home folder", "") { LibraryIcon("house", size: 26) }
+    }
+  }
+
   private func shortcut<Icon: View>(
     _ title: String, _ detail: String, @ViewBuilder icon: () -> Icon
   ) -> some View {
     HStack(spacing: 12) {
       icon().frame(width: 32)
       VStack(alignment: .leading, spacing: 3) {
-        Text(title).mobileFont(16, .semibold).lineLimit(2)
-        Text(detail).secondaryText().lineLimit(1).truncationMode(.middle)
+        Text(title).font(.callout.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+        if !detail.isEmpty {
+          Text(detail).font(.footnote).foregroundStyle(HouseColor.muted)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.middle)
+        }
       }
       Spacer(minLength: 0)
     }
@@ -749,71 +888,14 @@ struct PadStart: View {
   }
 
   private func section<Content: View>(
-    _ title: String, minimum: CGFloat, @ViewBuilder content: () -> Content
+    _ title: String?, minimum: CGFloat, @ViewBuilder content: () -> Content
   ) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(title).mobileFont(19, .semibold)
+      if let title { Text(title).font(.title3.weight(.semibold)) }
       let column: GridItem.Size = typeSize.isAccessibilitySize
         ? .flexible() : .adaptive(minimum: min(minimum, max(120, width - 64)))
-      LazyVGrid(columns: [GridItem(column, spacing: 14)], spacing: 12, content: content)
+      LazyVGrid(columns: [GridItem(column, spacing: 14, alignment: .top)], spacing: 12, content: content)
     }
-  }
-}
-
-/// The same reading position and action stay visible when a compact window expands.
-struct ReadingCard: View {
-  let visit: Visit
-  let home: String?
-  var plugin: String?
-  let action: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    Button(action: action) {
-      VStack(alignment: .leading, spacing: 10) {
-        Text("Continue reading").secondaryText().fontWeight(.semibold)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(visit.title).mobileFont(25, .bold).lineLimit(2)
-          let path = visit.path as NSString
-          Text(path.lastPathComponent + " · " + displayPath(path.deletingLastPathComponent, home: home))
-            .secondaryText().lineLimit(1).truncationMode(.middle)
-        }
-        if let plugin { Text("Turn on " + plugin).mobileFont(15, .semibold) }
-        if visit.position.heading != nil || !visit.excerpt.isEmpty {
-          VStack(alignment: .leading, spacing: 3) {
-            if let heading = visit.position.heading {
-              Text("At " + heading).mobileFont(15, .semibold).lineLimit(1)
-            }
-            if !visit.excerpt.isEmpty {
-              Text(visit.excerpt).mobileFont(15).foregroundStyle(HouseColor.muted).lineLimit(2)
-            }
-          }.padding(.vertical, 2)
-        }
-        let footer = typeSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-          : AnyLayout(HStackLayout(spacing: 12))
-        footer {
-          HStack(spacing: 5) {
-            Glyph("clock")
-            Text(visit.date.formatted(.relative(presentation: .named)))
-              .accessibilityLabel("Last read " + visit.date.formatted(.relative(presentation: .named)))
-          }.secondaryText()
-          if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-          ContinueAction().layoutPriority(1)
-        }
-      }
-      .multilineTextAlignment(.leading)
-      .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-      .background {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        shape.fill(HouseColor.card)
-          .overlay {
-            shape.fill(LinearGradient(colors: [.clear, MobileAccent.link.opacity(0.11)],
-                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-          }
-      }
-      .contentShape(Rectangle())
-    }.buttonStyle(.plain)
   }
 }
 
@@ -823,7 +905,7 @@ private struct ContinueAction: View {
       Text("Continue")
       Glyph("arrow.forward").font(.callout.weight(.semibold))
     }
-    .mobileFont(16, .semibold).padding(.horizontal, 18).frame(minHeight: 44)
+    .font(.callout.weight(.semibold)).padding(.horizontal, 18).frame(minHeight: 44)
     .mobileGlassSurface(in: Capsule(), interactive: true)
   }
 }
@@ -835,7 +917,7 @@ struct ContinueLine: View {
     Button(action: action) {
       HStack {
         LibraryIcon("doc.text", size: 21)
-        Text(visit.title).mobileFont(15, .semibold).lineLimit(1)
+        Text(visit.title).font(.subheadline.weight(.semibold)).lineLimit(1)
         if let heading = visit.position.heading {
           Text("· " + heading).secondaryText().lineLimit(1)
         }
@@ -843,25 +925,5 @@ struct ContinueLine: View {
         ContinueAction()
       }.padding(8).padding(.leading, 8).card(24)
     }
-  }
-}
-
-struct CanvasCard: View {
-  let title, excerpt, detail: String
-  let height: CGFloat
-  var image: CGImage?
-  var body: some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 8) {
-        Text(title).mobileFont(17, .semibold).lineLimit(2)
-        Text(excerpt).mobileFont(15).foregroundStyle(HouseColor.muted).lineLimit(
-          height > 150 ? 5 : 3)
-        Spacer(minLength: 4)
-        Text(detail).secondaryText().lineLimit(1)
-      }.frame(maxWidth: .infinity, alignment: .leading)
-      if let image {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 70).transition(Motion.appearing)
-      }
-    }.padding(16).frame(minHeight: height).card(20)
   }
 }

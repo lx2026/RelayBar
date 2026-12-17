@@ -1,3 +1,4 @@
+import HouseStyle
 import SwiftUI
 import Testing
 
@@ -7,7 +8,9 @@ import Testing
   let changes = (1...1200).filter { width in
     ReaderLayout(width: CGFloat(width - 1)) != ReaderLayout(width: CGFloat(width))
   }
-  #expect(changes == [390, 420, 740, 880, 1000])
+  #expect(changes == [390, 420, 600, 740, 880, 1000])
+  #expect(ReaderLayout(width: 599).compactTools)
+  #expect(!ReaderLayout(width: 600).compactTools)
 }
 
 @Test func foldingProjectsTheActivePaneWithoutChangingTheSavedSplit() throws {
@@ -103,6 +106,42 @@ import Testing
   #expect(!tiny.canSplit && !tiny.adjustable && tiny.primary(0.5) == 0)
 }
 
+@Test func singlePageControlsFollowTheRailAndAvoidTheKeyboard() {
+  let size = CGSize(width: 884, height: 611)
+  let fold = CGRect(x: 402, y: -60, width: 28, height: 710)
+  let right = MobilePanes(size: size, division: fold)
+  let left = MobilePanes(size: size, division: fold, preferLeft: true)
+  #expect(right.controls == CGRect(x: 430, y: 0, width: 454, height: 611))
+  #expect(left.controls == CGRect(x: 0, y: 0, width: 402, height: 611))
+  #expect(right.opposite == left.controls && left.opposite == right.controls)
+  let table = CGRect(x: -12, y: 277, width: 940, height: 29)
+  for preferLeft in [false, true] {
+    let lower = MobilePanes(size: size, division: table, preferLeft: preferLeft)
+    #expect(lower.controls == CGRect(x: 0, y: 306, width: 884, height: 305))
+    let typing = MobilePanes(size: CGSize(width: 884, height: 464), division: table, preferLeft: preferLeft)
+    #expect(typing.controls == lower.opposite)
+    #expect(typing.opposite == nil)
+  }
+}
+
+@Test func aCollapsedPresentationCannotCreateNegativeOrInfiniteFrames() {
+  for height: CGFloat in [-32, 0, .infinity, .nan] {
+    let panes = MobilePanes(size: CGSize(width: 540, height: height), division: nil)
+    #expect(panes.controls == CGRect(x: 0, y: 0, width: 540, height: 0))
+    #expect(panes.opposite == nil)
+  }
+}
+
+@Test func aSinglePageUsesAllOfAnAlreadySeparatedPane() {
+  let pane = CGSize(width: 402, height: 611)
+  for fold: CGRect? in [nil, .zero, CGRect(x: 402, y: 0, width: 28, height: 611),
+                        CGRect(x: -28, y: 0, width: 28, height: 611)] {
+    let layout = MobilePanes(size: pane, division: fold, preferLeft: true)
+    #expect(layout.controls == CGRect(origin: .zero, size: pane))
+    #expect(layout.opposite == nil)
+  }
+}
+
 @Test func firstConnectionKeepsTheFieldAndActionTogetherAroundTheHinge() throws {
   let size = CGSize(width: 862, height: 633)
   let book = CGRect(x: 411, y: 0, width: 24, height: 633)
@@ -125,6 +164,18 @@ import Testing
   #expect(outer.form.size == cover && outer.art == nil)
   let open = ConnectionLayout(size: size, division: nil, first: true, accessible: false)
   #expect(open.art?.width == 431 && open.form.width == 431)
+}
+
+@Test func keyboardSuggestionBarDoesNotRecenterTwoColumns() throws {
+  let insets = try [1100, 780, 756].map { height in
+    let layout = ConnectionLayout(size: CGSize(width: 834, height: height), division: nil,
+                                  first: true, accessible: false)
+    return try #require(layout.columnInset)
+  }
+  #expect(Set(insets).count == 1)
+  let short = ConnectionLayout(size: CGSize(width: 834, height: 360), division: nil,
+                               first: true, accessible: false)
+  #expect(short.columnInset == 16)
 }
 
 @Test func drawerFitsTheLeadingPaneAndAvoidsTheFold() {

@@ -1,13 +1,33 @@
 import SwiftUI
 
-/// The host app supplies storage only for a verified destination. A viewer never
-/// receives the SSH credentials or a way to read another host's records.
+/// A mobile SSH profile can have both methods on a single port. No secret belongs in the picker.
+public struct SavedScreenLogin: Equatable, Sendable, Identifiable {
+    public let port: UInt16
+    public let account: ScreenAccount
+    public let hasPassword: Bool
+    public var id: String { String(port) + (account.macUser ? ".mac" : ".vnc") }
+
+    public init(port: UInt16, account: ScreenAccount, hasPassword: Bool) {
+        self.port = port
+        self.account = account
+        self.hasPassword = hasPassword
+    }
+}
+
+/// The app supplies storage only for a verified SSH profile. The viewer binds the
+/// port for each attempt before resolving the account inside the open stream.
 @MainActor
 public protocol VNCLoginStore: Sendable {
-    func ports() throws -> [UInt16]
-    func password(for port: UInt16) throws -> String?
-    func remember(port: UInt16, password: String?) throws
-    func forget(port: UInt16) throws
+    func savedLogins() throws -> [SavedScreenLogin]
+    func login(at port: UInt16) -> any ScreenLoginStore
+    func rememberPort(_ port: UInt16) throws
+}
+
+public struct ScreenDraft: Equatable, Sendable {
+    let port: String
+    let macUser: Bool
+    let username: String
+    let remember: Bool
 }
 
 /// A fixed SSH forward has two separate login methods. A nil username means classic VNC.
@@ -28,6 +48,7 @@ public protocol ScreenLoginStore: Sendable {
 }
 
 public extension EnvironmentValues {
+    @Entry var screenDraft: Binding<ScreenDraft?>?
     @Entry var vncLoginStore: (any VNCLoginStore)?
     @Entry var screenLoginStore: (any ScreenLoginStore)?
 }
@@ -55,7 +76,7 @@ struct VNCLoginForm {
         notice = nil
     }
 
-    var password = "" { didSet { filledFromKeychain = false; useSaved = false } }
+    var password = "" { didSet { useSaved = false } }
     private(set) var savedAccount: ScreenAccount?
     private(set) var useSaved = false
 
@@ -84,46 +105,61 @@ struct VNCLoginForm {
             notice = "Couldn’t remove this login from Keychain. Try again."
         }
     }
-    private(set) var filledFromKeychain = false
     var remember = true
-    private(set) var ports: [UInt16] = []
     private(set) var notice: String?
+    private(set) var logins: [SavedScreenLogin] = []
     private var opened = false
 
-    mutating func open(_ store: any VNCLoginStore, retrying: Bool) {
-        password = ""
-        do {
-            ports = try store.ports()
-            if !opened, let last = ports.first { portText = String(last) }
-            opened = true
-            if !retrying { select(portText, store: store) }
-        } catch {
-            ports = []
-            notice = "Couldn’t load saved desktops. Unlock the device and try again."
-        }
+    var draft: ScreenDraft {
+        ScreenDraft(port: portText, macUser: macUser, username: username, remember: remember)
     }
 
-    mutating func select(_ text: String, store: (any VNCLoginStore)?) {
-        portText = text
-        password = ""
+    var selectedLogin: SavedScreenLogin? {
+        logins.first { $0.port == UInt16(portText) && $0.account.macUser == macUser }
+    }
+
+    private mutating func reload(_ store: (any VNCLoginStore)?) {
         notice = nil
-        guard let store, let port = UInt16(text), ports.contains(port) else { return }
-        do {
-            password = try store.password(for: port) ?? ""
-            filledFromKeychain = !password.isEmpty
-            remember = true
-        } catch { notice = "Couldn’t load this password from Keychain." }
+        do { logins = try store?.savedLogins() ?? [] }
+        catch {
+            logins = []
+            notice = "Couldn’t load saved logins. Unlock the device and try again."
+        }
     }
 
-    mutating func forget(_ port: UInt16, store: any VNCLoginStore) {
-        do {
-            try store.forget(port: port)
-            ports.removeAll { $0 == port }
-            password = ""
-            remember = false
-            notice = nil
-        } catch {
-            notice = "Couldn’t remove this login from Keychain. Try again."
-        }
+    /// Keep only nonsecret fields across a trip to Files. Never retry a rejected credential automatically.
+    mutating func openMobile(_ store: (any VNCLoginStore)?, suggestedUser: String,
+                             restoring: ScreenDraft?, retrying: Bool, requiresMacUser: Bool) {
+        let previous = opened ? draft : restoring
+        opened = true
+        reload(store)
+        portText = previous?.port ?? logins.first.map { String($0.port) } ?? "5900"
+        let method = requiresMacUser || (previous?.macUser ?? logins.first?.account.macUser ?? true)
+        let name = previous?.macUser == true ? previous?.username : nil
+        chooseMethod(method, suggestedUser: suggestedUser, username: name, retrying: retrying)
+        if !requiresMacUser, let previous { remember = previous.remember }
+    }
+
+    mutating func selectPort(_ text: String, suggestedUser: String, method: Bool? = nil) {
+        portText = text
+        let matching = logins.first { $0.port == UInt16(text) }
+        chooseMethod(method ?? matching?.account.macUser ?? macUser, suggestedUser: suggestedUser)
+    }
+
+    mutating func chooseMethod(_ enabled: Bool, suggestedUser: String, username previous: String? = nil,
+                               retrying: Bool = false) {
+        password = ""
+        selectMacUser(enabled, suggestedUser: suggestedUser)
+        remember = true
+        let login = selectedLogin
+        savedAccount = login?.hasPassword == true ? login?.account : nil
+        username = enabled ? previous ?? savedAccount?.username ?? suggestedUser : ""
+        useSaved = !retrying && savedAccount == ScreenAccount(username: account)
+    }
+
+    mutating func forgetMobile(_ store: any VNCLoginStore) {
+        guard let port = UInt16(portText), selectedLogin != nil else { return }
+        forgetScreen(store.login(at: port))
+        if notice == nil { reload(store) }
     }
 }

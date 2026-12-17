@@ -18,8 +18,8 @@ struct ApprovalSheet: View {
         case .destination(let destination):
           Text("Open through " + host + "?").font(.title2.bold())
           Text(destination.label).font(.body.monospaced())
-          Button("Allow once") { answer(.once) }
-          Button("Always allow for this host") { answer(.always) }
+          MobilePrimaryButton(title: "Allow once") { answer(.once) }
+          MobileSecondaryButton("Always allow for this host") { answer(.always) }
         case .certificate(let endpoint, let leaf, let previous):
           Text(previous == nil ? "Trust this certificate?" : "Certificate changed").font(
             .title2.bold())
@@ -30,13 +30,14 @@ struct ApprovalSheet: View {
           if let previous {
             Text("Connection refused. Previously trusted fingerprint").secondaryText()
             Text(previous.fingerprint).font(.caption.monospaced())
-            Button("Forget previous certificate") { answer(.forget) }
+            MobileSecondaryButton("Forget previous certificate", role: .destructive) { answer(.forget) }
           } else {
-            Button("Trust this certificate") { answer(.once) }
+            MobileSecondaryButton("Trust this certificate") { answer(.once) }
           }
         }
-        Button("Refuse") { answer(.refuse) }
-      }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        Divider()
+        MobileSecondaryButton("Refuse", role: .cancel) { answer(.refuse) }
+      }.frame(maxWidth: 484, alignment: .leading).padding(20).frame(maxWidth: .infinity)
     }.background(HouseColor.panel)
   }
 }

@@ -24,15 +24,19 @@ public struct ServerConnection: Sendable {
     /// A forward can point beyond the SSH host. Show where a desktop login goes.
     public let forwardedTo: String?
     public let startsTunnelOnConnect: Bool
+    /// The bundled offline desktop has no server login or underlying SSH session.
+    public let isSampleDesktop: Bool
     public let suggestedUsername: String?
     public let open: Open
     public init(host: String, fixedPort: UInt16? = nil, forwardedTo: String? = nil,
-                suggestedUsername: String? = nil, startsTunnelOnConnect: Bool = false, open: @escaping Open) {
+                suggestedUsername: String? = nil, startsTunnelOnConnect: Bool = false,
+                isSampleDesktop: Bool = false, open: @escaping Open) {
         self.host = host
         self.fixedPort = fixedPort
         self.forwardedTo = forwardedTo
         self.suggestedUsername = suggestedUsername
         self.startsTunnelOnConnect = startsTunnelOnConnect
+        self.isSampleDesktop = isSampleDesktop
         self.open = open
     }
 }

@@ -42,6 +42,7 @@ final class TunnelProfileRuntime {
     var hostKey: String? {
         phase == .running && masterProcess?.isRunning == true ? connectedHostKey : nil
     }
+    var screenSocket: URL? { hostKey == nil ? nil : controlSocketURL }
     private var terminatingSSHProcesses: Set<ObjectIdentifier> = []
     private var forceTerminationTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var errorPipe: Pipe?

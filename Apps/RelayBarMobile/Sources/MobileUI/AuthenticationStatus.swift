@@ -1,5 +1,6 @@
 import HouseStyle
 import MobileCore
+import ServerViewers
 import SwiftUI
 
 /// One sheet stays mounted from account entry through host verification and authentication.
@@ -19,9 +20,11 @@ struct ConnectionSheet: View {
   let submitPassword: (String, Bool) -> Void
   let copyKey: () -> Void
   let cancel: () -> Void
+  @Environment(\.renderingGallery) private var gallery
   @State private var username = ""
   @FocusState private var enteringName: Bool
   @State private var password = ""
+  @FocusState private var enteringPassword: Bool
   @State private var remember = false
   @State private var method = "Tailscale SSH"
 
@@ -34,124 +37,130 @@ struct ConnectionSheet: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      PageScroll {
-        VStack(alignment: .leading, spacing: 8) {
-          Text(title).mobileFont(25, .bold)
-          Text(host).mobileFont(16, .medium).foregroundStyle(HouseColor.muted)
-            .fixedSize(horizontal: false, vertical: true)
-          if !error.isEmpty { Text(error).mobileFont(14).foregroundStyle(HouseColor.failure) }
-          if account.isEmpty {
-            Text("Username").secondaryText().padding(.top, 12)
-            HStack(spacing: 4) {
-              TextField("Username", text: $username).mobileField().focused($enteringName)
-                .onAppear {
-                  username = suggestedName
-                  enteringName = true
-                }.onSubmit(submitUsername)
-                .frame(minHeight: 48)
-              IconButton(label: "Clear username", symbol: "xmark.circle.fill", circle: false) {
-                username = ""
-                enteringName = true
-              }.foregroundStyle(HouseColor.muted).opacity(username.isEmpty ? 0 : 1)
-                .disabled(username.isEmpty).accessibilityHidden(username.isEmpty)
-            }.padding(.leading, 14).padding(.trailing, 4).card()
-            if !trimmedName.isEmpty && !validName {
-              Text("Enter just the username, without spaces or the host address.")
-                .mobileFont(14).foregroundStyle(HouseColor.failure)
-            } else if !suggestedName.isEmpty {
-              Text("Signing in as another user keeps saved accounts separate.").secondaryText()
-            } else {
-              Text("Use the name you sign in with on this computer.").secondaryText()
-            }
-          } else {
-            Button(action: edit) {
-              HStack {
-                Glyph("person").foregroundStyle(HouseColor.muted)
-                Text(account).mobileFont(17, .medium)
-                Spacer()
-                Text("Edit").mobileFont(15, .medium).foregroundStyle(MobileAccent.link)
-              }.padding(.horizontal, 14).frame(minHeight: 50).card().contentShape(Rectangle())
-            }.accessibilityLabel("Edit username").accessibilityValue(account).padding(.vertical, 6)
-          }
-          if case .failed(let reason) = state {
-            Text(reason).mobileFont(16).fixedSize(horizontal: false, vertical: true)
-            if let offline {
-              Button("View saved files", action: offline).frame(minHeight: 44).foregroundStyle(MobileAccent.link)
-            }
-          } else if case .trust(let key) = prompt {
-            Text("Check the host key").secondaryText().padding(.top, 16)
-            VStack(alignment: .leading, spacing: 6) {
-              Text(key.algorithm.replacingOccurrences(of: "ssh-", with: "").uppercased()).font(
-                .caption.weight(.semibold)
-              ).foregroundStyle(HouseColor.muted)
-              Text(key.fingerprint).font(.footnote.monospaced()).textSelection(.enabled)
-              Hairline().padding(.vertical, 6)
-              Text("Compare it with the host’s own answer to").secondaryText()
-              Text(
-                "ssh-keygen -lf /etc/ssh/ssh_host_\(key.algorithm.contains("ed25519") ? "ed25519" : "ecdsa")_key.pub"
-              )
-              .font(.footnote.monospaced()).foregroundStyle(HouseColor.muted)
-            }.padding(16).card()
-            Text("Sign in").secondaryText().padding(.top, 16)
-            VStack(spacing: 0) {
-              row("Tailscale SSH", "Signs you in by your tailnet identity. No key or password.")
-              Hairline().padding(.leading, 50)
-              row("Password", "For an ordinary SSH server.")
-              Hairline().padding(.leading, 50)
-              HStack {
-                row(deviceKey, "Made when a host asks for one.")
-                Button("Copy key", action: copyKey).foregroundStyle(MobileAccent.link).padding(
-                  .trailing, 12)
-              }
-            }.card()
-            Text(
-              "RelayBar tries Tailscale SSH first and only asks when the host wants something else."
-            ).secondaryText()
-          } else if prompt == .password {
-            SecureField("Password", text: $password).padding(14).card()
-            Button {
-              remember.toggle()
-            } label: {
-              Label(
-                "Keep on this device", systemImage: remember ? "checkmark.square.fill" : "square"
-              ).frame(minHeight: 44)
-            }
-          } else if !account.isEmpty {
-            HStack(spacing: 10) {
-              ProgressView().controlSize(.small)
-              Text(status).secondaryText()
-            }
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-      }
-      VStack(spacing: 4) {
+    PageScroll {
+      VStack(alignment: .leading, spacing: 8) {
+        if gallery { Text(title).mobileFont(25, .bold) }
+        Text(host).mobileFont(16, .medium).foregroundStyle(HouseColor.muted)
+          .fixedSize(horizontal: false, vertical: true)
+        if !error.isEmpty { Text(error).mobileFont(14).foregroundStyle(HouseColor.failure) }
         if account.isEmpty {
-          MainButton(title: "Check host key", action: submitUsername)
-            .disabled(!validName).opacity(validName ? 1 : 0.48)
-        } else if case .failed = state {
-          MainButton(title: "Try again", action: retry)
+          Text("Username").secondaryText().padding(.top, 12)
+          HStack(spacing: 4) {
+            TextField(mobile: "Username", text: $username).mobileField().focused($enteringName)
+              .onAppear {
+                username = suggestedName
+                enteringName = true
+              }.onSubmit(submitUsername)
+              .frame(minHeight: MobileMetrics.row)
+            IconButton(label: "Clear username", symbol: "xmark.circle.fill", circle: false) {
+              username = ""
+              enteringName = true
+            }.foregroundStyle(HouseColor.muted).opacity(username.isEmpty ? 0 : 1)
+              .disabled(username.isEmpty).accessibilityHidden(username.isEmpty)
+          }.padding(.leading, MobileMetrics.inset).padding(.trailing, 4)
+            .mobileInputCard(focused: enteringName)
+          if !trimmedName.isEmpty && !validName {
+            Text("Enter just the username, without spaces or the host address.")
+              .mobileFont(14).foregroundStyle(HouseColor.failure)
+          } else if !suggestedName.isEmpty {
+            Text("Signing in as another user keeps saved accounts separate.").secondaryText()
+          } else {
+            Text("Use the name you sign in with on this computer.").secondaryText()
+          }
+        } else {
+          Button(action: edit) {
+            HStack {
+              Glyph("person").foregroundStyle(HouseColor.muted)
+              Text(account).mobileFont(17, .medium)
+              Spacer()
+              Text("Edit").mobileFont(15, .medium).foregroundStyle(MobileAccent.link)
+            }.padding(.horizontal, MobileMetrics.inset).frame(minHeight: MobileMetrics.row).card().contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityLabel("Edit username").accessibilityValue(account).padding(.vertical, 6)
         }
-        if case .trust = prompt {
-          MainButton(
-            title: "Trust and connect",
-            action: {
-              trust(
-                method == "Password" ? .password : method == deviceKey ? .key : .automatic
-              )
-            })
-        }
-        if prompt == .password {
-          MainButton(title: "Sign in") {
-            submitPassword(password, remember)
-            password = ""
+        if case .failed(let reason) = state {
+          Text(reason).mobileFont(16).fixedSize(horizontal: false, vertical: true)
+          #if os(iOS)
+          MobileMacSetupLink()
+          #endif
+          if let offline {
+            Button("View saved files", action: offline).frame(minHeight: 44).foregroundStyle(MobileAccent.link)
+          }
+        } else if case .trust(let key) = prompt {
+          Text("Check the host key").secondaryText().padding(.top, 16)
+          VStack(alignment: .leading, spacing: 6) {
+            Text(key.algorithm.replacingOccurrences(of: "ssh-", with: "").uppercased()).font(
+              .caption.weight(.semibold)
+            ).foregroundStyle(HouseColor.muted)
+            Text(key.fingerprint).font(.footnote.monospaced()).textSelection(.enabled)
+            Hairline().padding(.vertical, 6)
+            Text("Compare it with the host’s own answer to").secondaryText()
+            Text(
+              "ssh-keygen -lf /etc/ssh/ssh_host_\(key.algorithm.contains("ed25519") ? "ed25519" : "ecdsa")_key.pub"
+            )
+            .font(.footnote.monospaced()).foregroundStyle(HouseColor.muted)
+          }.padding(16).card()
+          Text("Sign in").secondaryText().padding(.top, 16)
+          VStack(spacing: 0) {
+            row("Tailscale SSH", "Signs you in by your tailnet identity. No key or password.")
+            Hairline().padding(.leading, 50)
+            row("Password", "For an ordinary SSH server.")
+            Hairline().padding(.leading, 50)
+            HStack {
+              row(deviceKey, "Made when a host asks for one.")
+              Button(action: copyKey) { Text("Copy key").mobileControlTarget() }
+                .foregroundStyle(MobileAccent.link).padding(.trailing, 12)
+            }
+          }.card()
+          MobilePrimaryButton(title: "Trust and connect") {
+            trust(method == "Password" ? .password : method == deviceKey ? .key : .automatic)
+          }.padding(.top, 8)
+          if method == "Tailscale SSH" {
+            Text("RelayBar tries Tailscale SSH first and only asks when the host wants something else.")
+              .secondaryText()
+          }
+        } else if prompt == .password {
+          VStack(alignment: .leading, spacing: 0) {
+            SecureField(mobile: "Password", text: $password)
+              .mobileField().focused($enteringPassword).onSubmit(signIn)
+              .onAppear { enteringPassword = true }
+              .frame(minHeight: MobileMetrics.row)
+            Hairline()
+            Toggle("Keep on this device", isOn: $remember)
+              .tint(MobileAccent.link).frame(minHeight: MobileMetrics.row)
+          }.padding(.horizontal, MobileMetrics.inset).mobileInputCard(focused: enteringPassword)
+        } else if !account.isEmpty {
+          HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(status).secondaryText()
           }
         }
-        Button("Cancel", action: cancel).frame(minHeight: 44).foregroundStyle(MobileAccent.link)
-      }.padding(.horizontal, 20).padding(.bottom, 8)
-    }.frame(maxWidth: 560).buttonStyle(.plain).frame(maxWidth: .infinity, maxHeight: .infinity).background(
-      HouseColor.panel
-    ).interactiveDismissDisabled()
+        if account.isEmpty {
+          MobilePrimaryButton(title: "Check host key", action: submitUsername)
+            .disabled(!validName).padding(.top, 8)
+        } else if case .failed = state {
+          MobilePrimaryButton(title: "Try again", action: retry).padding(.top, 8)
+        } else if prompt == .password {
+          MobilePrimaryButton(title: "Sign in", action: signIn).padding(.top, 8)
+        }
+        if gallery { Button("Cancel", action: cancel).mobileControlTarget() }
+      }
+      .frame(maxWidth: 484, alignment: .leading).padding(20)
+      .frame(maxWidth: .infinity)
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollDismissesKeyboard(.interactively)
+    .mobileWorkPane()
+    .background(HouseColor.paper)
+    .navigationTitle(title)
+    #if os(iOS)
+    .navigationBarTitleDisplayMode(.inline)
+    #endif
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        MobileCancelButton(action: cancel)
+      }
+    }
+    .interactiveDismissDisabled()
   }
   private var title: String {
     if account.isEmpty { return suggestedName.isEmpty ? "Sign in" : "Edit username" }
@@ -163,6 +172,13 @@ struct ConnectionSheet: View {
   private func submitUsername() {
     guard validName else { return }
     submitAccount(trimmedName)
+  }
+
+  private func signIn() {
+    guard prompt == .password else { return }
+    enteringPassword = false
+    submitPassword(password, remember)
+    password = ""
   }
 
   private func row(_ name: String, _ detail: String) -> some View {
@@ -177,6 +193,6 @@ struct ConnectionSheet: View {
           Text(detail).secondaryText()
         }.frame(maxWidth: .infinity, alignment: .leading)
       }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 56)
-    }.accessibilityAddTraits(method == name ? .isSelected : [])
+    }.buttonStyle(.plain).accessibilityAddTraits(method == name ? .isSelected : [])
   }
 }

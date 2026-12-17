@@ -82,6 +82,12 @@
     let prefs = core.profiles
     let pool = WebRoutePool()
     let trust = PrivateServiceTrust(profile: profile, port: port, preferences: prefs)
+    // Use the actual Screen address builder. The selected session must reach
+    // the web page as a fragment while the relay sees only the host's loopback port.
+    guard let address = core.dcvClient?.onHost(port: String(port), session: "work-1"),
+      let url = address.url(host: profile.privateName), url.scheme == "https",
+      url.host == profile.privateName, url.port == Int(port), url.query == nil
+    else { throw URLError(.badURL) }
     let window = QuietWindow(size: NSSize(width: 390, height: 600))
     var results = [false, false]
     for revision in 0...1 {
@@ -100,13 +106,13 @@
         }
       }
       do {
-        let url = ServiceAddress(port: port, scheme: "https").url(host: profile.privateName)!
         try await navigation.load(url, in: view)
         let deadline = ContinuousClock.now + .seconds(5)
         while view.title == "Waiting", ContinuousClock.now < deadline {
           try await Task.sleep(for: .milliseconds(25))
         }
-        results[revision] = revision == 0 && prompted && view.title == "Connected"
+        let fragment = try await view.evaluateJavaScript("location.hash") as? String
+        results[revision] = revision == 0 && prompted && view.title == "Connected" && fragment == "#work-1"
         if !results[revision] { print("TLS fixture page: " + (view.title ?? "No title")) }
       } catch {
         results[revision] = revision == 1 && changed

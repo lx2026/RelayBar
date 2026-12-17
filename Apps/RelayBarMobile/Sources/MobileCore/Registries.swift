@@ -24,8 +24,10 @@ package struct PageKind: Identifiable {
   package let render: @MainActor (any WorkspaceViews, String) -> AnyView
 }
 package struct HomeSection: Identifiable {
+  package enum Column { case full, destinations, files }
   package let id: String
   package let order: Int
+  package var column: Column = .full
   package let render: @MainActor (any WorkspaceViews) -> AnyView
 }
 package struct LocationResolver: Identifiable {
@@ -86,9 +88,9 @@ struct BuiltInEntries: Feature {
       try pages.add(.init(id: kind) { view, path in view.reader(path) })
     }
     try sections.add(.init(id: "continue", order: 0) { $0.continueReading() })
-    try sections.add(.init(id: "places", order: 1) { $0.places() })
-    try sections.add(.init(id: "recent", order: 3) { $0.recent() })
-    try sections.add(.init(id: "services", order: 4) { $0.services() })
+    try sections.add(.init(id: "places", order: 1, column: .destinations) { $0.places() })
+    try sections.add(.init(id: "recent", order: 3, column: .files) { $0.recent() })
+    try sections.add(.init(id: "services", order: 4, column: .destinations) { $0.services() })
     try locations.add(
       LocationResolver(id: "host") { input in
         guard !input.isEmpty, UInt16(input) == nil, !input.contains("/"),

@@ -1,25 +1,31 @@
-#if os(macOS)
 import SwiftUI
 
+public extension EnvironmentValues {
+    @Entry var screenSessionActive: Binding<Bool>?
+}
+
+#if os(macOS)
 /// Optional chrome for a stream hosted inside the Mac's Screen window.
 public struct ScreenLogin: Sendable {
     public let name: String
     public let macUser: Bool
     public let chooseLogin: @MainActor @Sendable (Bool) -> Void
+    public let microphone: (@MainActor @Sendable (String?) -> AnyView)?
     public let edit: @MainActor @Sendable () -> Void
 
     public init(name: String, macUser: Bool, chooseLogin: @escaping @MainActor @Sendable (Bool) -> Void,
+                microphone: (@MainActor @Sendable (String?) -> AnyView)? = nil,
                 edit: @escaping @MainActor @Sendable () -> Void) {
         self.name = name
         self.macUser = macUser
         self.chooseLogin = chooseLogin
+        self.microphone = microphone
         self.edit = edit
     }
 }
 
 public extension EnvironmentValues {
     @Entry var screenLogin: ScreenLogin?
-    @Entry var screenSessionActive: Binding<Bool>?
 }
 
 public struct DesktopHeading: View {

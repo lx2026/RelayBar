@@ -1,3 +1,6 @@
+#if os(iOS)
+import HouseStyle
+#endif
 import SwiftUI
 
 struct VNCDisplayMenu: View {
@@ -25,6 +28,8 @@ struct VNCDisplayMenu: View {
             }
             #if os(iOS)
             Button("Gesture Help", systemImage: "questionmark.circle") { help = true }
+            #else
+            Button("Keyboard & Pointer Help", systemImage: "questionmark.circle") { help = true }
             #endif
         } label: {
             Label("Display", systemImage: "rectangle.on.rectangle")
@@ -35,8 +40,13 @@ struct VNCDisplayMenu: View {
         .accessibilityLabel("Display options")
         #if os(iOS)
         .popover(isPresented: $help) {
-            Text("Pinch to zoom and drag to pan in view-only mode. With Control on, tap to click and drag with one finger. Tap with two fingers to right-click or swipe with two fingers to scroll. Show the keyboard to type. The clipboard menu includes text transfer and Mini Keyboard & Trackpad. On the pad, slide to move, tap to click, hold to drag or use two fingers to scroll and right-click.")
+            Text("Pinch to zoom and drag to pan in view-only mode. With Control on, tap to click and drag with one finger. Tap with two fingers to right-click or swipe with two fingers to scroll. Show the keyboard to type. The ••• menu includes Send Shortcut, text transfer and Mini Keyboard & Trackpad. On the pad, slide to move, tap to click, hold to drag or use two fingers to scroll and right-click.")
                 .padding().frame(maxWidth: 290).presentationCompactAdaptation(.popover)
+        }
+        #else
+        .popover(isPresented: $help) {
+            Text("In view-only mode, pinch to zoom and drag to pan. Turn on Control to click, scroll or type. Use ⌘C and ⌘V for text.\n\nChoose ••• → Send Shortcut for keys such as Control-Space. Turn on the keyboard button to send system shortcuts while this desktop has focus. Press ⌃⌥Esc to release.")
+                .padding().frame(width: 290)
         }
         #endif
         .sheet(isPresented: $editing) {
@@ -113,7 +123,13 @@ private struct ResolutionEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    #if os(iOS)
+                    MobileCancelButton { dismiss() }
+                    #else
+                    Button("Cancel") { dismiss() }
+                    #endif
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
                         if let mode { resolution.choose(mode) }

@@ -9,8 +9,26 @@ import Testing
 @testable import MobileUI
 @testable import ServerViewers
 
+@Test func onlyBundledDesktopSkipsLogin() {
+  let forward = ServerConnection(host: "Studio Mac", fixedPort: 5900) { _, _ in
+    Issue.record("Reviewing the destination opened a stream")
+  }
+  #expect(!forward.isSampleDesktop)
+  #expect(ServerConnection.demoDesktop.isSampleDesktop)
+  #expect(ServerConnection.demoDesktop.host == "Sample desktop")
+}
+
+private func macGreeting() throws -> Data {
+  let group = """
+  ///////////JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0/h
+  NW1tUcJF5IW1dmJefsb0TELppjftawv/XLb0Brft7jhr+1qJn6WunyQRfEsf5kkoZlHs5lOB//////////8=
+  """
+  let prime = try #require(Data(base64Encoded: group, options: .ignoreUnknownCharacters))
+  return Data("RFB 003.889\n".utf8) + Data([2, 2, 30, 0, 2, 0, 128]) + prime + Data(count: 127) + Data([2])
+}
+
 /// Send a tap while a second update is pending. An idle desktop sends no more pixels.
-/// A second channel must work after the first viewer exits.
+/// Reopen the same real SSH channel type for two Apple sign-ins after the anonymous session.
 @Test(.timeLimit(.minutes(1))) func serverViewerOverSSH() async throws {
   let fixture = try OpenSSHFixture()
   defer { fixture.cleanup() }
@@ -26,12 +44,12 @@ import Testing
       + Data(count: 20)
     let layout = Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 255, 255, 254, 204, 1, 0, 0, 0])
     let screen = Data([0, 0, 0, 7, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0])
-    let desktop = welcome + layout + screen + Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 12, 34, 56, 0])
+    let pixels = layout + screen + Data([0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 12, 34, 56, 0])
+    let mac = try macGreeting() + welcome.dropFirst(14) + pixels
     let sockets = AsyncStream<NWConnection>.makeStream()
     defer { sockets.continuation.finish() }
     listener.newConnectionHandler = { socket in
       socket.start(queue: .global())
-      socket.send(content: desktop, completion: .idempotent)
       sockets.continuation.yield(socket)
     }
     let port = try await withCheckedThrowingContinuation { (ready: CheckedContinuation<UInt16, Error>) in
@@ -49,12 +67,14 @@ import Testing
       listener.start(queue: .global())
     }
     #expect(MobileComposition.plugins.serverViewers.contains { $0.id == "vnc" })
-    let connection = ServerConnection.mobile(host: "fixture", opener: session)
+    let connection = ServerConnection.mobile(host: "fixture", account: "ssh-user", opener: session)
+    #expect(connection.suggestedUsername == "ssh-user")
     var accepted = sockets.stream.makeAsyncIterator()
-    for _ in 0..<2 {
+    for macUser in [false, true, true] {
       let pointer = await VNCPointer()
       async let viewer: Void = connection.open(port) { stream in
-        try await pointer.run(stream, password: "") { image in
+        try await pointer.run(stream, password: macUser ? "synthetic-long-password" : "",
+                              macUser: macUser ? "local-user" : nil) { image in
           #expect(image.width == 1 && image.height == 1)
           #expect(image.dataProvider?.data as Data? == Data([12, 34, 56, 0]))
           await pointer.setSize(CGSize(width: image.width, height: image.height))
@@ -62,8 +82,11 @@ import Testing
       }
       let socket = try #require(await accepted.next())
       defer { socket.cancel() }
+      socket.send(content: macUser ? mac : welcome + pixels, completion: .idempotent)
       // Banner, authentication, shared flag, pixel format, encodings and three update requests (including layout discovery).
-      let handshake = try await receive(socket, count: 88)
+      let handshake = try await receive(socket, count: 88 + (macUser ? 256 : 0))
+      #expect(handshake.prefix(13) == Data("RFB 003.008\n".utf8) + Data([macUser ? 30 : 1]))
+      #expect(await !pointer.enabled)
       try #require(handshake.suffix(10) == Data([3, 1, 0, 0, 0, 0, 0, 1, 0, 1]))
       let start = ContinuousClock.now
       await MainActor.run {
@@ -83,7 +106,8 @@ import Testing
       let input = try await receive(socket, count: 74)
       let key: (UInt8) -> Data = { Data([4, 1, 0, 0, 0, 0, 0, $0, 4, 0, 0, 0, 0, 0, 0, $0]) }
       let text = key(104) + key(105) + Data([6, 0, 0, 0, 0, 0, 0, 2, 111, 107])
-      let paste = Data([4, 1, 0, 0, 0, 0, 255, 227]) + key(118) + Data([4, 0, 0, 0, 0, 0, 255, 227])
+      let modifier: UInt8 = macUser ? 235 : 227
+      let paste = Data([4, 1, 0, 0, 0, 0, 255, modifier]) + key(118) + Data([4, 0, 0, 0, 0, 0, 255, modifier])
       #expect(input == text + paste)
       // Resize must reach the server while the reader is still waiting on an idle frame.
       await MainActor.run {

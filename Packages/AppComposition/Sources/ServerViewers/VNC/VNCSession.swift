@@ -115,16 +115,10 @@ enum VNCSession {
         }
     }
 
-    #if os(macOS)
-    private static let supportsMacUser = true
-    #else
-    private static let supportsMacUser = false
-    #endif
-
     private static func negotiate(_ input: VNCInput, _ stream: ServerStream, _ password: String,
                                   macUser: String?) async throws -> Bool {
         let greeting = String(decoding: try await input.take(12), as: UTF8.self)
-        let version = supportsMacUser && greeting == "RFB 003.889\n" ? "RFB 003.008\n" : greeting
+        let version = greeting == "RFB 003.889\n" ? "RFB 003.008\n" : greeting
         guard ["RFB 003.003\n", "RFB 003.007\n", "RFB 003.008\n"].contains(version)
         else { throw VNCError.unsupported }
         try await stream.write(Data(version.utf8))
@@ -138,7 +132,7 @@ enum VNCSession {
             if macUser != nil {
                 guard offered.contains(30) else { throw VNCError.macUserUnavailable }
                 authentication = 30
-            } else if supportsMacUser && offered.contains(30), password.isEmpty || !offered.contains(2) {
+            } else if offered.contains(30), password.isEmpty || !offered.contains(2) {
                 throw VNCError.macUserRequired
             } else if offered.contains(2), !password.isEmpty || !offered.contains(1) { authentication = 2 }
             else if offered.contains(1) { authentication = 1 }
@@ -149,13 +143,11 @@ enum VNCSession {
         if authentication == 0 { throw VNCError.rejected }
         if macUser != nil && authentication != 30 { throw VNCError.macUserUnavailable }
         switch authentication {
-        #if os(macOS)
         case 30:
             guard let macUser else { throw VNCError.macUserRequired }
             let reply = try await MacScreenSharing.reply(input, username: macUser, password: password)
             try Task.checkCancellation()
             try await stream.write(reply)
-        #endif
         case 1: break
         case 2:
             let challenge = try await input.take(16)

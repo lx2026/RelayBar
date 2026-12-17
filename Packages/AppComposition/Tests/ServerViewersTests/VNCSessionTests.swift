@@ -33,18 +33,44 @@ private actor Peer {
 }
 
 @MainActor private final class TestLogins: VNCLoginStore {
-    var saved: [(UInt16, String?)] = []
+    var saved: [(SavedScreenLogin, String?)] = []
     var locked = false
-    func ports() -> [UInt16] { saved.map { $0.0 } }
-    func password(for port: UInt16) throws -> String? {
+    var reads = 0
+
+    func savedLogins() throws -> [SavedScreenLogin] {
         if locked { throw VNCError.ended }
-        return saved.first { $0.0 == port }?.1
+        return saved.map { $0.0 }
     }
-    func remember(port: UInt16, password: String?) throws {
-        if locked { throw VNCError.ended }
-        saved.insert((port, password), at: 0)
+
+    func login(at port: UInt16) -> any ScreenLoginStore { Port(owner: self, port: port) }
+
+    func rememberPort(_ port: UInt16) throws {
+        guard !saved.contains(where: { $0.0.port == port && !$0.0.account.macUser }) else { return }
+        saved.insert((.init(port: port, account: ScreenAccount(username: nil), hasPassword: false), nil), at: 0)
     }
-    func forget(port: UInt16) { saved.removeAll { $0.0 == port } }
+
+    @MainActor struct Port: ScreenLoginStore {
+        let owner: TestLogins
+        let port: UInt16
+
+        func savedAccount(macUser: Bool) throws -> ScreenAccount? {
+            try owner.savedLogins().first { $0.port == port && $0.account.macUser == macUser && $0.hasPassword }?.account
+        }
+        func password(for account: ScreenAccount) throws -> String {
+            owner.reads += 1
+            guard !owner.locked, let value = owner.saved.first(where: { $0.0.port == port && $0.0.account == account })?.1
+            else { throw VNCError.rejected }
+            return value
+        }
+        func save(_ password: String, for account: ScreenAccount) throws {
+            try forget(macUser: account.macUser)
+            owner.saved.insert((.init(port: port, account: account, hasPassword: true), password), at: 0)
+        }
+        func forget(macUser: Bool) throws {
+            if owner.locked { throw VNCError.ended }
+            owner.saved.removeAll { $0.0.port == port && $0.0.account.macUser == macUser }
+        }
+    }
 }
 
 @MainActor private final class ForwardLogins: ScreenLoginStore {
@@ -285,22 +311,49 @@ final class VNCSessionTests: XCTestCase {
     @MainActor
     func testMacUserFormKeepsAccountSecretsSeparate() throws {
         let logins = TestLogins()
-        try logins.remember(port: 5900, password: "classic")
+        let store = logins.login(at: 5900)
+        try store.save("classic", for: ScreenAccount(username: nil))
         var form = VNCLoginForm()
-        form.open(logins, retrying: false)
-        form.selectMacUser(true, suggestedUser: "reader")
+        form.openMobile(logins, suggestedUser: "reader", restoring: nil, retrying: false, requiresMacUser: false)
+        XCTAssertTrue(form.useSaved && !form.macUser)
+        form.chooseMethod(true, suggestedUser: "reader")
         XCTAssertEqual(form.account, "reader")
         XCTAssertFalse(form.valid)
-        XCTAssertFalse(form.remember)
+        XCTAssertTrue(form.remember)
         XCTAssertEqual(form.password, "")
         form.password = "mac"
         XCTAssertTrue(form.valid)
-        form.selectMacUser(false)
+        form.chooseMethod(false, suggestedUser: "reader")
         XCTAssertEqual(form.password, "")
         XCTAssertNil(form.account)
-        form.select("5900", store: logins)
-        XCTAssertNil(form.account)
-        XCTAssertEqual(form.password, "classic")
+        XCTAssertTrue(form.useSaved)
+        XCTAssertEqual(logins.reads, 0)
+    }
+
+    @MainActor
+    func testMobileMethodAndAccountAfterReturningFromFiles() throws {
+        let logins = TestLogins()
+        var form = VNCLoginForm()
+        form.openMobile(logins, suggestedUser: "ssh", restoring: nil, retrying: false, requiresMacUser: false)
+        XCTAssertTrue(form.macUser && form.remember && !form.valid)
+        XCTAssertEqual(form.username, "ssh")
+        form.selectPort("5901", suggestedUser: "ssh")
+        form.username = "different"
+        form.password = "temporary"
+        form.remember = false
+        let draft = form.draft
+        try logins.login(at: 5901).save("saved", for: ScreenAccount(username: "owner"))
+        var reopened = VNCLoginForm()
+        reopened.openMobile(logins, suggestedUser: "ssh", restoring: draft, retrying: false, requiresMacUser: false)
+        XCTAssertEqual(reopened.draft, draft)
+        XCTAssertEqual(reopened.password, "")
+        XCTAssertFalse(reopened.valid || reopened.useSaved)
+        reopened.chooseMethod(false, suggestedUser: "ssh")
+        reopened.password = "classic"
+        reopened.openMobile(logins, suggestedUser: "ssh", restoring: nil, retrying: true, requiresMacUser: true)
+        XCTAssertTrue(reopened.macUser && !reopened.valid && !reopened.useSaved)
+        XCTAssertEqual(reopened.password, "")
+        XCTAssertEqual(logins.reads, 0)
     }
 
     #endif
@@ -435,15 +488,19 @@ final class VNCSessionTests: XCTestCase {
         try await run(authenticated)
         XCTAssertTrue(logins.saved.isEmpty)
         try await run(authenticated + pixels + pixels)
-        XCTAssertEqual(logins.ports(), [5904])
-        XCTAssertEqual(try logins.password(for: 5904), "test")
+        let store = logins.login(at: 5904)
+        let classic = ScreenAccount(username: nil)
+        XCTAssertEqual(try logins.savedLogins().map(\.port), [5904])
+        XCTAssertEqual(try store.password(for: classic), "test")
         try await run(challenge + Data([0, 0, 0, 1]), remember: false)
-        XCTAssertEqual(logins.ports(), [5904])
         try await run(authenticated + pixels, remember: false)
-        XCTAssertTrue(logins.saved.isEmpty)
+        XCTAssertEqual(try store.password(for: classic), "test")
         try await run(welcome + pixels)
-        XCTAssertEqual(logins.ports(), [5904])
-        XCTAssertNil(try logins.password(for: 5904))
+        XCTAssertEqual(try store.password(for: classic), "test")
+        try store.forget(macUser: false)
+        try await run(welcome + pixels)
+        XCTAssertEqual(try logins.savedLogins().map(\.port), [5904])
+        XCTAssertNil(try store.savedAccount(macUser: false))
         logins.locked = true
         try await run(authenticated + pixels)
         XCTAssertTrue(monitor.storageFailed)
@@ -452,30 +509,39 @@ final class VNCSessionTests: XCTestCase {
     @MainActor
     func testReopenSwitchRetryAndForget() throws {
         let logins = TestLogins()
-        try logins.remember(port: 5901, password: "first")
-        try logins.remember(port: 5903, password: "second")
+        let classic = ScreenAccount(username: nil)
+        try logins.login(at: 5901).save("first", for: classic)
+        try logins.login(at: 5903).save("second", for: classic)
         var form = VNCLoginForm()
-        form.open(logins, retrying: false)
+        func open(retrying: Bool) {
+            form.openMobile(logins, suggestedUser: "reader", restoring: nil,
+                            retrying: retrying, requiresMacUser: false)
+        }
+        open(retrying: false)
         XCTAssertEqual(form.portText, "5903")
-        XCTAssertEqual(form.password, "second")
-        XCTAssertTrue(form.filledFromKeychain)
+        XCTAssertTrue(form.useSaved && !form.macUser)
+        XCTAssertEqual(form.password, "")
         form.password = "replacement"
-        XCTAssertFalse(form.filledFromKeychain)
-        form.select("590", store: logins)
+        XCTAssertFalse(form.useSaved)
+        form.selectPort("590", suggestedUser: "reader")
         XCTAssertEqual(form.password, "")
-        form.select("5901", store: logins)
-        XCTAssertEqual(form.password, "first")
-        form.open(logins, retrying: true)
+        XCTAssertFalse(form.useSaved)
+        form.selectPort("5901", suggestedUser: "reader")
+        XCTAssertTrue(form.useSaved)
+        open(retrying: true)
+        XCTAssertFalse(form.useSaved)
         XCTAssertEqual(form.password, "")
-        XCTAssertFalse(form.filledFromKeychain)
         logins.locked = true
-        form.select("5903", store: logins)
+        open(retrying: false)
         XCTAssertNotNil(form.notice)
-        XCTAssertEqual(form.password, "")
+        XCTAssertFalse(form.useSaved)
         logins.locked = false
-        form.forget(5903, store: logins)
-        XCTAssertEqual(logins.ports(), [5901])
+        open(retrying: false)
+        form.selectPort("5903", suggestedUser: "reader")
+        form.forgetMobile(logins)
+        XCTAssertEqual(try logins.savedLogins().map(\.port), [5901])
         XCTAssertFalse(form.remember)
+        XCTAssertEqual(logins.reads, 0)
     }
 
     @MainActor

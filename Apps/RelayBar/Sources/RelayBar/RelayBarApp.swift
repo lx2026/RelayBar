@@ -7,12 +7,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// RelayBar's entry point. `--check-remote-files` runs the headless check and never starts the app;
-/// `--check-interface` starts a copy of the app and drives it. Any other arguments start the app as before.
+/// `--check-interface` starts a copy of the app and drives it. The SSH mic receiver has no UI.
 @main
 @MainActor
 enum RelayBarMain {
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments.count == 2, arguments[1] == MicReceiver.argument {
+            exit(MicReceiver.run())
+        }
         if arguments.count > 1, arguments[1] == RemoteFilesCheck.flag {
             RemoteFilesCheck.runAndExit(Array(arguments.dropFirst(2)))
         }

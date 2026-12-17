@@ -100,7 +100,7 @@ private func jsonFile(_ text: String) -> CachedFile {
 
   try await core.removeHost(profile.id)
 
-  #expect(forgotten == [profile.id.uuidString])
+  #expect(forgotten == [VNCLogins.key(profile.id), profile.id.uuidString])
   #expect(core.runtime.status(profile.realm) == nil)
   #expect(core.runtime.port(Readers.self, realm: profile.realm) !== readers, "the removed host's ports are let go")
   #expect(prefs.value.hosts == [other] && prefs.value.lastHost == nil)
@@ -116,6 +116,6 @@ private func jsonFile(_ text: String) -> CachedFile {
   #expect(!FileManager.default.fileExists(atPath: index.path))
   #expect(!(await WKWebsiteDataStore.allDataStoreIdentifiers.contains(profile.id)))
   try await core.removeHost(profile.id)
-  #expect(forgotten.count == 1, "removing a host that is gone does nothing")
+  #expect(forgotten.count == 2, "removing a host that is gone does nothing")
   await core.runtime.shutdown()
 }

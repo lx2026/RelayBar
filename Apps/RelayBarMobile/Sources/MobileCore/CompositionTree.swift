@@ -327,6 +327,7 @@ struct ReaderFeature: Feature {
   nonisolated package static let plugins: [Plugin] = [
     .paperAppearance,
     .vnc,
+    .mobileDCV,
     .pages,
     .images,
     .video,
@@ -580,6 +581,7 @@ extension MobileComposition {
   /// Files on the host do not change.
   package func removeHost(_ id: UUID) async throws {
     guard let profile = preferences.value.hosts.first(where: { $0.id == id }) else { return }
+    try forgetPassword(VNCLogins.key(id))
     try forgetPassword(id.uuidString)
     try preferences.update { $0.forget(host: id) }
     attempts[id] = nil

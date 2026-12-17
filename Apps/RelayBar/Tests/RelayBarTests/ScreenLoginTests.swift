@@ -24,12 +24,19 @@ final class ScreenLoginTests: XCTestCase {
         defer { store.delete(tunnel) }
         let account = ScreenAccount(username: "fixture")
         let secret = UUID().uuidString
+        XCTAssertNil(store.screenSocket(for: route))
         try await ScreenRoute.prepare(tunnel, rule: route.rule, store: store)
         XCTAssertNotNil(store.hostKey(for: tunnel))
+        let firstSocket = try XCTUnwrap(store.screenSocket(for: route))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: firstSocket.path))
+        let otherRule = ForwardingRule.localTCP(port: 15901, destinationHost: "localhost", destinationPort: 5901)
+        XCTAssertNil(store.screenSocket(for: ScreenRoute(tunnel: tunnel, rule: otherRule)))
         try logins.save(secret, for: account)
         store.stop(tunnel)
+        XCTAssertNil(store.screenSocket(for: route))
         XCTAssertThrowsError(try logins.password(for: account))
         try await ScreenRoute.prepare(tunnel, rule: route.rule, store: store)
+        XCTAssertNotEqual(try XCTUnwrap(store.screenSocket(for: route)), firstSocket)
         XCTAssertTrue(try logins.password(for: account) == secret)
     }
 

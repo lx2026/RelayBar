@@ -6,7 +6,7 @@ enum VNCKey: UInt32, CaseIterable {
     case backspace = 0xff08, tab = 0xff09, enter = 0xff0d, escape = 0xff1b
     case home = 0xff50, left, up, right, down, pageUp, pageDown, end
     case insert = 0xff63, delete = 0xffff
-    case shift = 0xffe1, control = 0xffe3, alt = 0xffe9
+    case shift = 0xffe1, control = 0xffe3, macOption = 0xffe7, alt = 0xffe9, command = 0xffeb
 
     static func symbol(_ scalar: Unicode.Scalar) -> UInt32? {
         switch scalar.value {
@@ -19,6 +19,17 @@ enum VNCKey: UInt32, CaseIterable {
         default: return nil
         }
     }
+}
+
+/// The same named shortcuts are available even when the OS consumes the physical keys.
+enum VNCShortcut: String, CaseIterable {
+    case controlSpace = "Control-Space"
+    case commandSpace = "Command-Space"
+    case controlTab = "Control-Tab"
+    case commandTab = "Command-Tab"
+
+    var symbol: UInt32 { self == .controlSpace || self == .commandSpace ? 0x20 : VNCKey.tab.rawValue }
+    var modifier: VNCKey { self == .controlSpace || self == .controlTab ? .control : .command }
 }
 
 private extension Data {
@@ -64,6 +75,10 @@ final class VNCKeyboard: ObservableObject {
     @Published var showing = false
     @Published var mini: Bool?
     @Published var nextControl = false
+    #if os(macOS)
+    let capture = ScreenKeyCapture()
+    #endif
+    var macShortcuts = false
     private var active = false
     private var waiting: Task<Void, Never>?
     private var dismissal: Task<Void, Never>?
@@ -78,6 +93,9 @@ final class VNCKeyboard: ObservableObject {
     func activate(_ value: Bool) {
         active = value
         guard !value else { return }
+        #if os(macOS)
+        capture.release()
+        #endif
         waiting?.cancel()
         waiting = nil
         dismissal?.cancel()
@@ -109,6 +127,11 @@ final class VNCKeyboard: ObservableObject {
         send(data)
     }
 
+    func sendShortcut(_ shortcut: VNCShortcut) {
+        nextControl = false
+        press(shortcut.symbol, modifiers: [shortcut.modifier])
+    }
+
     func type(_ text: String) {
         guard active else { return }
         var data = Data()
@@ -120,11 +143,12 @@ final class VNCKeyboard: ObservableObject {
         if !data.isEmpty { send(data) }
     }
 
-    /// Common Apple editing shortcuts target Control-based remote applications.
+    /// Mac User sessions use Command for editing. Classic VNC keeps Control-based shortcuts.
     @discardableResult
     func command(_ letter: String, shift: Bool = false) -> Bool {
         guard active, letter.utf8.count == 1, let key = letter.lowercased().utf8.first else { return false }
-        let modifiers: [VNCKey] = shift ? [.control, .shift] : [.control]
+        let primary: VNCKey = macShortcuts ? .command : .control
+        let modifiers: [VNCKey] = shift ? [primary, .shift] : [primary]
         switch Character(Unicode.Scalar(key)) {
         case "c", "x":
             waiting?.cancel()
@@ -175,7 +199,8 @@ final class VNCKeyboard: ObservableObject {
         var data = Data([6, 0, 0, 0])
         withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { data.append(contentsOf: $0) }
         data.append(bytes)
-        data.stroke(0x76, modifiers: terminal ? [.control, .shift] : [.control])
+        let primary: VNCKey = macShortcuts ? .command : .control
+        data.stroke(0x76, modifiers: terminal ? [primary, .shift] : [primary])
         send(data)
     }
 }

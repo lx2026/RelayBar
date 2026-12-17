@@ -1,21 +1,28 @@
+import ImageIO
 import SwiftUI
 
-/// The two endpoints and curved link from the app icon.
+/// The same Route drawing as the app icon, without its Home Screen background.
 struct RelayMark: View {
+  let size: CGFloat
+  @Environment(\.colorScheme) private var scheme
+  private static let light = artwork("RelayMark")
+  private static let dark = artwork("RelayMarkDark")
+
+  // SwiftPM packages these as individual PNGs in both the mobile app and the gallery.
+  private static func artwork(_ name: String) -> CGImage? {
+    guard let url = Bundle.module.url(forResource: name, withExtension: "png"),
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+    else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+  }
+
   var body: some View {
-    Canvas { context, size in
-      context.scaleBy(x: size.width / 28, y: size.height / 28)
-      var link = Path()
-      link.move(to: CGPoint(x: 5, y: 21))
-      link.addCurve(to: CGPoint(x: 23, y: 7), control1: CGPoint(x: 20, y: 21),
-                    control2: CGPoint(x: 8, y: 7))
-      context.stroke(link, with: .foreground, lineWidth: 3.6)
-      context.fill(Path(ellipseIn: CGRect(x: 18, y: 2, width: 10, height: 10)), with: .foreground)
-      context.stroke(Path(ellipseIn: CGRect(x: 1.9, y: 17.5, width: 7.2, height: 7.2)),
-                     with: .foreground, lineWidth: 3.5)
-      context.blendMode = .clear
-      context.fill(Path(ellipseIn: CGRect(x: 3.6, y: 19.2, width: 3.7, height: 3.7)), with: .color(.black))
-    }.accessibilityHidden(true)
+    if let mark = scheme == .dark ? Self.dark : Self.light {
+      Image(decorative: mark, scale: 3)
+        .renderingMode(.original).resizable().interpolation(.high)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
   }
 }
 
