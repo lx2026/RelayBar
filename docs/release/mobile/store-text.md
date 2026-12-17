@@ -2,23 +2,37 @@
 
 **Name** — RelayBar
 
-**Subtitle** — Read files from your SSH host
+**Subtitle** — SSH files, dashboards & VNC
+
+**Promotional text**
+
+Read a report, check a live dashboard, or open a remote desktop over SSH. Explore the sample workspace on iPhone or iPad before connecting your own computer.
 
 **Description**
 
-Read documents on your SSH host from your iPhone or iPad. Open a Markdown file with its relative images, jump to a heading or switch to the source. Continue Reading takes you back to your place.
+Pick up a report on your phone, check the charts behind it, and return to the same paragraph on your next visit. RelayBar brings files, web services, and desktop access from your SSH host to iPhone and iPad.
 
-Browse folders, inspect image details and read text or formatted JSON. Preview notebooks and tables, play video and keep favourites on Home. On iPad, read two pages side by side. Recently opened files can stay available while the host is out of reach.
+Read files where they live
+Browse folders over SFTP and pin the ones you use most. Read Markdown with relative images, jump between headings, or switch to source. Inspect JSON, preview notebooks and tables, and open images and video.
 
-Open a web dashboard by entering its port. RelayBar can reach services listening on the SSH host’s loopback address and asks before opening one on exact localhost.
+Keep your place
+Resume a document from Home, find text within it, or leave a comment on a passage. Recently opened files can stay available in the local cache when your host is out of reach.
 
-Connect to a host you can reach, including one on your VPN. Check its SSH fingerprint on first use. Sign in with tailnet identity on a compatible server, a device key or a password.
+Open a service by port
+Enter a port to reach a dashboard running on your host. On iPad, put a website beside a document so you can compare a result with your notes. Open Screen to sign in to a Mac with your Mac account or to a VNC server with its own password. Turn on Control when you’re ready to interact. You can also save Amazon DCV web addresses and open them in your browser.
 
-**Keywords** — ssh,sftp,markdown,reader,remote,files,folders,tailnet,json,images
+Connect on your terms
+Choose Explore sample files to try the built-in workspace without a server. For your own files, use a reachable SSH host and verify its fingerprint before signing in. Web services and VNC require compatible services on your host. RelayBar does not provide hosting or a VPN.
+
+**Keywords** — sftp,markdown,remote,desktop,server,reader,tunnel,folders,notebooks,json,html,ports,preview
+
+**Support** — https://github.com/lx2026/RelayBar/issues
+
+**Privacy** — https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md#iphone-and-ipad
 
 ## What to test in TestFlight
 
-Connect to a test host and compare its fingerprint. Open a document with a relative image, scroll to a heading and reopen it from Continue Reading. Switch away, interrupt the connection and return. Check the cached page, then reconnect and open a changed file. Include the device, OS version and the step where the result differed. Omit private paths and connection details.
+Try the bundled files first, then connect to a test SSH server you control. Check fingerprint confirmation, SFTP folders, Markdown and images, reopening a document, a service by port, VNC and iPad split view. Please report the device, OS version and steps to reproduce. Omit private hostnames, paths and credentials.
 
 ## App Store privacy answers
 

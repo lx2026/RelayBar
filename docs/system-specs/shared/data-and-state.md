@@ -34,7 +34,19 @@ deadlines and monotonic connection-start times remain runtime-only.
 
 The desired-active state lets a retrying profile remain stoppable while no process exists. A metadata-only group mutation updates both the saved and desired-active profile copies without replacing any runtime state. The host catalog derives SSH connections from profile-level host and argument data and continues deduplicating equivalent connections regardless of rule count or group tag.
 
+## Amazon DCV desktops
+
+On Mac, the `dcv.savedAddresses.v1` preference stores normalized direct addresses, most recent addition first. `screen.dcv.labels` holds optional names. Removing a desktop leaves its SSH profile and server untouched. The stream adapter keys optional names and login choices by tunnel and rule identifiers in `screen.vnc.labels` and `screen.vnc.login`. It reads each route from the current saved forward. DCV addresses contain no passwords or query tokens.
+
+On iPhone and iPad, `Preferences.dcvDesktops` holds normalized direct HTTPS addresses, optional names and session fragments. Bookmarks are independent of SSH hosts. The SSH route keeps its port and session ID in the open form only.
+
+## Screen Sharing credentials
+
+Mobile keeps a device-only Keychain record per SSH profile. A Mac login is nested separately from a classic password. Existing classic port records still decode. A store checks the profile and pinned identity again before returning a secret. Clearing Update uses a typed password once. Forget removes the selected port and login method. Removing a profile clears the record. The [Mac store](../modules/server-viewers.md#saved-logins-on-mac) scopes credentials to a forward and checks the current master before reuse.
+
 ## Remote host catalog
+
+- Connect to Host keeps a typed address in memory until the broker validates its first listing. A matching SSH host and arguments reuse the existing record. Selecting an SSH alias or a forwarding profile preserves its settings and creates no standalone copy.
 
 - Hosts saved in RelayBar are JSON records in `UserDefaults` under `remoteFiles.savedServers.v1`. Each stores a stable UUID, bounded display name, validated SSH host, and safe connection arguments. The collection is capped at 128 records.
 - Hosts of successfully opened folders are JSON records under `remoteFiles.recentServers.v1`. The newest connection is first, equivalent connections collapse by SSH host and arguments, and the collection is capped at eight records.

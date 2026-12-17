@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>RelayBar mobile · Build 33</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: var(--foreground, CanvasText); font: 15px/1.4 var(--font-sans, -apple-system, BlinkMacSystemFont, system-ui, sans-serif) }
+main { margin: 0 auto; max-width: 880px; container-type: inline-size }
+nav { display:flex; gap: 8px; align-items:center; justify-content:space-between; margin: 0 0 14px }
+nav div { display:flex; border-radius: 26px; background: var(--secondary, color-mix(in srgb, currentColor 7%, transparent)); padding: 3px }
+button,select { font: inherit; font-size:14px; font-weight:550; color:inherit; cursor:pointer; min-height:44px; min-width:44px; border:0; background:transparent }
+nav button { padding:0 16px; border-radius: 24px }
+nav button[aria-pressed="true"] { background:var(--primary,CanvasText); color:var(--primary-foreground,Canvas); box-shadow:0 1px 3px #0002 }
+select { border-radius: 22px; padding: 0 12px; border:1px solid var(--border,GrayText); max-width:100%; text-overflow: ellipsis }
+button:focus-visible, select:focus-visible { outline: 3px solid var(--ring, Highlight); outline-offset: 2px }
+h1 { margin: 0; font-size: 1.15em; letter-spacing:-.02em; font-weight: 650 }
+p { margin: 5px 0 0; font-size: .95em; color: var(--muted-foreground, color-mix(in srgb, currentColor 78%, transparent)); max-width: 74ch }
+section { margin: 14px auto 0; display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:16px; max-width:552px }
+section.wide { max-width:none }
+section.single { grid-template-columns:1fr }
+figure { margin:0; text-align:center; min-width:0 }
+figcaption { font-size:13px; font-weight:550; margin-bottom:8px }
+figure button { padding:0; width:100%; display:block; cursor:zoom-in }
+figure img { display:block; object-fit:contain; width:100%; height:auto; border-radius:var(--radius,14px); box-shadow:0 1px 4px #0001, 0 0 0 1px var(--border,#8884) }
+footer { margin:15px 0 0; font-size:12px; color: var(--muted-foreground,GrayText); text-align: center }
+dialog { max-width:min(97%,940px); max-height:98%; border:0; border-radius:var(--radius,16px); padding:0; color:CanvasText; background:Canvas }
+dialog::backdrop { background:#0009 }
+dialog button { position:sticky; top:0; width:100%; display:flex; padding:0 16px; align-items:center; justify-content:space-between; gap:8px; background:Canvas }
+dialog img { display:block; width:100%; max-width:100%; height:auto; cursor:zoom-out }
+@container (max-width:524px) {
+ nav { display:grid; grid-template-columns:1fr; margin-bottom:12px; gap:8px }
+ nav button { flex:1; padding:0 6px }
+ select { width:100%; min-width:0 }
+ section { gap:10px }
+ section.wide { grid-template-columns: 1fr }
+ figcaption { font-size:12px }
+}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Compare mobile layouts">
+  <div role="group" aria-label="Device">
+    <button type="button" aria-pressed="false">iPhone</button>
+    <button type="button" aria-pressed="true">Duo</button>
+    <button type="button" aria-pressed="false">iPad</button>
+  </div>
+  <select aria-label="View"></select>
+</nav>
+<div aria-live="polite">
+  <h1></h1>
+  <p></p>
+</div>
+<section aria-label="Simulator captures"></section>
+<footer>RelayBar mobile 1.0.0 · Simulator captures with sample data · Select an image to enlarge</footer>
+</main>
+<dialog aria-label="Enlarged screenshot">
+  <button type="button"><span></span><strong>Close</strong></button>
+  <img alt="">
+</dialog>
+<script>
+
+const sources = {
+  "phone-home-before": "build/phone-home-before.webp",
+  "phone-home-33": "build/phone-home-33.webp",
+  "phone-screen-32": "build/phone-screen-32.webp",
+  "phone-screen-33": "build/phone-screen-33.webp",
+  "phone-saved-32": "build/phone-saved-32.webp",
+  "phone-saved-33": "build/phone-saved-33.webp",
+  "phone-dcv-33": "build/phone-dcv-33.webp",
+  "phone-dcv-saved-33": "build/phone-dcv-saved-33.webp",
+  "phone-folder-32": "build/phone-folder-32.webp",
+  "phone-folder-33": "build/phone-folder-33.webp",
+  "phone-examples-33": "build/phone-examples-33.webp",
+  "phone-guide-33": "build/phone-guide-33.webp",
+  "phone-retry-33": "build/phone-retry-33.webp",
+  "phone-username-33": "build/phone-username-33.webp",
+  "phone-trust-33": "build/phone-trust-33.webp",
+  "phone-live-33": "build/phone-live-33.webp",
+  "phone-confirm-33": "build/phone-confirm-33.webp",
+  "phone-large-33": "build/phone-large-33.webp",
+  "phone-home-ax-before": "build/phone-home-ax-before.webp",
+  "phone-home-ax-33": "build/phone-home-ax-33.webp",
+  "phone-dark-hint-33": "build/phone-dark-hint-33.webp",
+  "phone-light-33": "build/phone-light-33.webp",
+  "phone-dark-33": "build/phone-dark-33.webp",
+  "duo-entry-32": "build/duo-entry-32.webp",
+  "duo-entry-33": "build/duo-entry-33.webp",
+  "duo-video-33": "build/duo-video-33.webp",
+  "duo-actions-33": "build/duo-actions-33.webp",
+  "duo-folder-32": "build/duo-folder-32.webp",
+  "duo-folder-33": "build/duo-folder-33.webp",
+  "duo-setup-33": "build/duo-setup-33.webp",
+  "duo-login-33": "build/duo-login-33.webp",
+  "duo-dark-hint-33": "build/duo-dark-hint-33.webp",
+  "duo-dark-ready-33": "build/duo-dark-ready-33.webp",
+  "duo-home-33": "build/duo-home-33.webp",
+  "duo-reader-33": "build/duo-reader-33.webp",
+  "pad-start-before": "build/pad-start-before.webp",
+  "pad-start-33": "build/pad-start-33.webp",
+  "pad-large-before": "build/pad-large-before.webp",
+  "pad-large-33": "build/pad-large-33.webp",
+  "pad-screen-32": "build/pad-screen-32.webp",
+  "pad-screen-33": "build/pad-screen-33.webp",
+  "pad-via-33": "build/pad-via-33.webp",
+  "pad-username-33": "build/pad-username-33.webp",
+  "pad-port-33": "build/pad-port-33.webp",
+  "pad-guide-33": "build/pad-guide-33.webp",
+  "pad-split-33": "build/pad-split-33.webp"
+};
+const views = {
+  "iPhone": [
+    {
+      "name": "Home",
+      "title": "Make room for the files you came for.",
+      "description": "Open the last file from one compact card. Keep the title, location and current heading together, with a file symbol that distinguishes reading, photos and video.",
+      "shots": [
+        [
+          "phone-home-before",
+          "Earlier design",
+          "A large illustrated reading card leaves most websites below the visible area."
+        ],
+        [
+          "phone-home-33",
+          "Updated",
+          "The document icon and saved heading leave more space for places, recent files and websites."
+        ]
+      ]
+    },
+    {
+      "name": "Screen Sharing",
+      "title": "Switch services from the title.",
+      "description": "The round × closes Screen. Tap Screen Sharing to switch to Amazon DCV. The destination, credentials and Connect stay in one column.",
+      "shots": [
+        [
+          "phone-screen-32",
+          "Earlier · 32",
+          "Screen Sharing with a wide Close button and a low sign-in form."
+        ],
+        [
+          "phone-screen-33",
+          "Updated · 33",
+          "Screen Sharing with a round close button and aligned Mac User fields."
+        ]
+      ]
+    },
+    {
+      "name": "Saved login",
+      "title": "Reconnect with one tap.",
+      "description": "Connect uses the saved password. Tap the Password field to replace it, or choose Forget to remove it. Opening Screen alone leaves the Mac disconnected.",
+      "shots": [
+        [
+          "phone-saved-32",
+          "Earlier · 32",
+          "The earlier saved Mac login."
+        ],
+        [
+          "phone-saved-33",
+          "Updated · 33",
+          "The saved-login indicator and enabled blue Connect button."
+        ]
+      ]
+    },
+    {
+      "name": "Amazon DCV",
+      "title": "Open an EC2 desktop from Screen.",
+      "description": "Choose Amazon DCV in the title menu, then enter the address. You can open it once or save the desktop. The menu next to a saved address lets you edit or remove it.",
+      "shots": [
+        [
+          "phone-dcv-33",
+          "Direct address",
+          "An empty form with an address, optional name and a disabled Open in Browser action."
+        ],
+        [
+          "phone-dcv-saved-33",
+          "Saved desktop",
+          "A saved example address with a separate menu for editing or removing it."
+        ]
+      ]
+    },
+    {
+      "name": "Folders",
+      "title": "Folder tools stay within reach.",
+      "description": "The menu beside Home keeps Pin, Filter, sorting and layout available while you scroll. Back and Search remain one tap away.",
+      "shots": [
+        [
+          "phone-folder-32",
+          "Earlier · 32",
+          "Four controls share the folder header."
+        ],
+        [
+          "phone-folder-33",
+          "Updated · 33",
+          "The path stays clear with the folder menu next to Home and Search."
+        ]
+      ]
+    },
+    {
+      "name": "Mac setup",
+      "title": "From Sharing settings to the right login.",
+      "description": "Open Set up a Mac from Connection examples. Follow the three steps offline, then go back to enter your own address.",
+      "shots": [
+        [
+          "phone-examples-33",
+          "Connection examples",
+          "Examples of SSH addresses and the Set up a Mac link."
+        ],
+        [
+          "phone-guide-33",
+          "Set up a Mac",
+          "The offline steps show both services and the short account name."
+        ]
+      ]
+    },
+    {
+      "name": "Sign-in help",
+      "title": "Get help where sign-in stopped.",
+      "description": "A refused sign-in keeps the account and port. Set up a Mac shows the two switches to check. Go back to try again.",
+      "shots": [
+        [
+          "phone-retry-33",
+          "Refused sign-in",
+          "The error explains which account to check and offers Set up a Mac."
+        ],
+        [
+          "phone-guide-33",
+          "Mac setup",
+          "The offline steps show Remote Login, Screen Sharing and an example address."
+        ]
+      ]
+    },
+    {
+      "name": "SSH sign-in",
+      "title": "Check the host before you connect.",
+      "description": "Start with the account name. Compare the fingerprint with the one on your Mac, choose a sign-in method, then tap Trust and connect.",
+      "shots": [
+        [
+          "phone-username-33",
+          "Username",
+          "The focused username and Check host key above the keyboard."
+        ],
+        [
+          "phone-trust-33",
+          "Trust",
+          "Host identity and the three available methods before confirmation."
+        ]
+      ]
+    },
+    {
+      "name": "During a session",
+      "title": "Disconnect takes a deliberate tap.",
+      "description": "Display and Control stay together on the right. The separate exit asks before ending the desktop. Cancel returns to the session.",
+      "shots": [
+        [
+          "phone-live-33",
+          "Connected",
+          "The live sample desktop with the close button separated from tools."
+        ],
+        [
+          "phone-confirm-33",
+          "Leaving",
+          "The disconnect prompt on the sample desktop."
+        ]
+      ]
+    },
+    {
+      "name": "Large text",
+      "title": "Labels move above the fields.",
+      "description": "At large text sizes, the method becomes a menu. Port, username and password stay readable, and the form can scroll to Connect.",
+      "shots": [
+        [
+          "phone-screen-33",
+          "Standard size",
+          "Sign-in fields with aligned labels and a segmented Mac User choice."
+        ],
+        [
+          "phone-large-33",
+          "Accessibility Large",
+          "The same fields with labels above the values and a larger Mac User menu."
+        ]
+      ]
+    },
+    {
+      "name": "Home at largest text",
+      "title": "Switch hosts from the name or the status.",
+      "description": "At the largest text size, “Search or open” takes two lines. More of the current file fits on screen. VoiceOver still lists paths, ports and hosts.",
+      "shots": [
+        [
+          "phone-home-ax-before",
+          "Earlier layout",
+          "At the largest text size the mark sits beside the account and the launcher takes three lines."
+        ],
+        [
+          "phone-home-ax-33",
+          "Updated layout",
+          "The route mark lines up with the computer name. The shorter launcher gives the reading card more room."
+        ]
+      ]
+    },
+    {
+      "name": "Field hints",
+      "title": "Read the password hint in either appearance.",
+      "description": "The field keeps its label after typing. In these captures the empty hint measures 6.8∶1 against the light card and 6.1∶1 against the dark card.",
+      "shots": [
+        [
+          "phone-screen-33",
+          "Light",
+          "Mac User setup with a readable password hint beneath the username."
+        ],
+        [
+          "phone-dark-hint-33",
+          "Dark",
+          "The same Screen Sharing form with a pale hint on a dark background."
+        ]
+      ]
+    },
+    {
+      "name": "Appearance",
+      "title": "One accent in light and dark.",
+      "description": "Continue pairs white text with deep blue in light mode. In dark mode the blue lightens and the label switches to dark ink.",
+      "shots": [
+        [
+          "phone-light-33",
+          "Light · first connection",
+          "A single blue Continue button under the address field."
+        ],
+        [
+          "phone-dark-33",
+          "Dark · first connection",
+          "The same form with a pale blue action on charcoal."
+        ]
+      ]
+    }
+  ],
+  "Duo": [
+    {
+      "name": "First connection",
+      "title": "Screen and Settings move to the side.",
+      "description": "On the Duo cover, both controls sit below the status icons. The address, Continue and setup help stay together in one column.",
+      "shots": [
+        [
+          "duo-entry-32",
+          "Earlier · 32",
+          "Separate Screen and Settings buttons above the welcome illustration."
+        ],
+        [
+          "duo-entry-33",
+          "Updated · 33",
+          "Screen and Settings share the right rail and Continue uses the blue accent."
+        ]
+      ]
+    },
+    {
+      "name": "Everyday tools",
+      "title": "The rail follows the task.",
+      "description": "On Home, Search, Screen and Settings share the edge when the sidebar is hidden. In a folder, the same space holds Back, Search and the folder menu, including Pin and Filter by name.",
+      "shots": [
+        [
+          "duo-video-33",
+          "Home · cover",
+          "Play video and the last files on Home with Search, Screen and Settings on the right."
+        ],
+        [
+          "duo-actions-33",
+          "Folder menu · cover",
+          "The native folder menu with Pin, Filter by name, Changed only, Show grid and sort order."
+        ]
+      ]
+    },
+    {
+      "name": "Cover display",
+      "title": "Keep folder tools on the rail.",
+      "description": "The system chooses the toolbar edge. On the cover, the folder heading and file list share one clear margin. Search and the folder menu stay together.",
+      "shots": [
+        [
+          "duo-folder-32",
+          "Earlier · 32",
+          "Earlier controls in the heading of the samples folder."
+        ],
+        [
+          "duo-folder-33",
+          "Updated · 33",
+          "The samples folder with its menu on the system rail."
+        ]
+      ]
+    },
+    {
+      "name": "Mac setup",
+      "title": "Find Back and Close in the same place.",
+      "description": "Read the steps beside your Mac. Back returns to the address examples. Screen Sharing puts Close in the same rail position when you are ready to connect.",
+      "shots": [
+        [
+          "duo-setup-33",
+          "Set up a Mac",
+          "Offline Mac instructions with a Back chevron on the vertical rail."
+        ],
+        [
+          "duo-login-33",
+          "Screen Sharing",
+          "The desktop login form, with the system close button on the vertical rail."
+        ]
+      ]
+    },
+    {
+      "name": "Sign-in in dark mode",
+      "title": "See when Connect is ready.",
+      "description": "The same form shows a quiet hint before entry. With a password, Connect uses light blue and dark lettering. The exit stays in the same spot on the rail.",
+      "shots": [
+        [
+          "duo-dark-hint-33",
+          "Waiting for a password",
+          "An empty password field with a legible hint and inactive Connect."
+        ],
+        [
+          "duo-dark-ready-33",
+          "Ready to connect",
+          "The form shows an enabled Connect button in dark appearance."
+        ]
+      ]
+    },
+    {
+      "name": "Inner display",
+      "title": "Switch computers from the sidebar.",
+      "description": "Home puts Search and Screen on the side rail. Open a document and its tools take their place. Settings stays in the sidebar.",
+      "wide": true,
+      "shots": [
+        [
+          "duo-home-33",
+          "Home · inner display",
+          "A pinned sidebar and the Search and Screen tools on the right of an unfolded Duo."
+        ]
+      ]
+    },
+    {
+      "name": "Reading",
+      "title": "Keep the reading area clear.",
+      "description": "Use the side rail to go back, search or open document actions. The Home button stays below the page.",
+      "wide": true,
+      "shots": [
+        [
+          "duo-reader-33",
+          "Reader · inner display",
+          "The report is visible beside the pinned sidebar. The right rail holds the page controls."
+        ]
+      ]
+    }
+  ],
+  "iPad": [
+    {
+      "name": "Start",
+      "title": "Give filenames room to wrap.",
+      "description": "Start uses the same compact card. Recent keeps the filename, folder and time together. The whole card opens the file.",
+      "wide": true,
+      "shots": [
+        [
+          "pad-start-before",
+          "Earlier design",
+          "The Recent file title is shortened despite a second line being available."
+        ],
+        [
+          "pad-start-33",
+          "Updated",
+          "The full Side-by-side comparison title fits above its location."
+        ]
+      ]
+    },
+    {
+      "name": "Largest text",
+      "title": "Give the header room to grow.",
+      "description": "At the largest text size, Screen becomes a display button above Search. The host status has its own line. Each port stays together below the website name.",
+      "wide": true,
+      "shots": [
+        [
+          "pad-large-before",
+          "Earlier layout",
+          "Screen overlaps Search, and both ports wrap across lines."
+        ],
+        [
+          "pad-large-33",
+          "Updated layout",
+          "The display button clears Search. Connected and each port fit on one line."
+        ]
+      ]
+    },
+    {
+      "name": "Screen Sharing",
+      "title": "One window for setup and the desktop.",
+      "description": "Choose Screen Sharing or Amazon DCV from the title. Connecting expands the desktop in place, without opening another window.",
+      "wide": true,
+      "shots": [
+        [
+          "pad-screen-32",
+          "Earlier · 32",
+          "The earlier wide iPad title picker."
+        ],
+        [
+          "pad-screen-33",
+          "Updated · 33",
+          "A centered title menu, round exit and compact sign-in column."
+        ]
+      ]
+    },
+    {
+      "name": "DCV via SSH",
+      "title": "Choose how to reach the desktop.",
+      "description": "On an SSH host, Via SSH keeps the port and session together. Next moves to Session. Only Open over SSH starts a connection. This example uses a local test form.",
+      "shots": [
+        [
+          "pad-via-33",
+          "Amazon DCV · Via SSH",
+          "The form shows port 8443 and the session named work, with Open over SSH below."
+        ]
+      ]
+    },
+    {
+      "name": "Sign-in and input",
+      "title": "Keep the next action near the field.",
+      "description": "The button follows the input when the keyboard appears. Correcting a port keeps Open in the same place within the sheet.",
+      "wide": true,
+      "shots": [
+        [
+          "pad-username-33",
+          "Sign in",
+          "Check host key directly below the username and above the keyboard."
+        ],
+        [
+          "pad-port-33",
+          "Open beside reader",
+          "The Port label stays visible above the keyboard. An out-of-range port leaves Open disabled."
+        ]
+      ]
+    },
+    {
+      "name": "Mac setup",
+      "title": "A reference you can keep beside the Mac.",
+      "description": "The guide points to the two switches, shows which part of the SSH address is the account and explains which password to use.",
+      "shots": [
+        [
+          "pad-guide-33",
+          "Set up a Mac · iPad",
+          "The three-step guide in the Connection examples sheet."
+        ]
+      ]
+    },
+    {
+      "name": "Two pages",
+      "title": "Read and check the result side by side.",
+      "description": "In a narrower reader, choose Open beside reader from Document actions. Close the second page to return to the document.",
+      "shots": [
+        [
+          "pad-split-33",
+          "Document and website",
+          "Report and live local sample chart inside the iPad workspace."
+        ]
+      ]
+    }
+  ]
+};
+const devices = [...document.querySelectorAll('nav button')];
+const choice = document.querySelector('select');
+const area = document.querySelector('section');
+const large = document.querySelector('dialog');
+const index = new Map();
+function show() {
+  const group = devices.find(button => button.getAttribute('aria-pressed') === 'true').textContent;
+  const item = views[group][choice.selectedIndex];
+  index.set(group,choice.selectedIndex);
+  document.querySelector('h1').textContent = item.title;
+  document.querySelector('p').textContent = item.description;
+  area.classList.toggle('wide',!!item.wide);
+  area.classList.toggle('single',item.shots.length === 1);
+  area.replaceChildren();
+  for (const [id,caption,description] of item.shots) {
+    const figure = document.createElement('figure');
+    const text = document.createElement('figcaption');
+    const zoom = document.createElement('button');
+    const shot = new Image();
+    text.textContent = caption;
+    shot.alt = description;
+    shot.src = sources[id];
+    zoom.type = 'button';
+    zoom.setAttribute('aria-label','Enlarge ' + caption + '. ' + description);
+    zoom.onclick = () => {
+      large.querySelector('span').textContent = group + ' · ' + caption;
+      large.querySelector('img').src = shot.src;
+      large.querySelector('img').alt = description;
+      large.showModal();
+    };
+    zoom.append(shot);
+    figure.append(text,zoom);
+    area.append(figure);
+  }
+}
+function selectDevice(button) {
+  devices.forEach(el => el.setAttribute('aria-pressed',String(el === button)));
+  const group = button.textContent;
+  choice.replaceChildren(...views[group].map(item => new Option(item.name)));
+  choice.selectedIndex = index.get(group) || 0;
+  show();
+}
+devices.forEach(button => button.onclick = () => selectDevice(button));
+choice.onchange = show;
+large.onclick = () => large.close();
+selectDevice(devices[1]);
+</script>
+</body>
+</html>

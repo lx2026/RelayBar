@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RelayBar · Mobile navigation study</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font: 14px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, system-ui, sans-serif); color: var(--foreground, CanvasText) }
+main { max-width: 900px; margin: auto; container-type: inline-size }
+[hidden] { display: none !important }
+button,select { font: inherit; font-size: 13px; font-weight: 550; color: inherit; cursor: pointer; min-height: 40px; background: transparent; border: 0 }
+button { padding: 0 12px; border-radius: calc(var(--radius, 12px) - 3px); color: var(--muted-foreground, GrayText) }
+button[aria-pressed=true] { color: var(--background, Canvas); background: var(--foreground, CanvasText) }
+button[aria-pressed=false]:hover { color: var(--foreground, CanvasText) }
+:is(button,select):focus-visible { outline: 2px solid var(--ring, Highlight); outline-offset: 2px }
+nav,.devices,.switches,.photo,.pair,.bar { display: flex; align-items: center }
+nav { justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.devices { border: 1px solid var(--border, ButtonBorder); border-radius: var(--radius, 12px); padding: 2px; gap: 2px }
+select { padding: 0 6px 0 12px; border-radius: var(--radius, 12px); border: 1px solid var(--border, ButtonBorder); min-height: 44px; max-width: 100%; background-color: var(--card, Canvas) }
+#legend { font-size:12px; color:var(--muted-foreground,GrayText) }
+.summary { margin: 14px auto 16px; text-align: center; max-width: 620px; text-wrap: balance; line-height: 1.5 }
+.pair { align-items: flex-start; justify-content: center; gap: clamp(14px, 4%, 36px) }
+figure { margin:0; min-width:0; text-align:center; flex:1; max-width: min(46%, 252px) }
+figcaption { margin: 0 0 8px; font-size: 13px; color:var(--muted-foreground, GrayText); font-weight: 550 }
+figure:last-child figcaption { color: var(--foreground, CanvasText) }
+.photo { width: 100%; justify-content:center; overflow:hidden; border-radius: 14px; box-shadow: 0 0 0 1px var(--border, ButtonBorder) }
+.photo img { width: 100%; display: block }
+main:not([data-device=phone]) figure { max-width: min(47%, 390px) }
+main.panels .pair { flex-direction: column; align-items: center; gap: 22px }
+main.panels figure { max-width: 580px; width: 100% }
+.switches { display:none; gap:4px; justify-content:center; margin-bottom:12px }
+.switches button { flex:1; font-size: 12px }
+.source { margin: 13px auto 2px; font-size: 12px; color: var(--muted-foreground, GrayText); text-align:center; text-wrap:balance }
+.bar { gap: 24px; padding: 13px 0; border-top: 1px solid var(--border, ButtonBorder) }
+.fragment { flex:0 1 366px; width: 100%; overflow: hidden; aspect-ratio: 5.95; border-radius: var(--radius, 12px); box-shadow: 0 0 0 1px var(--border, ButtonBorder); align-self:center }
+.fragment img { width:100%; display:block; transform: translateY(-5.9%) }
+.rule { flex:1; min-width: 190px }
+.rule strong { display: block; font-weight: 620; margin-bottom: 3px }
+.rule span { color: var(--muted-foreground, GrayText); font-size: 13px }
+#roles { margin-top:6px }
+@container (max-width:570px) {
+  .switches { display:flex }
+  .pair { display:block }
+  main.panels .pair { display:block }
+  main .pair figure { margin:auto; width:100%; max-width:min(86%,250px) }
+  main:not([data-device=phone]) .pair figure {max-width:min(100%,408px)}
+  .pair figcaption { display:none }
+  main[data-choice="0"] figure:nth-child(2),main[data-choice="1"] figure:first-child { display:none }
+  .bar { flex-direction:column; gap: 10px; align-items:flex-start }
+  .fragment { flex:none; width:100%; max-width:388px }
+  .rule { min-width:0 }
+  .rule strong {display:inline; margin-right:5px}
+  .summary { text-align:left; margin:12px 0 }
+}
+@container (max-width:420px) {
+  button,select {font-size:12px}
+  button {padding:0 9px}
+  .devices { gap:1px }
+  .devices { width:100% }
+  .devices button { flex:1 }
+  #legend {display:none}
+  select { width:100%; padding:0 6px }
+}
+@container (max-width:324px) {
+  .devices,select { flex:1 1 100%; max-width:100% }
+  .devices button { flex:1 }
+}
+</style>
+</head>
+<body>
+<main data-device="phone" data-choice="1">
+<nav aria-label="Visual review">
+<div class="devices" role="group" aria-label="Design guide or device">
+<button data-device="guide" aria-pressed="true">Guide</button>
+<button data-device="phone" aria-pressed="false">iPhone</button>
+<button data-device="pad" aria-pressed="false">iPad</button>
+<button data-device="duo" aria-pressed="false">Duo</button>
+</div>
+<span id="legend">Native Liquid Glass</span>
+<select hidden id="state" aria-label="Review state"></select>
+</nav>
+<p id="message" class="summary" aria-live="polite"></p>
+<section id="examples" aria-label="Simulator captures">
+<div class="switches" role="group" aria-label="Choose picture">
+<button aria-pressed="false"></button>
+<button aria-pressed="true"></button>
+</div>
+<div class="pair">
+<figure><figcaption></figcaption><div class="photo"><img alt=""></div></figure>
+<figure><figcaption></figcaption><div class="photo"><img alt=""></div></figure>
+</div>
+</section>
+<section id="roles" aria-label="Toolbar roles on iPhone" hidden></section>
+<p class="source" id="source">SwiftUI simulator study · Sample data</p>
+</main>
+<script>
+const embedded = {};
+const file = id => embedded[id] || id+'.webp';
+const main=document.querySelector('main'), pick=document.getElementById('state');
+const devices=[...document.querySelectorAll('button[data-device]')], choices=[...document.querySelectorAll('.switches button')];
+const product={phone:'iPhone',pad:'iPad',duo:'iPhone Duo'};
+const data = {
+  setup: ['Before & after','before','Build 32','new','Proposed','One glass × closes setup. The title switches services. The choice above the fields changes only the sign-in method.'],
+  live: ['Live desktop','live','Connected','confirm','After tapping ×','Display and Control share one group. The separate × asks before disconnecting the named Mac. SSH stays open.'],
+  roles: ['Toolbar guide'],
+  services: ['Switch services','first','Screen Sharing','dcv','Amazon DCV','Switch services in the title. Keep the destination and mode directly above the fields they affect.'],
+  type: ['Larger text','first','Default','ax','Accessibility size','At larger sizes the login method becomes a menu. Labels move above the fields and the decorative icon gives way to the host name.'],
+  dark: ['Light & dark','first','Light','dark','Dark','The accent follows the app’s palette. The enabled Connect label switches from white to dark ink.'],
+  compare: ['Service picker','segments','Two visible services','first','Title menu','The extra row makes DCV easier to find. The proposed title menu leaves room for the host and keeps the sign-in method visible.'],
+  glass: ['Button treatment','plain','Plain Cancel','first','Native Liquid Glass','The standard close role gives dismissal a compact shape. Cancel is reserved for abandoning an edit or stopping an attempt.'],
+  fold: ['Duo layouts','first','Compact display','new','Wide display','Keep the first rail position for leaving and align the title with the content. The form fits within one pane.']
+};
+const rules=[
+ ['bar-hosts','Root page','Group Screen and Settings. Leave the leading edge free.'],
+ ['bar-folder','Back','Return to the parent. Keep the folder’s selection and scroll position.'],
+ ['bar-settings','Close','Dismiss Settings. Changes have already been applied.'],
+ ['bar-edit','Cancel or save','The × cancels. The checkmark saves. Ask before discarding unsaved edits.'],
+ ['phone-first','Choose a service','Tap the title to switch services. Keep Connect with the fields.'],
+ ['phone-live','Leave a session','The × asks before disconnecting. Keep Display and Control together on the other side.']
+];
+function available(device,key) {
+  if (device==='guide' || key==='roles') return device==='guide' && key==='roles';
+  if (key==='fold') return device==='duo';
+  if (device==='duo' && ['glass','compare'].includes(key)) return false;
+  const [_,l,,r]=data[key];
+  if (!Object.keys(embedded).length) return true;
+  return !!embedded[device+'-'+l] && !!embedded[device+'-'+r];
+}
+function selectSide(side) {
+  main.dataset.choice=side;
+  choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===side)));
+}
+function setDevice(device) {
+  const prior=pick.value;
+  main.dataset.device=device;
+  pick.hidden=device==='guide';
+  document.getElementById('legend').hidden=device!=='guide';
+  devices.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.device===device)));
+  pick.replaceChildren();
+  for (const [key,[label]] of Object.entries(data)) {
+    if (available(device,key)) pick.add(new Option(label,key));
+  }
+  if (prior && available(device,prior)) pick.value=prior;
+  draw();
+}
+function draw() {
+  const device=main.dataset.device, key=pick.value;
+  const guide=key==='roles', rail=device==='duo';
+  const el=document.getElementById('roles');
+  el.hidden=!guide;
+  document.getElementById('examples').hidden=guide;
+  main.classList.toggle('panels',rail && key!=='setup');
+  let note='SwiftUI prototype · Sample data';
+  if (guide) {
+    el.replaceChildren();
+    document.getElementById('message').textContent='Put the way out in a predictable place. Let the title name the destination. Group tools you use together.';
+    rules.forEach(([id,title,copy])=>{
+      const row=document.createElement('div');
+      row.className='bar';
+      const picture=document.createElement('div'),image=document.createElement('img');
+      picture.className='fragment';image.src=file(id);image.alt=title+' toolbar';picture.append(image);
+      const text=document.createElement('div'),strong=document.createElement('strong'),span=document.createElement('span');
+      text.className='rule';strong.textContent=title;span.textContent=copy;text.append(strong,span);
+      row.append(picture,text);el.append(row);
+    });
+    note='iPhone toolbar details · Native SwiftUI prototype';
+  } else {
+    const [,left,label,right,other,detail]=data[key];
+    const names=[label,other], slides=[left,right];
+    let summary=detail;
+    if (key==='setup') {
+      note='Build 32 and an isolated SwiftUI prototype · Simulator captures';
+      if (rail) {
+        slides[1]='first';
+        summary='Duo places × at the top of the side rail. The title stays at the content edge and the form uses the available pane.';
+        names[1]='Proposed · Filled';
+      }
+    }
+    if (rail && key==='fold') note='Duo simulator · Each panel was captured separately';
+    if (key==='live') note='Session prototype · The checkerboard is a test desktop';
+    document.getElementById('message').textContent=summary;
+    [...document.querySelectorAll('figure')].forEach((fig,i)=>{
+      choices[i].textContent=names[i];
+      fig.querySelector('figcaption').textContent=names[i];
+      const image=fig.querySelector('img');
+      image.alt=product[device]+' · '+names[i]+' · '+data[key][0];
+      image.src=file(device+'-'+slides[i]);
+    });
+    selectSide(key==='live' ? 0 : 1);
+  }
+  document.getElementById('source').textContent=note;
+}
+devices.forEach(b=>b.addEventListener('click',()=>setDevice(b.dataset.device)));
+choices.forEach((b,i)=>b.addEventListener('click',()=>selectSide(i)));
+pick.addEventListener('change',draw);
+setDevice('guide');
+</script>
+</body></html>

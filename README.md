@@ -45,6 +45,12 @@ Screen opens a separate window with a searchable list of desktops. Switch to Fil
 
 ### Mac Screen Sharing and VNC
 
+**First time connecting?** The [illustrated setup guide](docs/guides/mac-screen-sharing.html) shows the two switches to enable on the other Mac, where to find your username and how to connect from another Mac, iPhone or iPad.
+
+<p align="center">
+  <img src="docs/guides/mac-screen-sharing.svg" alt="Your device connects over SSH to the other Mac and shows its desktop" width="480">
+</p>
+
 Save a local TCP forward bound to loopback, such as local port 5901 to the SSH host’s localhost port 5900. Click the display icon beside the tunnel or choose **Screen** in the footer. Choose **Open Screen** from the row menu for a custom port. Opening the form leaves SSH untouched. **Connect** starts the tunnel if needed. For Mac Screen Sharing, choose **Mac User**, check the destination and enter the remote Mac account and password. You can leave the separate VNC password setting off. For other VNC servers, select **VNC Password** and enter it if required. The viewer opens in view-only mode. Enable **Control** for keyboard, pointer and clipboard actions. [VNC options and limits](docs/system-specs/modules/server-viewers.md)
 
 **Save in Keychain** starts on. After successful authentication and the first desktop image, RelayBar saves the login on this Mac. Turn off saving for a one-time login. Choose **Forget** to remove a saved login.
@@ -142,4 +148,4 @@ RelayBar's Sparkle feed and Homebrew cask are its own. Start with the [system sp
 
 ## iPhone and iPad
 
-An iPhone and iPad app is in development in this repository. It has not yet been released. [Mobile app design](docs/designs/relaybar-ios.md)
+The iPhone and iPad app is in development. [Compare the iPhone, Duo and iPad layouts](docs/designs/media/155/mobile-build-33.html) or read the [navigation guidelines](docs/designs/mobile-navigation.md) and [mobile app design](docs/designs/relaybar-ios.md).

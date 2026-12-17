@@ -1,6 +1,6 @@
 # House style
 
-RelayBar and the reader draw from one palette, `HousePalette` in the `HouseStyle` module of `Packages/AppComposition` ([Task 069](../../task-specs/069-shared-paper-palette.md)). Its token values are written nowhere else. The system accent colour is not a token; both apps keep using it for selections, plugin marks, RelayBar's group actions and its Quick Add card.
+RelayBar and the reader draw from one palette, `HousePalette` in the `HouseStyle` module of `Packages/AppComposition` ([Task 069](../../task-specs/069-shared-paper-palette.md)). The Mac uses the system accent for selections, plugin marks, group actions and the Quick Add card. Mobile uses an adaptive blue for links, selections and primary actions.
 
 How things move between states, with the same single definition for both apps, is in [Motion](motion.md).
 
@@ -41,6 +41,20 @@ Each token has two forms. **Paper** is the reader's warm palette, light and dark
 macOS's own orange and red are too light for small text, so the standard form moves them as shown; that also keeps them readable on a highlighted row over the grey window of macOS 13 to 15. The paper dark failure red is a shade lighter than the popover's earlier `#ff6b62`, which fell just short of 4.5:1 on a dark card.
 
 Text tokens hold at least 4.5:1 on every surface they are drawn on, in both forms and appearances: ink and muted on paper, panel, card, stage and selected, and on the fill over paper, panel and card, laid twice over paper (a pressed popover button) and at 1.6 times over paper (the reader's hovered details); warning and failure on paper, panel and card, and on the fill over paper (a highlighted popover row); amber, in the paper form, on paper, panel, stage and selected; button text on a button and paper on ink.
+
+## Mobile controls
+
+HouseStyle supplies `MobileMetrics`, `MobileAccent`, `MobilePrimaryButton`, `MobileSecondaryButton`, `MobileCancelButton` and `MobileFieldRow`. The address, SSH login and website port cards share a 1.5 pt blue focus outline. Cancel uses the native toolbar role, neutral ink and Escape. `mobilePortField` shows digits on the first keyboard and uses Next for a following field or Go for an immediate action. The [mobile navigation guide](../../designs/mobile-navigation.md) explains when each is used.
+
+| Use | Treatment |
+| --- | --- |
+| Navigation | Native Liquid Glass groups. Use a neutral close symbol for dismissal, a chevron for Back and words for the action that discards or disconnects. |
+| App-drawn actions | Minimum 44 pt square hit area, including padding. A standard 18 pt glyph may occupy less. Keep neighbouring hit areas separate. |
+| Form | A solid 18 pt radius card, 16 pt horizontal inset and 54 pt minimum rows. Stack the label above the value as text grows. Keep the group on one side of a fold. |
+| Main action | One large glass-prominent capsule, at least 50 pt tall. Blue `#2456A6` in light appearance and `#91B8FA` in dark appearance, with the paired button text. The same blue identifies links and selection. |
+| Secondary actions | Plain system glass and an explicit accessible verb. Use a separate cancel action where an approval or deletion has consequences. Keep permanent approval less prominent than one-time approval. |
+
+Forms use a readable column up to 410 pt wide, or 484 pt above the 620 pt layout threshold. Field values align at the leading edge. Empty hints on opaque cards use `HouseColor.muted` and entered values use ink. Numeric hints name an example. The label remains when typing hides the hint. A stacked row leaves 3 pt between label and field and 6 pt above the next divider. A short pane or editing on a phone reduces the top gap and introductory text. SwiftUI owns the bar margins, button shapes and material response to accessibility settings. Check text against the actual rendered material in each appearance.
 
 ## Drawing and switching
 

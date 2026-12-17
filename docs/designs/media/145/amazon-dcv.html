@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RelayBar · Amazon DCV</title>
+<style>
+:root{color-scheme:light dark;font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);color:var(--foreground,CanvasText)}
+*{box-sizing:border-box}body{margin:0}main{width:min(100%,532px);margin:auto;font-size:13px;line-height:1.4}
+.window{background:var(--card,Canvas);color:var(--card-foreground,CanvasText);border:1px solid var(--border,#8885);border-radius:var(--radius,14px);overflow:hidden;box-shadow:0 4px 12px #0000000c;--sub:var(--muted-foreground,#797981);--line:var(--border,#8884);--fill:color-mix(in srgb,currentColor 7%,transparent)}
+form{margin:0}article{padding:24px;min-height:361px}header,.row,footer,.line,.clients,.actions,.tabs,.titlebar,.note{display:flex;align-items:center}header{gap:14px;margin-bottom:18px}
+.titlebar{position:relative;justify-content:center;text-align:center;font-weight:600;line-height:32px;background:color-mix(in srgb,currentColor 4%,transparent);border-bottom:1px solid var(--line)}
+.dots{position:absolute;left:14px;display:flex;gap:7px}.dots i{width:11px;height:11px;border-radius:50%;background:#ff6058}.dots i+i{background:#ffbd41}.dots i+i+i{background:#29c840}
+svg{width:17px;height:17px;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.logo{display:grid;place-items:center;background:linear-gradient(155deg,#44baff,#0073ed);width:48px;height:48px;flex:none;color:white;border-radius:12px}.logo svg{width:29px;height:29px;stroke-width:2}
+h1,h2,p{margin:0}h1{font-size:18px;letter-spacing:-.45px}header p{margin-top:2px;color:var(--sub)}h2,.label{display:block;font-weight:620;font-size:13px;margin-bottom:6px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;min-width:0}input,select{background:var(--popover,Canvas);color:var(--popover-foreground,CanvasText);padding:7px 9px}input{width:100%}button{background:var(--fill);cursor:pointer;padding:4px 12px;white-space:nowrap}button:disabled{opacity:.46;cursor:default}button:hover:enabled{filter:brightness(.94)}button:focus-visible,input:focus,select:focus-visible{outline:3px solid #1681ef55;outline-offset:1px}button:active:enabled{transform:translateY(1px)}
+.tabs{width:fit-content;padding:2px;background:var(--fill);border-radius:8px;margin-bottom:17px;gap:2px}.tabs button{padding:3px 12px;background:none;border:0}.tabs [aria-pressed=true]{background:var(--popover,Canvas);color:var(--popover-foreground,CanvasText);box-shadow:0 1px 3px #0002;font-weight:550}
+.row{gap:8px}.star{padding:0 11px;height:34px}.star[aria-pressed=true] svg{color:#f0990b;fill:currentColor}
+.hint{margin:6px 0 17px;color:var(--sub);font-size:12px;line-height:1.45}.hint.invalid{color:var(--destructive,#c54134)}
+.line{border-bottom:1px solid var(--line);gap:6px}.line button{background:transparent;border:0;border-radius:5px;display:flex;align-items:center;gap:9px;text-align:left;padding:7px 2px}.line button:hover,.link:hover{background:var(--fill)}.line button:first-child{flex:1}.line button span{overflow:hidden;text-overflow:ellipsis}.line svg{color:var(--sub)}#saved{max-height:110px;overflow:auto}#tunnel{width:100%;margin-bottom:17px}.link{color:var(--info,#1885ee);font-size:12px;background:none;border:0;padding:4px 0}
+footer{justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 21px;border-top:1px solid var(--line)}.clients,.actions{gap:8px}.actions{margin-left:auto}.clients select{padding:4px 5px}.primary{background:#087dfa;color:white;border-color:#0875e9;font-weight:530}
+.note{font-size:12px;justify-content:space-between;gap:8px;padding:9px 1px 0;color:var(--muted-foreground,#82828b)}output:not(:empty){display:block;overflow-wrap:anywhere;padding:9px 20px;font-size:12px;background:var(--fill);border-top:1px solid var(--line)}
+[hidden]{display:none!important}
+@media(max-width:480px){article{padding:17px;min-height:360px}.titlebar{font-size:12px}.dots{gap:5px;left:10px}.dots i{width:9px;height:9px}footer{padding:14px 17px;gap:12px}.actions{width:100%}.actions button{flex:1}.tabs{width:100%}.tabs button{flex:1;padding-inline:3px}.note{font-size:11px}.logo{height:42px;width:42px}.clients{width:100%;justify-content:space-between}.clients select{max-width:62%}}
+</style>
+<main>
+<svg width="0" height="0" style="display:none"><symbol id="screen" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M9 21h6m-3-3.5V21"/></symbol></svg>
+<div class="window">
+<div class="titlebar"><span aria-hidden="true" class="dots"><i></i><i></i><i></i></span>Open desktop</div>
+<form id="desk" autocomplete="off">
+<article>
+<header><div class="logo"><svg aria-hidden="true"><use href="#screen"/></svg></div><div><h1>Amazon DCV</h1><p>Open a desktop on your EC2 instance.</p></div></header>
+<div class="tabs" role="group" aria-label="Connection"><button id="direct" type="button" aria-pressed="true">Direct address</button><button type="button" id="ssh" aria-pressed="false">SSH tunnel</button></div>
+<section id="addr">
+<label class="label" for="host">DCV address</label>
+<div class="row"><input id="host" maxlength="512" placeholder="gpu.example.com:8443#studio" spellcheck="false"><button class="star" type="button" id="star" aria-pressed="false" aria-label="Save desktop"><svg viewBox="0 0 24 24"><path d="M12 2.6l3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-1z"/></svg></button></div>
+<p id="help" class="hint"></p>
+<h2 id="savedtitle">Saved desktops</h2><div id="saved"></div>
+</section>
+<section hidden id="tunnels">
+<label class="label" for="tunnel">Running local tunnel</label>
+<select id="tunnel"><option value="18443">Render studio · gpu-west · :18443 → :8443</option><option value="28443">Visualization · viz-east · :28443 → :8443</option></select>
+<label class="label" for="session">Session ID</label><input id="session" placeholder="Optional" value="studio" spellcheck="false">
+<p id="route" class="hint"></p>
+</section>
+</article>
+<footer><label class="clients">Open with <select id="client"><option value="https">Web browser</option><option value="dcv">DCV client</option></select></label><div class="actions"><button id="cancel" type="button">Cancel</button><button id="launch" class="primary">Open desktop</button></div></footer>
+<output id="result" aria-live="polite"></output>
+</form>
+</div>
+<div class="note"><span>Interactive sample · No connections are made</span><button class="link" id="reset">Reset</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let saved=[],viaSSH=false;
+function parse(raw){
+ const value=raw.trim();
+ if(!value||/[^\x21-\x7e]|[%\\@?]/.test(value))return null;
+ const m=value.match(/^(?:(https|dcv):\/\/)?(\[[a-f\d:]+\]|[\w.-]+)(?::(\d+))?\/?(?:#([a-z\d._~-]{0,128}))?$/i);
+ if(!m)return null;
+ const port=Number(m[3]||(m[1]?.toLowerCase()==='https'?443:8443));
+ if(!port||port>65535)return null;
+ if(!m[2].startsWith('[')&&m[2].split('.').some(s=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)))return null;
+ return m[2].toLowerCase()+':'+port+(m[4]?'#'+m[4]:'');
+}
+function target(){return viaSSH?(/^[a-z0-9._~-]{0,128}$/i.test($('session').value)?'127.0.0.1:'+$('tunnel').value+($('session').value?'#'+$('session').value:''):null):parse($('host').value)}
+function update(){
+ const t=target(),s=saved.includes(t),bad=$('host').value&&!t;
+ $('result').textContent='';
+ $('help').textContent=bad?'Use a hostname, optional port and #session. Omit credentials, queries and paths.':'A hostname uses port 8443. Add #session to open a specific desktop.';
+ $('help').classList.toggle('invalid',!!bad);
+ $('route').textContent=t?'Opens '+t+' through SSH. Verify the server certificate before signing in.':'Use the session ID without #, spaces or a URL.';
+ $('route').classList.toggle('invalid',!t);
+ $('star').setAttribute('aria-pressed',s);$('star').title=s?'Remove saved desktop':'Save desktop';$('star').setAttribute('aria-label',$('star').title);
+ $('star').disabled=$('launch').disabled=!t;
+}
+function show(ssh){
+ viaSSH=ssh;
+ $('direct').setAttribute('aria-pressed',!ssh);$('ssh').setAttribute('aria-pressed',ssh);
+ $('addr').hidden=ssh;$('tunnels').hidden=!ssh;update();
+}
+function list(){
+ $('saved').replaceChildren();$('savedtitle').hidden=!saved.length;
+ if(!saved.length)$('saved').textContent='Use the star to save an address on this device. Sign in when the desktop opens.';
+ saved.forEach(value=>{
+  const row=document.createElement('div');row.className='line';
+  row.innerHTML='<button type="button"><svg><use href="#screen"/></svg><span></span></button><button type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></button>';
+  row.querySelector('span').textContent=value;
+  row.firstChild.onclick=()=>{$('host').value=value;update();$('host').focus()};
+  row.lastChild.setAttribute('aria-label','Forget '+value);
+  row.lastChild.onclick=()=>{saved=saved.filter(v=>v!==value);list();update()};
+  $('saved').append(row);
+ });
+}
+function reset(){
+ saved=['gpu-west.example.com:8443#studio','visualize.example.com:8443#research'];
+ $('host').value=saved[0];$('session').value='studio';$('client').selectedIndex=$('tunnel').selectedIndex=0;list();show(false)
+}
+$('desk').oninput=update;
+$('desk').onsubmit=e=>{e.preventDefault();const t=target();if(!t)return;const [endpoint,id]=t.split('#');$('result').textContent='Preview only · '+$('client').value+'://'+endpoint+'/'+(id?'#'+id:'')};
+$('star').onclick=()=>{const t=target();if(!t)return;saved=saved.includes(t)?saved.filter(v=>v!==t):[t,...saved];list();update()};
+$('direct').onclick=()=>show(false);$('ssh').onclick=()=>show(true);
+$('cancel').onclick=()=>{$('host').value='';$('session').value='';show(false)};
+$('reset').onclick=reset;reset();
+</script>
+</html>

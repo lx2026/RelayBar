@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 174" role="img" aria-labelledby="title desc">
+  <title id="title">One desktop, two sharing settings</title>
+  <desc id="desc">Your device uses Remote Login for the SSH connection. Screen Sharing shows the Mac desktop on your device.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f4b390"/><stop offset=".66" stop-color="#ffe7bb"/>
+    </linearGradient>
+    <linearGradient id="near" x2="1" y2=".2">
+      <stop stop-color="#0b4444"/><stop offset="1" stop-color="#417b74"/>
+    </linearGradient>
+    <linearGradient id="case" x2="0" y2="1">
+      <stop stop-color="#bcc4c3"/><stop offset=".6" stop-color="#e7ebe9"/><stop offset="1" stop-color="#c5cccb"/>
+    </linearGradient>
+    <clipPath id="window"><rect width="144" height="88" rx="5"/></clipPath>
+    <g id="wallpaper" clip-path="url(#window)">
+      <rect width="144" height="88" fill="url(#sky)"/>
+      <circle fill="#fffdf0" cx="100" cy="34" r="12"/>
+      <path d="M0 58Q53 29 94 46T159 44V92H0Z" fill="#8eb1a3"/>
+      <path d="M0 30C58 35 70 83 149 53V95H0Z" fill="#457c75"/>
+      <path d="M0 85C59 66 103 71 148 33V90H0Z" fill="url(#near)"/>
+    </g>
+    <style>
+      text{font:600 17px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;fill:#252823;text-anchor:middle}
+      .route{stroke:#265eaa}.lock{fill:#265eaa}.line{stroke:#dde2dd}
+      @media(prefers-color-scheme:dark){text{fill:#eeefeb}.route{stroke:#93b9ff}.lock{fill:#93b9ff}.line{stroke:#727b7c}}
+    </style>
+  </defs>
+  <g transform="translate(11 34)">
+    <rect x="7" width="121" height="84" rx="9" fill="#21282a" class="line"/>
+    <use href="#wallpaper" transform="translate(12 5) scale(.77 .84)"/>
+    <path d="M0 83H135Q134 90 126 90H9Q1 90 0 83" fill="url(#case)"/>
+    <rect x="47" y="83" width="31" height="2" rx="1" fill="#9da7a7"/>
+    <g transform="translate(102 31)">
+      <rect x="-2" y="-2" width="40" height="70" rx="9" fill="#21282a" class="line"/>
+      <clipPath id="phone"><rect x="1" y="1" width="34" height="64" rx="6"/></clipPath>
+      <g clip-path="url(#phone)"><use href="#wallpaper" transform="translate(-43 0) scale(.74)"/></g>
+      <rect x="12" y="3" width="12" height="4" rx="2" fill="#21282a"/>
+    </g>
+  </g>
+  <g class="route" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-dasharray="2 7" d="M164 76H209M253 76H299"/>
+    <path d="m294 70 6 6-6 6"/>
+    <rect x="219" y="69" width="24" height="20" rx="5"/>
+    <path d="M224 69V64a7 7 0 0 1 14 0v5M231 78v4"/>
+  </g>
+  <circle cx="231" cy="77" r="2" class="lock"/>
+  <text class="lock" x="231" y="113">SSH</text>
+  <g transform="translate(315 13)">
+    <path fill="url(#case)" d="M58 95H96L99 115H55Z"/>
+    <rect x="45" y="114" width="64" height="4" rx="2" fill="#acb8b7"/>
+    <rect width="154" height="99" rx="10" fill="#21282a" class="line"/>
+    <use href="#wallpaper" x="5" y="5"/>
+  </g>
+  <text x="83" y="158">Your device</text>
+  <text x="392" y="158">The other Mac</text>
+</svg>

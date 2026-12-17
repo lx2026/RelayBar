@@ -31,6 +31,22 @@ Completion does not authorize a commit, push, release, or deployment. Follow [`A
 
 ## Active tasks
 
+- [Task 155 — Mobile navigation and session controls](155-mobile-navigation.md) · [Design guide](../designs/mobile-navigation.md) · [Visual review](../designs/media/155/top-bars.html) · [Verification](../verification/155-mobile-navigation.md)
+- [Task 154 — Microphone from iPhone and iPad](154-mobile-screen-microphone.md)
+- [Task 153 — Remote shortcuts and microphone on Mac](153-screen-input-on-mac.md) · [Verification](../verification/153-screen-input-on-mac.md)
+- [Task 149 — Screen window](149-screen-window.md) · [Verification](../verification/149-screen-window.md)
+- [Task 148 — Simplify the RelayBar popover](148-mac-popover.md) · [Verification](../verification/148-mac-popover.md)
+
+- [Task 147 — Mac User sign-in on iPhone and iPad](147-mobile-mac-user.md) · [Verification](../verification/147-mobile-mac-user.md)
+
+- [Task 146 — Mac User in Screen Sharing](146-mac-user-screen-sharing.md) · [Verification](../verification/146-mac-user-screen-sharing.md)
+
+- [Task 145 — Amazon DCV for EC2](145-amazon-dcv-ec2.md) · [Verification](../verification/145-amazon-dcv-ec2.md)
+
+- [Task 142 — Prepare RelayBar for the iOS App Store](142-ios-store-preparation.md) · [Verification](../verification/142-ios-store-preparation.md)
+
+- [Task 141 — Duo layout with the sidebar hidden](141-duo-sidebar-layout.md) · [Verification](../verification/141-duo-sidebar-layout.md)
+
 - [Task 132 — RelayBar 2.0.0 Beta 9](132-relaybar-2.0.0-beta-9.md) — Build 63 is [published](../verification/132-relaybar-2.0.0-beta-9.md). The installed interface run is pending.
 
 - [Task 105 — Choosing a folder on a host by browsing](105-choose-a-host-folder-by-browsing.md) — implemented; installed as RelayBar 2.0.0 (41) on 2026-12-07; pointer use in the installed app open; Add Path… lists the folders of the host's home folder, narrows them as a name is typed and still opens a typed path; see the [verification record](../verification/105-choose-a-host-folder-by-browsing.md)
@@ -99,8 +115,24 @@ No deferred tasks.
 
 ## Recent completed work
 
+- [Task 151 — Organize Screen sign-in](archive/151-screen-login-layout.md) · [Verification](../verification/151-screen-login-layout.md)
+
+- [Task 137 — Remember Screen logins on Mac](archive/137-mac-vnc-logins.md) · [Verification](../verification/137-mac-vnc-logins.md)
+
+- [Task 150 — Screen readability](archive/150-screen-readability.md) · [Verification](../verification/150-screen-readability.md)
+
 - [Task 152 — RelayBar 2.0.1](archive/152-relaybar-2.0.1.md) · [Verification](../verification/152-relaybar-2.0.1.md)
 - [Task 140 — RelayBar 2.0.0](archive/140-relaybar-2.0.0.md) · [Verification](../verification/140-relaybar-2.0.0.md)
+
+- [Task 139 — Swipe up for Home](archive/139-mobile-home-bar.md) — Mobile build 28 puts Home in a floating bar and document tools in More. [Verification](../verification/139-mobile-home-bar.md) covers the gestures, sidebar and Duo installation.
+
+- [Task 138 — RelayBar logo on iPhone and iPad](archive/138-mobile-relaybar-logo.md) — Build 26 shares the Mac Route drawing across the Home Screen and mobile interface. [Verification](../verification/138-mobile-relaybar-logo.md) covers the artwork, layout and device checks.
+- [Task 136 — Duo folders and saved VNC logins](archive/136-duo-folders-and-vnc.md) — Mobile build 25 aligns expanded folders and remembers VNC logins per trusted host and port. [Verification](../verification/136-duo-folders-and-vnc.md) covers both mobile layouts, Keychain and the Duo install.
+- [Task 135 — Duo side toolbar](archive/135-duo-toolbar.md) — Mobile build 24 moves workspace controls to the Duo’s side. [Verification](../verification/135-duo-toolbar.md) covers navigation, tap targets and horizontal layouts.
+
+- [Task 134 — Mobile Home](archive/134-mobile-home.md) — Mobile build 23 adapts Home to the Duo cover and expanded Start. [Verification](../verification/134-mobile-home.md) covers the cover display, window sizes and navigation.
+
+- [Task 133 — Closed-lid mode](archive/133-closed-lid-mode.md) — Build 64 adds an administrator-approved system sleep setting. [Verification](../verification/133-closed-lid-mode.md) covers the closed MacBook and simulated authorization.
 
 - [Task 131 — Keep Awake](archive/131-keep-awake.md) — Mac build 62 adds timed and indefinite idle sleep prevention, including AC-only sessions. [Verification](../verification/131-keep-awake.md) covers Mac and simulator tests at zero brightness.
 

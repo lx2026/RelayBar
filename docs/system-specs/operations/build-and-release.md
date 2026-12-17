@@ -23,7 +23,7 @@ configuration, while its credentials remain in Keychain. Sparkle's
 
 - `./scripts/test.sh` runs the shared packages, RelayBar, the reader's libraries and the mobile app; pass `relaybar`, `reader` (the reader's libraries), `shared`, `transport` or `mobile` to select one. `ProductNameTests` scans every tracked text file and path for the earlier reader app's name ([Verification](verification.md#product-name)); with `RELAYBAR_BUILT_APP` set to a built `RelayBar.app` it also scans that bundle's Info.plist values, file names and string tables.
 - `./scripts/build-app.sh` builds and signs `.build/RelayBar.app`.
-- `RelayBar.app/Contents/MacOS/RelayBar --check-remote-files <ssh-host> <remote-folder>` is the installed test of the reader's remote files. It starts no app (no status item, window or Dock icon) and runs beside a running RelayBar. Through a broker session made the way the reader's is, over a host list kept in memory, it lists the folder, uploads a Markdown file it generates under a name the listing does not hold, lists again and finds it, fetches it and downloads it through the unlimited path comparing the bytes each time, then deletes it and lists again to find it gone. It prints one line per step with its outcome and time, says whether the host answered through the helper or over SFTP alone, and exits 0 only when every step passed. A host that does not answer gives one line and exit 1; other arguments to the flag print its usage and exit 64. After a failed step it deletes its file if a fresh listing still holds it. It removes its local temporary folder and its SSH connection before it exits. A run that has not finished after 300 seconds exits 1.
+- `RelayBar.app/Contents/MacOS/RelayBar --check-remote-files <ssh-host> <remote-folder>` is the installed test of the reader's remote files. It starts no app (no status item, window or Dock icon) and runs beside a running RelayBar. Through a broker session made the way the reader's is, over a host list kept in memory, it connects to a new address, lists home, verifies that the host was saved, lists the requested folder, uploads a Markdown file it generates under a name the listing does not hold, lists again and finds it, fetches it and downloads it through the unlimited path comparing the bytes each time, then deletes it and lists again to find it gone. It prints one line per step with its outcome and time, says whether the host answered through the helper or over SFTP alone, and exits 0 only when every step passed. A host that does not answer gives one line and exit 1; other arguments to the flag print its usage and exit 64. After a failed step it deletes its file if a fresh listing still holds it. It removes its local temporary folder and its SSH connection before it exits. A run that has not finished after 300 seconds exits 1.
 - `RelayBar.app/Contents/MacOS/RelayBar --check-interface [--pictures <folder>]` is the installed test of the interface. It waits until the keyboard and pointer have been idle for 300 seconds (`--now` skips the wait and is only for a Mac nobody is using), refuses behind a locked screen or an asleep display (exit 3), then copies the bundle into a new temporary folder, gives the copy the identifier `com.lx2026.RelayBar.interface-check`, signs it ad hoc and starts it with its own home, temporary folder and generated library. A running RelayBar and the person's preferences, catalog, defaults and files are not touched. The copy drives itself and prints one line per row with `passed`, `failed` or `skipped` (a row nothing in the copy can drive, counted as unproven) and what it found; the check exits 0 only when no row failed and every stage ran, 1 when one failed or when the copy crashed, ended without its summary or left a stage out (a line then names the stages that did not run), and 4 with an `interrupted` line when the keyboard or pointer is used during the run, after closing the copy's windows. Each failed row gets a picture of the app's own window, every row with `--pictures`; the copy's own log is `copy.log` in the same folder. Afterwards it deletes the copy, its folder and its preferences files and removes it from Launch Services. See [Verification](verification.md#the-running-interface).
 - `./scripts/package-release.sh [relaybar]` creates `.build/RelayBar.zip`.
 - `./scripts/notarize-release.sh [relaybar]` builds RelayBar, submits its archive, requires an Accepted result, staples, rebuilds the ZIP and validates a clean extraction. Submission JSON is retained as `.build/notarization-relaybar.json`. Any other app name fails before building.
@@ -210,6 +210,8 @@ The primary and secondary downloads and the Homebrew command point to stable Rel
 
 ## iPhone and iPad development
 
+The [Duo verification](../../verification/155-mobile-navigation.md#duo-installation) covers the mobile upgrade and launch.
+
 The mobile target uses `Apps/RelayBarMobile/App/Version.xcconfig` for both build configurations. From the repository root, build it against the installed iOS Simulator SDK without launching a device:
 
 ```sh
@@ -229,6 +231,16 @@ xcodebuild -project Apps/RelayBarMobile/RelayBarMobile.xcodeproj -scheme RelayBa
 
 Preview the archive step with `./scripts/archive-mobile.sh --dry-run`. For a signed archive, the maintainer supplies the confirmed boolean encryption declaration in the app’s Info.plist, sets `DEVELOPMENT_TEAM` and installs the appropriate local signing assets. Run `./scripts/archive-mobile.sh` to create `.build/RelayBarMobile.xcarchive`. Export, upload, TestFlight distribution and App Store publication require explicit maintainer approval. [Export compliance](../../release/mobile/export-compliance.md)
 
+Keep automatic build-number management off. Check the signed archive against the export compliance declaration before uploading.
+
+Use a local copy of the [release status template](../../release/mobile/status.html). Keep the upload and review milestones separate.
+
+### iOS App Review checklist
+
+- Check the exported app’s entitlements and embedded extensions against the [review notes](../../release/mobile/review-notes.md). RelayBar forwards individual connections over SSH. It has no VPN feature and collects no VPN data.
+- Keep that clarification and the sample walkthrough in App Review Information → Notes. Reload the version and verify the saved text, build number and manual release setting.
+- If Apple flags VPN functionality, also reply in the submission’s message thread. Verify the posted reply and record Apple’s review status separately from public release.
+
 ## Going back to an earlier build
 
 A build with Task 120's plugin kernel reads every saved file build 44 wrote. Going back the other way loses
@@ -237,6 +249,8 @@ of build 44 drops pinned places, websites, certificates and prompts the next tim
 files back; keep a copy of the preferences before installing a newer build if going back may be wanted.
 
 ## Release and installation history
+
+Local builds 64–80 covered Screen, Files and the menu bar. See the [verification index](../../verification/README.md) for test coverage. Installation receipts stay local.
 
 On 2026-12-15, **RelayBar 2.0.1 (79)** replaced local candidate 78 after a backup and normal quit. The installed app passed strict signature, ticket, Gatekeeper, launch, saved profile and all eight broker checks. [Task 152 verification](../../verification/152-relaybar-2.0.1.md)
 

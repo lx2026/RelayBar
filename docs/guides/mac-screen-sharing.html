@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Set up Mac screen sharing · RelayBar</title>
+  <meta name="description" content="See which two Mac settings to turn on, find your login name, and open the desktop from RelayBar on another device.">
+  <link rel="icon" href="../favicon.png">
+  <link rel="stylesheet" href="../styles.css?v=20261118">
+  <style>
+    :root {
+      --paper:var(--bg,var(--background,Canvas)); --text:var(--ink,var(--foreground,CanvasText));
+      --quiet:var(--ink-soft,var(--muted-foreground,#545952)); --rule:var(--line,var(--border,#deded9));
+      --tile:var(--card,Canvas); --shade:var(--stage,var(--secondary,#eff2f0));
+      --action:var(--link,var(--primary,#2456a6)); --blue:#215bac; --green:#12665d;
+      --sky:#e6effe; --mint:#ddf4eb; --switch:#2165cc; --tray:#ebefef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --blue:#a7c8ff; --green:#9ae1d1; --sky:#1c3759; --mint:#173e39; --tray:#202223; --switch:#2561b6 }
+    }
+    * { box-sizing:border-box }
+    body { margin:0; color:var(--text); line-height:1.52; font-family:var(--sans,var(--font-sans,system-ui,sans-serif)) }
+    .guide { display:block; max-width:970px; margin-inline:auto }
+    .mast, .intro, .step { display:flex; align-items:center; gap:clamp(18px,4vw,52px) }
+    .mast { justify-content:space-between; padding-block:22px; border-bottom:1px solid var(--rule) }
+    .mast a { color:var(--text); text-decoration:none; font-size:1.05rem; font-weight:650 }
+    .mast img { width:28px; height:auto }
+    .mast a, .help-link { display:inline-flex; align-items:center; gap:10px; min-height:44px }
+    .mast .help-link { color:var(--action); font-size:.94rem; font-weight:500 }
+    .intro { padding-block:clamp(26px,5vw,60px); justify-content:space-between }
+    .intro>div { flex:1 }
+    .intro .map { width:44%; max-width:420px; height:auto; flex-shrink:0 }
+    .guide :is(h1,h2,h3,p,ol,figure,fieldset) { margin:0 }
+    .guide :is(h1,h2,h3) { text-wrap:balance; line-height:1.14; letter-spacing:-.028em; color:var(--text) }
+    .guide h1 { font-size:clamp(2.12rem,4.6vw,3.1rem); font-weight:700; letter-spacing:-.042em }
+    .guide h2 { font-size:clamp(1.4rem,3.2vw,1.86rem) }
+    .guide h3 { font-size:1.18rem; font-weight:650; letter-spacing:-.016em }
+    .guide p { max-width:64ch; color:var(--quiet); margin-top:.62rem }
+    .guide strong { color:var(--text); font-weight:620 }
+    .guide code { font-family:var(--mono,var(--font-mono,monospace)); font-size:.91em; overflow-wrap:anywhere }
+    .guide :is(summary,a,button,input):focus-visible { outline:3px solid var(--action); outline-offset:3px }
+    .guide a { text-underline-offset:3px }
+    .chapter { border-top:1px solid var(--rule); padding-block:26px }
+    .chapter h2 { display:flex; align-items:baseline; gap:12px }
+    .label { color:var(--blue); font-size:.85rem; line-height:1; font-weight:650; letter-spacing:.03em; padding-bottom:10px }
+    .step { align-items:center; padding-top:26px; justify-content:space-between }
+    .step>div { flex:1; min-width:0 }
+    .guide figure { width:43%; max-width:382px; flex-shrink:0 }
+    .guide figure svg { display:block; width:100%; height:auto; border-radius:18px; background:var(--tray) }
+    .guide svg text { font:500 16px var(--sans,var(--font-sans,system-ui,sans-serif)); fill:var(--text) }
+    .guide svg .strong { font-weight:650 }
+    .guide svg .small { font-size:14px; fill:var(--quiet) }
+    .guide .panel { fill:var(--tile); stroke:var(--rule) }
+    .guide .blue { fill:var(--blue); color:var(--blue) }
+    .guide .green { fill:var(--green); color:var(--green) }
+    .guide .username { background:var(--sky); color:var(--blue) }
+    .guide .host { background:var(--mint); color:var(--green) }
+    .guide code:is(.username,.host) { padding:.12em .33em; border-radius:5px; white-space:nowrap }
+    .guide .fine { font-size:.9rem; line-height:1.48 }
+    .guide details { border-top:1px solid var(--rule) }
+    .guide details:first-of-type { margin-top:17px }
+    .guide summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; cursor:pointer; padding-block:9px; list-style:none; font-weight:570 }
+    .guide summary::-webkit-details-marker { display:none }
+    .guide summary::after { content:'+'; font-size:1.2rem; font-weight:400; color:var(--action) }
+    .guide details[open]>summary::after { content:'−' }
+    .guide details p { margin:0 0 12px }
+    .guide fieldset { border:none; min-width:0; padding:0 }
+    .guide legend, .choice input { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+    .choice { display:flex; width:fit-content; padding:4px; margin-top:18px; border-radius:30px; background:var(--shade) }
+    .choice label { display:flex; align-items:center; justify-content:center; text-align:center; cursor:pointer; flex:1 0 auto; border-radius:24px; padding:9px 19px; min-height:44px; font-size:.95rem; font-weight:590 }
+    .choice label:has(:checked) { background:var(--tile); box-shadow:0 1px 4px #10202818 }
+    .choice label:focus-within { outline:2px solid var(--action); outline-offset:2px }
+    @media screen {
+      fieldset:has(#mac:checked) .ios-route, fieldset:has(#ios:checked) .mac-route { display:none }
+      @supports selector(:has(*)) { .route-name { display:none } }
+    }
+    .snippet { background:var(--tile); border:1px solid var(--rule); padding:6px 6px 6px 14px; border-radius:13px; display:flex; align-items:center; gap:12px; margin-block:10px; line-height:1.45 }
+    .snippet code { user-select:all; flex:1; min-width:0; white-space:pre-wrap }
+    .snippet button { font:inherit; font-weight:570; padding:0 13px; border:0; min-height:44px; border-radius:18px; background:var(--shade); color:var(--text); cursor:pointer }
+    .guide .note { margin:1.2rem 0 0; padding:0 0 0 .85rem; border-inline-start:3px solid var(--blue); font-size:.94rem }
+    .guide .last { border-top:1px solid var(--rule); padding:18px 0 34px; color:var(--quiet); font-size:.9rem }
+    .guide .last a { display:inline-block; padding-block:9px; min-height:44px }
+    .guide .last span { padding-inline:.48em }
+    @media (max-width:680px) {
+      .mast { padding-block:10px }
+      .intro,.step { flex-direction:column; align-items:stretch; gap:18px }
+      .intro .map { width:100%; max-width:375px; align-self:center }
+      .guide figure { width:100%; align-self:center }
+      .chapter { padding-block:22px }
+      .choice { width:100%; max-width:380px }
+      .choice label { flex:1 1 auto; padding:7px 9px }
+    }
+    @media print {
+      .choice,.mast,.snippet button { display:none }
+      .chapter,.intro,.step { padding-block:9px }
+      .guide figure { max-width:300px }
+      .step,details { break-inside:avoid }
+      .intro { margin:0 }
+      .route-name { margin-top:12px }
+      details::details-content { content-visibility:visible; display:block }
+      .guide summary::after { display:none }
+    }
+  </style>
+</head>
+<body>
+  <main class="guide shell">
+    <header class="mast">
+      <a href="../index.html"><img src="../favicon.png" alt="">RelayBar</a>
+      <a class="help-link" href="#help">Connection help ↓</a>
+    </header>
+    <div class="intro">
+      <div>
+        <h1>See your Mac from another device</h1>
+        <p>Two settings work together. <strong>Remote Login</strong> makes the secure SSH connection. <strong>Screen Sharing</strong> puts the desktop on your other device.</p>
+      </div>
+      <img class="map" src="mac-screen-sharing.svg" width="480" height="174" alt="A laptop and phone display the other Mac’s desktop over SSH.">
+    </div>
+    <section class="chapter">
+      <div class="label">PART 1</div>
+      <h2>On the Mac you want to see</h2>
+      <div class="step">
+        <div>
+          <h3>Turn on both switches</h3>
+          <p>Open <strong>System Settings → General → Sharing</strong>. Click the info button ⓘ beside <strong>Remote Login</strong> and turn it on. Do the same for <strong>Screen Sharing</strong>.</p>
+          <p>Under <strong>Allow access for</strong>, choose <strong>Only these users</strong>. Use + to include your Mac account in both lists. Keep anyone else who still needs access.</p>
+          <p class="fine">Mac User works with the separate VNC password option off. Remote users don’t need full disk access for this.</p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 352 170" role="img" aria-label="In Sharing, check the info button for each service. Both switches should be on.">
+            <defs>
+              <g id="on">
+                <rect width="39" height="24" rx="12" fill="var(--switch)"/>
+                <circle cx="27" cy="12" r="9.5" fill="white"/>
+              </g>
+              <g id="info">
+                <circle r="13" fill="none" stroke="var(--blue)" stroke-width="1.65"/>
+                <circle cy="-5.8" r="1.55" fill="var(--blue)"/>
+                <path d="M-2 0H.5V6H3" fill="none" stroke="var(--blue)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1"/>
+              </g>
+            </defs>
+            <text x="22" y="30" class="strong">Sharing</text>
+            <rect x="14" y="44" width="324" height="112" rx="14" class="panel"/>
+            <path d="M70 100H338" stroke="var(--rule)"/>
+            <rect x="28" y="59" width="28" height="26" rx="6" fill="#303c45"/>
+            <path d="m34 67 5 5-5 5m8 0h7" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2"/>
+            <text x="70" y="78">Remote Login</text>
+            <use href="#on" x="242" y="60"/><use href="#info" x="309" y="72"/>
+            <rect x="28" y="115" width="28" height="26" rx="6" fill="#427ad7"/>
+            <path d="M33 121h18v12H33zm6 15h6" stroke="white" stroke-width="1.75" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+            <text x="70" y="134">Screen Sharing</text>
+            <use href="#on" x="242" y="116"/><use href="#info" x="309" y="128"/>
+          </svg>
+        </figure>
+      </div>
+      <div class="step">
+        <div>
+          <h3>Find your name and address</h3>
+          <p>Look inside <strong>Remote Login ⓘ</strong> for the line starting with <code>ssh</code>. In this example, <code class="username">alex</code> is the short account name and <code class="host">studio.local</code> is the address. Use your own two values below.</p>
+          <p class="fine">Try both devices on the same private Wi-Fi first. Away from home, use a reachable address on your private network or VPN. Keep port 5900 off the public internet.</p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 352 140" role="img" aria-label="In ssh alex at studio.local, the part before the at sign is the username and the rest is the address.">
+            <rect x="14" y="14" width="324" height="59" rx="13" class="panel"/>
+            <g font-family="monospace">
+              <rect x="96" y="28" width="55" height="30" rx="7" fill="var(--sky)"/>
+              <rect x="169" y="28" width="136" height="30" rx="7" fill="var(--mint)"/>
+              <text x="51" y="49" style="font:600 17px monospace">ssh</text>
+              <text x="103" y="49" class="blue" style="font:600 17px monospace">alex</text>
+              <text x="155" y="49" style="font:500 17px monospace">@</text>
+              <text x="176" y="49" class="green" style="font:600 17px monospace">studio.local</text>
+            </g>
+            <path d="M123 59V88Q123 95 116 95H86" stroke="var(--blue)" fill="none" stroke-width="1.6"/>
+            <path d="M236 59V88Q236 95 243 95H266" stroke="var(--green)" fill="none" stroke-width="1.6"/>
+            <text x="82" y="119" text-anchor="middle" class="blue strong">Username</text>
+            <text x="266" y="119" text-anchor="middle" class="green strong">Address</text>
+          </svg>
+        </figure>
+      </div>
+      <details>
+        <summary>Screen Sharing is dimmed</summary>
+        <p>Check <strong>Remote Management</strong> in Sharing. macOS uses one of these services at a time. If someone manages this Mac, ask them before making a change. On your own Mac, switch off Remote Management only if you no longer need it.</p>
+      </details>
+    </section>
+    <section class="chapter" id="connect">
+      <div class="label">PART 2</div>
+      <h2>On the device you’re using</h2>
+      <fieldset>
+        <legend>Choose your viewing device</legend>
+        <div class="choice">
+          <label><input type="radio" name="device" id="mac" value="mac" checked>Another Mac</label>
+          <label><input type="radio" name="device" id="ios" value="ios">iPhone or iPad</label>
+        </div>
+        <section class="mac-route">
+          <h3 class="route-name">Another Mac</h3>
+          <p class="note">Already have a forward to this Mac’s port 5900? Choose it in <strong>Screen</strong> and <a href="#login">go straight to sign-in</a>.</p>
+          <div class="step">
+            <div>
+              <h3>Check the SSH connection</h3>
+              <p>In Terminal on this Mac, replace the example address and run <code>ssh alex@studio.local</code>. If asked, <a href="#keys">verify the fingerprint</a> before trusting the Mac. Type <code>exit</code> once connected.</p>
+              <p>RelayBar needs an SSH key or agent that can sign in without prompting. Check it with this command. It should print your short name.</p>
+              <div class="snippet"><code>ssh -o BatchMode=yes alex@studio.local whoami</code></div>
+              <p class="fine"><a href="#ssh-help">It asks for a password or says permission denied</a></p>
+            </div>
+            <figure>
+              <svg viewBox="0 0 352 144" role="img" aria-label="A successful SSH check prints your account name, here alex, and returns to the prompt.">
+                <rect x="14" y="14" width="324" height="116" rx="13" fill="#202b30"/>
+                <g fill="#b4c1c6"><circle cx="31" cy="31" r="4"/><circle cx="44" cy="31" r="4"/><circle cx="57" cy="31" r="4"/></g>
+                <text x="175" y="36" text-anchor="middle" style="fill:#dce5e7;font-size:14px">Terminal</text>
+                <text x="30" y="69" style="fill:#a3d8ff;font:600 18px monospace">alex</text>
+                <path d="m95 62 4 4 9-10" fill="none" stroke="#8ce2bf" stroke-width="2.5" stroke-linecap="round"/>
+                <text x="30" y="106" style="fill:white;font:16px monospace">%</text>
+                <rect x="48" y="91" width="9" height="18" rx="1" fill="#b4c1c6"/>
+              </svg>
+            </figure>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Add the desktop</h3>
+              <p>Open <strong>Screen → Add Desktop… → Screen Sharing → New SSH Forward…</strong> in RelayBar. Paste this example into <strong>Quick Add</strong> and replace <code>alex@studio.local</code>.</p>
+              <div class="snippet"><code>ssh -N -L 127.0.0.1:5901:127.0.0.1:5900 alex@studio.local</code></div>
+              <p>Choose <strong>Import → Add Profile</strong>. Check the selected forward, then choose <strong>Save</strong>.</p>
+            </div>
+            <figure>
+              <svg viewBox="0 0 352 149" role="img" aria-label="Port 5901 on this Mac sends the connection through SSH to Screen Sharing on port 5900 on the other Mac.">
+                <g text-anchor="middle">
+                  <rect x="13" y="14" width="135" height="121" rx="13" class="panel"/>
+                  <rect x="204" y="14" width="135" height="121" rx="13" class="panel"/>
+                  <text x="81" y="42" class="strong">This Mac</text>
+                  <text x="271" y="42" class="strong">Other Mac</text>
+                  <text x="81" y="83" class="blue" style="font:600 26px monospace">5901</text>
+                  <text x="271" y="83" class="green" style="font:600 26px monospace">5900</text>
+                  <text x="81" y="113" class="small">Local port</text>
+                  <text x="271" y="113" class="small">Screen Sharing</text>
+                  <text x="176" y="61" class="small">SSH</text>
+                </g>
+                <path d="M128 75H222m-8-8 8 8-8 8" fill="none" stroke="var(--blue)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>
+              </svg>
+            </figure>
+          </div>
+        </section>
+        <section class="ios-route">
+          <h3 class="route-name">iPhone or iPad</h3>
+          <p class="note">These steps use the iPhone and iPad development build with Mac User support.</p>
+          <div class="step">
+            <div>
+              <h3>Connect to the Mac first</h3>
+              <p>Enter your <code>alex@studio.local</code> address in RelayBar and tap <strong>Continue</strong>, or choose a saved host. On the first connection, <a href="#keys">check the fingerprint</a> before you tap <strong>Trust and connect</strong>. Sign in to SSH when asked.</p>
+              <p>From the connected workspace, open <strong>Screen</strong> using the display icon. Choose <strong>Screen Sharing</strong>. Leave <strong>Port</strong> at <strong>5900</strong>. RelayBar opens it over SSH for you.</p>
+            </div>
+            <figure>
+              <svg viewBox="0 0 352 173" role="img" aria-label="First connect to alex at studio.local. Then use the display icon to open Screen.">
+                <rect x="15" y="14" width="322" height="62" rx="14" class="panel"/>
+                <rect x="30" y="33" width="29" height="24" rx="5" stroke="var(--text)" fill="none" stroke-width="1.8"/>
+                <path d="m36 40 4 4-4 4m7 0h8" fill="none" stroke="var(--text)" stroke-linecap="round" stroke-width="1.9"/>
+                <text x="78" y="51" style="font:600 17px monospace"><tspan class="blue">alex</tspan>@<tspan class="green">studio.local</tspan></text>
+                <path d="M45 78v24m-6-6 6 6 6-6" fill="none" stroke="var(--blue)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="17" y="110" width="56" height="50" rx="25" class="panel"/>
+                <path d="M32 125h26v17H32zm9 21h8m-4-4v4" stroke="var(--blue)" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+                <text x="91" y="141" class="strong">Open Screen</text>
+              </svg>
+            </figure>
+          </div>
+        </section>
+      </fieldset>
+      <div class="step" id="login">
+        <div>
+          <h3>Sign in with Mac User</h3>
+          <p>Check that the address is yours. Choose <strong>Mac User</strong>, enter the short name and the password you use to log in to the other Mac, then choose <strong>Connect</strong>.</p>
+          <p class="fine">The SSH connection gets you to the Mac. This second sign-in gives you its desktop. Leave <strong>Save in Keychain</strong> on to remember the login after the first picture arrives.</p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 352 199" role="img" aria-label="Select Mac User. Enter alex as the username and the other Mac’s login password, then choose Connect.">
+            <rect x="15" y="14" width="322" height="130" rx="14" class="panel"/>
+            <path d="M31 58H321M31 101H321" fill="none" stroke="var(--rule)"/>
+            <text x="30" y="42" class="small">Login</text><text x="147" y="42" class="strong">Mac User</text>
+            <path d="m297 34 5 5 5-5" stroke="var(--text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <text x="30" y="85" class="small">Username</text><text x="147" y="85" class="blue strong">alex</text>
+            <text x="30" y="129" class="small">Password</text><text x="147" y="129" letter-spacing="2">••••••••</text>
+            <rect x="15" y="153" width="322" height="35" rx="17.5" fill="var(--blue)"/>
+            <text x="176" y="176" class="strong" text-anchor="middle" style="fill:var(--sky)">Connect</text>
+          </svg>
+        </figure>
+      </div>
+      <div class="step">
+        <div>
+          <h3>Try a click</h3>
+          <p>When the desktop appears, you’re viewing it. Switch on <strong>Control</strong> and try opening a folder. Turn Control off whenever you just want to watch.</p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 352 92" role="img" aria-label="View only changes to Control when you turn on input.">
+            <rect x="14" y="22" width="134" height="48" rx="24" class="panel"/>
+            <g fill="none" stroke="var(--text)" stroke-width="1.8"><path d="M29 46Q41 28 53 46Q41 64 29 46Z"/><circle cx="41" cy="46" r="4"/></g>
+            <text x="64" y="51" style="font-size:15px">View only</text>
+            <path d="M161 46h27m-7-7 7 7-7 7" stroke="var(--quiet)" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2.3"/>
+            <rect x="202" y="22" width="136" height="48" rx="24" class="panel"/>
+            <text x="217" y="51" style="font-size:15px">Control</text>
+            <use href="#on" x="285" y="34"/>
+          </svg>
+        </figure>
+      </div>
+    </section>
+    <section class="chapter" id="help">
+      <h2>Where did you get stuck?</h2>
+      <details id="keys">
+        <summary>How do I check the fingerprint?</summary>
+        <p>A fingerprint identifies the Mac. On the Mac you want to reach, open Terminal. If the prompt names ED25519, run the command below. For another key type, use the matching public key command shown in RelayBar or ask the Mac’s administrator.</p>
+        <div class="snippet"><code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code></div>
+        <p>Compare the entire SHA256 value with the prompt on your other device. If they differ, stop and verify the address and key with the person who manages that Mac.</p>
+      </details>
+      <details id="ssh-help">
+        <summary>SSH works with a password, but my Mac can’t connect</summary>
+        <p>The Mac app uses <a href="https://man.openbsd.org/ssh_config#BatchMode">SSH without interactive prompts</a>. Set up your SSH key or load your existing key in the agent on the viewing Mac. The other Mac must allow that public key for your account. Keep the private key on the viewing Mac.</p>
+        <p>For a first key on your own Macs, use Terminal on the viewing Mac. Run <a href="https://man.openbsd.org/ssh-keygen">ssh-keygen</a>, accept the default location and set a passphrase. If a key already exists, stop before overwriting it.</p>
+        <div class="snippet"><code>ssh-keygen -t ed25519</code></div>
+        <p><a href="https://man.openbsd.org/ssh-add">Load the key</a> for this login. The passphrase unlocks the key locally.</p>
+        <div class="snippet"><code>ssh-add ~/.ssh/id_ed25519</code></div>
+        <p>After verifying the fingerprint, <a href="https://man7.org/linux/man-pages/man1/ssh-copy-id.1.html">authorize the public key</a> on the other Mac. Substitute your address below. Sign in once with that account’s password, then repeat the <code>BatchMode</code> check.</p>
+        <div class="snippet"><code>ssh-copy-id -i ~/.ssh/id_ed25519.pub alex@studio.local</code></div>
+      </details>
+      <details>
+        <summary>RelayBar can’t reach the Mac</summary>
+        <p>Wake the other Mac and check the address in Remote Login. If a <code>.local</code> name fails, try its current private IP address on the same network. If RelayBar reports that 5901 is busy, choose a free local port such as 5902. Keep the destination at 5900.</p>
+      </details>
+      <details>
+        <summary>SSH works, but Mac User rejects my login</summary>
+        <p>Check the allowed accounts under <strong>Screen Sharing ⓘ</strong>. Enter just the short username, such as <code>alex</code>. Use the password that unlocks that account on the other Mac. An SSH key passphrase or an Apple Account password serves a different purpose.</p>
+      </details>
+      <details>
+        <summary>How do I leave or turn off access?</summary>
+        <p>Disconnect the desktop in Screen. The SSH connection stays available. To close it too, stop the forward on Mac or disconnect the host on mobile. To revoke access, remove that account under each sharing service on the other Mac. Turn off a service only if nobody else needs it.</p>
+      </details>
+    </section>
+    <section class="chapter">
+      <h2>Once you’re connected</h2>
+      <p class="fine">These extras are in the development builds. The public Mac release 2.0.1 (79) has the sign-in steps above.</p>
+      <details>
+        <summary>Send Control-Space to the other Mac</summary>
+        <p>Turn on <strong>Control</strong>. Choose <strong>••• → Send Shortcut → Control-Space</strong> to send it once.</p>
+        <p>On Mac build 80, you can also focus the desktop and click the keyboard button. Allow Accessibility if prompted. <strong>Control-Option-Escape</strong> returns system shortcuts to your Mac.</p>
+      </details>
+      <details>
+        <summary>Use your microphone on the other Mac</summary>
+        <p>Use Mac build 80 on both Macs. On the other Mac, install the signed app in Applications and install <a href="https://existential.audio/blackhole/">BlackHole 2ch</a>. Use 44.1 or 48 kHz in Audio MIDI Setup. Choose <strong>BlackHole 2ch</strong> as the microphone in the remote app. Leave your system outputs alone.</p>
+        <p>Use the active desktop account for both SSH and Mac User. On the viewing Mac, click the mic and choose <strong>Start Microphone</strong>. Grant microphone access when prompted. Check that the input meter in the remote app moves when you speak.</p>
+        <p>Other apps listening to BlackHole can also hear this audio. <strong>Mute</strong> pauses capture. Click the stop square to end audio and keep the desktop open.</p>
+      </details>
+    </section>
+    <footer class="last">Apple’s setup instructions<br>
+      <a href="https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac">Remote Login</a><span aria-hidden="true">·</span><a href="https://support.apple.com/guide/mac-help/turn-screen-sharing-on-or-off-mh11848/mac">Screen Sharing</a>
+    </footer>
+  </main>
+  <script>
+    function showAnswer() {
+      const answer = document.getElementById(location.hash.slice(1));
+      if (answer instanceof HTMLDetailsElement) answer.open = true;
+    }
+    document.addEventListener("click", event => {
+      const link = event.target.closest('a[href^="#"]');
+      if (!link) return;
+      const target = document.getElementById(link.hash.slice(1));
+      if (target instanceof HTMLDetailsElement) target.open = true;
+    });
+    addEventListener("hashchange", showAnswer);
+    showAnswer();
+    if (navigator.clipboard?.writeText) {
+      for (const snippet of document.querySelectorAll(".snippet")) {
+        const code = snippet.querySelector("code");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Copy";
+        button.setAttribute("aria-live", "polite");
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(code.textContent);
+            button.textContent = "Copied";
+          } catch {
+            const range = document.createRange();
+            range.selectNodeContents(code);
+            const selection = getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            button.textContent = "Selected";
+          }
+          setTimeout(() => button.textContent = "Copy", 2000);
+        });
+        snippet.append(button);
+      }
+    }
+  </script>
+</body>
+</html>

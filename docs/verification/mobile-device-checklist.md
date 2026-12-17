@@ -4,6 +4,12 @@ Use physical devices and disposable accounts. For each row record the device, OS
 
 ## Connection and sign-in
 
+See the [phone test limits](155-mobile-navigation.md#phone-testing) before planning a physical test.
+
+Enter an address, open **Connection examples → Set up a Mac**, expand **Having trouble?** and go back. Verify the address is intact. With VoiceOver, follow the three steps, listen for the example address and verify Back returns to the form. Open the same instructions before SSH setup and after a refused Mac login.
+
+In [build 26](138-mobile-relaybar-logo.md) or later, check the Route mark beside the host in light and dark appearance. Tap the mark to open Hosts. Confirm the connection indicator remains visible and Settings shows the mark beside the version.
+
 [Task 129](129-mobile-first-connection.md) verified first launch through username entry and cancellation on the physical iPhone Duo cover display and iPhone 16 Pro Max in build 16. Both used an isolated empty library. The real sign-in checks below remain separate.
 
 | Exercise | Pass criterion | State |
@@ -64,17 +70,21 @@ Use a service reachable on the VPN, one bound only to host loopback and one requ
 
 ## iPhone Duo
 
+The [Duo upgrade check](155-mobile-navigation.md#duo-installation) covers launch. Check hardware interactions separately.
+
+Use the [thumb reach exercises](../designs/mobile-navigation.md#check-reach-on-a-real-duo) with the same tasks on each display. Record grip changes, wrong taps and comfort separately for each hand. While connected, cancel a disconnect once, then confirm it. Verify the SSH workspace stays usable.
+
 Open the sidebar over Home and a document with a long host name, first without websites and then with several. Confirm the leading panel scrolls when needed, Settings is reachable and tapping outside returns to the same page. From Open beside reader, cancel, reopen, try 65536 and correct it to a working port. Check the page and report together, then close the website and verify the reading position. [Task 130](130-mobile-sign-in-and-sidebar.md) checked an empty website list, picker cancellation, port validation, two live pages and the return to Home on both phones. Several sites, dismissal outside the drawer and the exact scroll position still need a device check.
 
 Use Device Hub’s pose controls with the demo host. Open the report, add Run monitor beside it and select the website. Close and reopen Duo. Check the charts on the outer display and again beside the report. Repeat with the reader selected and check its section on the outer display. In Partially Open, rotate between book and tabletop. Both panes should clear the fold and the adjustable divider should return when flat.
 
-Open VNC, enter a different port and repeat the fold with larger text. Check the port, password field and Connect button on the same side of the fold. The [Task 125 record](125-adaptive-mobile-workspace.md) covers the simulator. Physical Duo performance remains unmeasured.
+Open Screen, choose Screen Sharing, enter a different port and repeat the fold with larger text. Check the port, password field and Connect button on the same side of the fold. The [Task 125 record](125-adaptive-mobile-workspace.md) covers the simulator. Physical Duo performance remains unmeasured.
 
 ## Appearance and accessibility
 
 | Exercise | Pass criterion | State |
 | --- | --- | --- |
-| Install the review build, check its icon in standard, dark and tinted Home Screen appearances, then cold-launch it. | Each icon shows the route mark. The launch screen is plain paper. Settings shows version 1.0.0 (1). | Not yet run |
+| Install the review build, check its icon in standard, dark and tinted Home Screen appearances, then cold-launch it. | Each icon shows the route mark. The launch screen is plain paper. Settings shows the version and build of the installed app. | Not yet run |
 | Launch with `--demo-host`. Compare Hosts, First Connection, Home, Folder, Document, Image, the reconnecting reader and Open Location with the gallery in light and dark appearance. | Layout and contrast hold in both appearances. The live reader renders its Markdown assets and restores the heading after scrolling. | Not yet run |
 | Try the largest accessibility text sizes and VoiceOver on each screen. Operate controls, navigate sheets and dismiss the keyboard. | Text and actions remain reachable. Labels and focus order describe the task. Status marks differ by shape. Tap targets are at least 44 points and focus returns predictably after dismissal. | Not yet run |
 
@@ -94,9 +104,17 @@ Run `testReaderMotionOnIPad` for the sidebar and swipes and `testReaderSplitMoti
 
 ## Server viewers
 
-Use an SSH host with a test desktop on loopback. On iPhone and iPad, choose **Open VNC**, connect with a classic VNC password, and confirm touching the picture initially does nothing. Turn on **Control** and tap targets near opposite corners. Drag an item, scroll with two fingers and tap with two fingers for a context menu. Confirm scrolling causes no click. Check the margins after rotation, watch for hitches during a busy update and confirm a server resize turns Control off. Disconnect. Reopen the viewer, background the app and confirm returning requires a new connection. On 2026-12-11 the physical iPad passed the demo-host connection and dismissal test. The [Task 123 record](123-server-viewers.md) separates that check from the automated SSH test.
+For [build 25](136-duo-folders-and-vnc.md) or later, use a disposable profile and desktop. Decline the separate iOS Passwords offer if it appears. Verify that a successful login reopens with the same port and **Saved** beside the password. Switch ports, verify the password changes with the port, then use the history button to return. Check refusal, passwordless access, Remember off and Forget port. Confirm host removal clears all saved viewer logins. Keep actual credentials out of evidence.
 
-In [build 11](127-vnc-resolution-and-zoom.md) the physical iPad passed the fresh password form, connection refusal and dismissal checks. The demo desktop also passed pinch, pan, Actual Pixels, Fit to Window and a confirmed resize from 2048 × 1152 to 1920 × 1080. The earlier Keychain switch has been removed. On a compatible test server, repeat these actions and confirm the password field clears on submission. Check a server without resize support for local zoom only. Touching a live external desktop and physical iPhone checks remain open.
+Enter `user@host:/folder` on first use. Confirm trust and sign-in still precede opening the folder. Verify the folder is absent from the saved SSH address.
+
+On iPhone and iPad, open **Screen** before SSH setup. Save, edit and remove a DCV bookmark. Test a real browser session with a known HTTPS client and session ID. On an SSH host with DCV, choose **Via SSH**, check the certificate and confirm disconnect releases the private view.
+
+On a Mac with Screen Sharing, connect using **Mac User** over SSH. Check first-frame saving, recall, one-time replacement, and confirmed removal. Return to Files with a half-filled login and confirm only the method, port, username and save choice remain. From Control, choose **••• → Send Shortcut → Control-Space** and confirm it acts on the remote Mac.
+
+Use an SSH host with a test desktop on loopback. On iPhone and iPad, choose **Screen → Screen Sharing → VNC Password**, connect with a classic VNC password, and confirm touching the picture initially does nothing. Turn on **Control** and tap targets near opposite corners. Drag an item, scroll with two fingers and tap with two fingers for a context menu. Confirm scrolling causes no click. Check the margins after rotation, watch for hitches during a busy update and confirm a server resize turns Control off. Disconnect. Reopen the viewer, background the app and confirm returning requires a new connection. On 2026-12-11 the physical iPad passed the demo-host connection and dismissal test. The [Task 123 record](123-server-viewers.md) separates that check from the automated SSH test.
+
+In [build 11](127-vnc-resolution-and-zoom.md) the physical iPad passed the fresh password form, connection refusal and dismissal checks. The demo desktop also passed pinch, pan, Actual Pixels, Fit to Window and a confirmed resize from 2048 × 1152 to 1920 × 1080. That build removed its earlier Keychain switch. On a compatible test server, repeat these actions and confirm the password field clears on submission. Check a server without resize support for local zoom only. Touching a live external desktop and physical iPhone checks remain open.
 
 In [build 13](128-direct-vnc-and-editing.md) the physical iPad and Duo outer-screen simulator passed editing with the regular keyboard and **Edit remote desktop → Mini Keyboard & Trackpad** on the demo desktop. The iPad also passed connection, dismissal, zoom and resize. Both hinge orientations were tested with supplied geometry.
 

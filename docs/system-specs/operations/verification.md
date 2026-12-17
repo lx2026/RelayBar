@@ -4,7 +4,7 @@
 
 The [workflow](../../../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. A newer run for the same PR or ref supersedes the previous run. `./scripts/test.sh` runs all test stages locally. Use `./scripts/test.sh --stage NAME` for one stage from the [CI guide](../../designs/continuous-integration.md). The original focused commands below still include the script tests.
 
-The job has a 35-minute limit after it starts. Each test step has a 15-minute limit. After 14 minutes the stage runner attempts a short sample of a descendant XCTest process, reports only test symbols and stops its process group. The summary records durations, available counts, the first error line and the last test reported on failure. An interrupted stage and a stage that never started have distinct results. The fake SSH master exits when the process that launched it disappears.
+The job has a 35-minute limit after it starts. Each test step has a 15-minute limit. After 14 minutes the stage runner attempts a short sample of a descendant XCTest process, reports only test symbols and stops processes in the stage’s own session. The runner asks `pgrep` for short names owned by the current user and checks session membership with `getsid`. This includes workers in a separate process group after their launcher exits. The cleanup fixture keeps an unrelated session alive on a pipe through the final assertion. The summary records durations, available counts, the first error line and the last test reported on failure. An interrupted stage and a stage that never started have distinct results. The fake SSH master exits when the process that launched it disappears.
 
 ## Required checks
 
@@ -128,11 +128,21 @@ The job has a 35-minute limit after it starts. Each test step has a 15-minute li
 
 ## The running interface
 
+The files stage runs Pin Folder through the generated subfolder’s accessibility action. It checks that the row offers Unpin Folder, the shortcut appears once in Quick Open and the selection stays put. After Unpin Folder it checks the row offers Pin Folder again.
+
+After minimizing the reader, the check waits for a restored, visible key window before posting the next shortcut. It still requires the menu action and the visible result. The power rows test the three session choices and open the Closed-Lid Mode review for the current system state. They cancel before requesting privileges and verify the sleep flag is unchanged.
+
 A claim about a key, a menu, a click or what a window shows is proven only by a
 row of `RelayBar --check-interface` run against the built or installed bundle,
 or by the owner. A test in a window that is never shown, or one that reads that
 a menu item has its key, does not prove it. A report says "unproven" for any
 such claim no row has shown.
+
+For Screen, run `swift test --package-path Packages/AppComposition --filter ServerViewersTests` and `swift test --package-path Apps/RelayBar --filter ScreenMicrophoneTests`. Set `DCV_SNAPSHOT_DIR` to an existing folder for offscreen light and dark toolbar pictures. The microphone fixture uses generated samples and a fake permission response. Record physical shortcut interception and remote app input separately in [Task 153](../../verification/153-screen-input-on-mac.md). On iPhone and iPad, run `ScreenFlowTests` and the VNC checks in `FolderInteractionTests`. [Task 147](../../verification/147-mobile-mac-user.md) distinguishes synthetic sign-in from a physical Mac session.
+
+The installed interface check opens the DCV form from the live menu content inside a test window. It captures a generated HTTPS request using an injected opener. The check never contacts an EC2 instance. The desktop’s actual sign-in and display need a configured DCV server.
+
+The installed `--check-remote-files` home step connects to a new address, lists home and checks that the host reached the temporary catalog. The interface driver checks the empty popover’s Browse Remote Files… action and the first responder in the reader’s host field. Mounted reader tests exercise keyboard selection and retry with a controlled host.
 
 `--check-interface` ([Build and release](build-and-release.md#commands)) waits
 for five minutes without keyboard or pointer use, then starts a copy of the

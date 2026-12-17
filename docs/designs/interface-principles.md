@@ -4,6 +4,11 @@ These principles govern new or changed application UI. They are design
 constraints, not claims about implemented behavior; system specs remain the
 authority for shipped behavior, and active task specs define proposed work.
 
+For iPhone, Duo and iPad, the [mobile navigation guide](mobile-navigation.md)
+covers control placement, grip, button sizing, text contrast and session exits.
+The [simulator comparison](media/155/mobile-build-33.html) shows these decisions
+in the app.
+
 ## 1. The bar is for tunnels
 
 The menu-bar icon and tunnel list communicate connection state and primary

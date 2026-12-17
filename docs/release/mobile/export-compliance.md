@@ -6,6 +6,8 @@ This is not legal advice. The maintainer must confirm the classification of the 
 
 RelayBar ships an SSH client built with the open-source swift-nio-ssh library. SSH negotiates keys and encrypts SFTP traffic and forwarded streams. Its protocol implementation ships in the app. HTTPS uses the system TLS implementation. The device’s Secure Enclave signs with a P-256 key. The Keychain can hold a saved password.
 
+Screen Sharing supports Apple Remote Desktop account authentication (RFB security type 30). The shared viewer uses BigInt 5.7.0 for ephemeral Diffie–Hellman arithmetic and system cryptographic functions for the legacy MD5-derived AES credential exchange. Classic VNC has its own challenge and response. Both travel inside SSH. Direct Amazon DCV links open in the browser. A private DCV session uses WebKit over SSH. The downloadable DCV Web Client SDK is absent from the application.
+
 ## App Store Connect questions
 
 - Does the app use, contain or incorporate encryption? Yes. SSH protects the contents transferred as well as authenticating the connection.

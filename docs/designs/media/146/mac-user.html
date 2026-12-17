@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RelayBar · Mac User</title>
+<style>
+:root{color-scheme:light dark;font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,sans-serif);color:var(--foreground,CanvasText);--line:var(--border,#8885);--dim:var(--muted-foreground,#777780);--fill:color-mix(in srgb,currentColor 7%,transparent)}
+*{box-sizing:border-box}body{margin:0}main{width:min(100%,510px);margin:auto;font-size:13px;line-height:1.45}
+.window{background:var(--card,Canvas);color:var(--card-foreground,CanvasText);border:1px solid var(--line);border-radius:var(--radius,14px);overflow:hidden;box-shadow:0 3px 10px #0000000c}
+header{position:relative;text-align:center;font-weight:600;line-height:34px;border-bottom:1px solid var(--line);background:var(--fill)}
+.dots{position:absolute;left:13px;top:12px;display:flex;gap:6px}.dots i{width:10px;height:10px;background:#ff6058;border-radius:50%}.dots i+i{background:#ffbd41}.dots i+i+i{background:#29c840}
+article{padding:24px 16px;max-width:420px;margin:auto;display:grid;gap:14px}
+h1{margin:0;font-size:20px;letter-spacing:-.45px;display:flex;align-items:center;gap:9px}
+svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
+p{margin:0}.muted,footer{color:var(--dim)}strong{font-size:14px}button{font:inherit;border:none;color:inherit;font-weight:500;cursor:pointer;border-radius:7px;padding:6px 9px;background:transparent}
+button:focus-visible{outline:2px solid var(--ring,Highlight);outline-offset:2px}
+.tabs{display:flex;background:var(--fill);border-radius:9px;padding:2px;gap:3px}
+.tabs button{flex:1}.tabs [aria-pressed=true],.field{background:var(--popover,Canvas);color:var(--popover-foreground,CanvasText)}
+.tabs [aria-pressed=true]{box-shadow:0 1px 3px #0002}.field{border:1px solid var(--line);padding:6px 9px;border-radius:6px}
+.primary{background:var(--primary,#0676eb);color:var(--primary-foreground,white);min-height:34px}
+footer{font-size:12px;padding:9px 0;display:flex;align-items:center;justify-content:space-between}
+footer button{padding:4px 1px;color:var(--info,#1b83e8)}[hidden]{display:none!important}
+output{font-size:12px;color:var(--dim);padding:12px 16px;background:var(--fill);display:block}
+</style>
+<main>
+<div class="window">
+<header><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Screen — Studio</header>
+<article>
+<h1><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>Screen</h1>
+<strong>reader@studio</strong>
+<p class="muted">Starts in view-only mode. Turn on Control to click, type and transfer text.</p>
+<div class="tabs" role="group" aria-label="Sign in with">
+<button id="classic" aria-pressed="false">VNC password</button><button id="mac" aria-pressed="true">Mac User</button>
+</div>
+<p class="muted" id="hint">Use an account allowed to share this Mac’s screen.</p>
+<div>Local port 5901 → localhost:5900</div>
+<div class="field" id="name" aria-label="Example Mac username">reader</div>
+<div class="field" id="password" aria-label="Example password">••••••••••••</div>
+<button class="primary" id="connect">Connect</button>
+</article>
+<output id="status" hidden aria-live="polite"></output>
+</div>
+<footer>Offline demo · Sample login only<button id="reset">Reset</button></footer>
+</main>
+<script>
+const get=id=>document.getElementById(id);
+let account=true;
+function mode(mac){
+ account=mac;
+ get('classic').setAttribute('aria-pressed',String(!mac));
+ get('mac').setAttribute('aria-pressed',String(mac));
+ get('name').hidden=get('hint').hidden=!mac;
+ get('password').textContent=mac?'••••••••••••':'VNC password (if required)';
+ get('password').classList.toggle('muted',!mac);
+ get('connect').textContent='Connect';
+ get('status').hidden=true;
+}
+get('classic').onclick=()=>mode(false);
+get('mac').onclick=get('reset').onclick=()=>mode(true);
+get('connect').onclick=()=>{
+ const fromClassic=!account;
+ if(fromClassic)mode(true);
+ get('status').textContent=fromClassic?'This server uses Mac User. Sign in with an account allowed to share this Mac’s screen.':'Demo complete. A successful login opens the shared desktop in view-only mode.';
+ get('connect').textContent=fromClassic?'Try again':'Connect';
+ get('status').hidden=false;
+};
+</script>
+</html>
