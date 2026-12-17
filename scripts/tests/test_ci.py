@@ -25,17 +25,21 @@ class WorkflowTests(unittest.TestCase):
 
     def check_worker_cleanup(self, state):
         launcher = """
-import os, sys, time
+import os, signal, sys
 if os.fork() == 0:
     os.setpgrp()
     with open(sys.argv[1], "w") as marker:
         print(os.getpid(), os.getsid(0), file=marker)
 elif sys.argv[2] == "exited":
     sys.exit(0)
-time.sleep(15)
+signal.alarm(60)  # Emergency cleanup if the test process itself disappears.
+signal.pause()
 """
+        # The unrelated process must stay alive for the whole assertion, however
+        # long diagnostics take. Closing our pipe also releases it on test failure.
         with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(20)"], start_new_session=True
+            [sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+            stdin=subprocess.PIPE, start_new_session=True
         ) as unrelated:
             marker = Path(tmp) / "worker"
             command = [sys.executable, "-c", launcher, str(marker), state]
@@ -56,7 +60,7 @@ time.sleep(15)
                 os.kill(worker, signal.SIGKILL)
                 self.fail("the test worker outlived its stage")
             finally:
-                unrelated.terminate()
+                unrelated.stdin.close()
 
     def test_deadline_stops_stuck_stage_and_keeps_its_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -23,8 +23,14 @@ COMMANDS = {
 
 def stage_processes(session):
     """SwiftPM puts XCTest in a separate process group within our private session."""
-    table = subprocess.check_output(["ps", "-axo", "pid=,comm="], text=True, errors="replace", timeout=4)
-    for line in table.splitlines():
+    # On a busy Mac, ps can block on executable paths even past its timeout.
+    # Only request short names for our user. The session ID determines ownership.
+    result = subprocess.run(["pgrep", "-l", "-u", str(os.geteuid()), "."],
+                            stdout=subprocess.PIPE, text=True, errors="replace", timeout=4)
+    if result.returncode == 1:  # No processes left for this user outside pgrep's ancestry.
+        return
+    result.check_returncode()
+    for line in result.stdout.splitlines():
         fields = line.split(None, 1)
         if len(fields) != 2 or not fields[0].isdigit():
             continue
