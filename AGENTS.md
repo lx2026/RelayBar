@@ -1,5 +1,10 @@
 # Repository instructions
 
+## Privacy comes first
+
+- Never publish private information, even to a private repository. Before any push, PR or upload, verify the destination and visibility. Check every outgoing commit, author, message and diff, plus PR text, screenshots, metadata and release artifacts. Run a secret scan.
+- If in doubt, hold publication. Keep private records local, remove private data from the entire outgoing history and recheck before sharing.
+
 ## Sources of truth
 
 - Active delivery work lives in `docs/task-specs/`.
@@ -45,12 +50,19 @@ A local install publishes nothing and is not a deployment.
 - Do implementation work on a feature branch, not directly on `main`.
 - Create or switch to a feature branch before editing. Codex-created branches use the `codex/` prefix unless the user requests another name.
 - Do not open pull requests unless the user explicitly requests one.
-- When asked to commit and push, commit directly to the current feature branch.
+- Commit and push the current feature branch at each verified milestone and before handoff, after the privacy check. Respect any request to keep work local.
 - If the current branch is protected or cannot be pushed, stop and report the blocker.
 - Before editing, fetch remotes. If the current branch has an upstream, verify that it is synchronized; if it is new, record its base and any divergence from that base's remote.
 - After a pull request is merged, switch to `main` and update it with `git pull --ff-only`.
 - Never commit directly to or force-push `main`.
 - Never add agent self-attribution to commits, pull requests, or code comments. No `Co-Authored-By` trailers naming an agent, no "Generated with" or "Created by" lines, and no tool or model names in commit messages or PR bodies.
+
+## Jobs and CI
+
+- Keep making progress when a job stalls. Check its owner, revision, current step, start time and last output. Distinguish a runner queue from an active job and from a stale process before reporting the cause.
+- Give long-running work a time limit and a cleanup path. At a stall, preserve the evidence, stop only confirmed obsolete work you started, verify it exited and diagnose the cause before retrying. Avoid duplicate jobs and keep user sessions intact.
+- Continue independent work and run equivalent checks on the same revision when possible. If a job stays queued or shows no progress for ten minutes, report its last confirmed step, elapsed time and next action without waiting for the owner to ask. Report failures and blockers as soon as they are known.
+- Follow started jobs through completion or verified cleanup. When a hosted check is all that remains, keep its PR watch active and act on each update. Report local and hosted results separately and honor the owner's merge and release conditions.
 
 ## Deployment approval
 
@@ -63,6 +75,10 @@ A local install publishes nothing and is not a deployment.
 - Approval to design, implement, test, commit, or push is not deployment approval.
 - Deployment includes publishing a GitHub release, uploading distributable artifacts, notarizing for distribution, changing production hosting, or running any release/deployment command against an external service.
 - Notarizing a build for the owner's own Mac under Local install is not a deployment and needs no further approval. For that invocation only, set the approval variable `notarize-release.sh` requires.
+
+## UI review
+
+- Discuss each UI change with Neon before finalizing the design.
 
 ## UX parity
 
