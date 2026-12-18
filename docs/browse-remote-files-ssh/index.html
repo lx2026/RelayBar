@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="describedby" href="/RelayBar/llms.txt">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>How do I browse files on a remote SSH host from my Mac? | RelayBar</title>
@@ -21,8 +22,8 @@
   <main class="field-guide shell" id="content">
     <section class="opening" aria-labelledby="guide-title">
       <div>
-        <h1 id="guide-title">Read and comment on remote files from your Mac.</h1>
-        <p class="lead">Open a server folder in RelayBar and select a report. Read its Markdown or HTML, then leave a note on the passage you want to discuss.</p>
+        <h1 id="guide-title">Read a report over SSH on your Mac</h1>
+        <p class="lead">If you usually type <code>ssh lab</code> in Terminal, enter <code>lab</code> in RelayBar. Open a Markdown or HTML report and leave a comment right beside the text.</p>
         <nav aria-label="Guide steps" class="step-links">
           <a href="#connect">Connect</a><a href="#read">Read a report</a><a href="#comment">Add a comment</a>
         </nav>
@@ -40,7 +41,7 @@
       <div class="instructions">
         <h2 id="connect-title">Connect to a host</h2>
         <p>Click RelayBar in the menu bar. Choose <strong>Browse Remote Files…</strong> on first use, or <strong>Files</strong> below your tunnels. If your recent folders are showing, choose <strong>Connect to Host…</strong>.</p>
-        <p>Enter the alias or <code>user@host</code> you already use for SSH and press <kbd>Return</kbd>. An alias alone opens your home folder. Add a path to go straight to a report folder.</p>
+        <p>Type your SSH alias or <code>user@host</code> and press <kbd>Return</kbd> to open your home folder. To go straight to <code>/srv/reports</code> on the same host, enter <code>lab:/srv/reports</code>.</p>
         <p class="aside">Use a host that accepts your SSH key without a password prompt. You can browse files before creating any tunnels.</p>
       </div>
       <figure class="sample">
@@ -56,7 +57,7 @@
             </div>
           </details>
         </div>
-        <figcaption>Try the illustrated connection. <code>lab</code> is an example SSH alias. Choose Connect to see its sample folder.</figcaption>
+        <figcaption>Choose Connect to explore the sample folder in this page.</figcaption>
       </figure>
     </section>
 
@@ -94,8 +95,8 @@
       <div class="instructions">
         <h2 id="comment-title">Comment on a passage</h2>
         <p>Select text in a Markdown or HTML document. Click <strong>Comment</strong> beside the selection, or press <kbd>⌥⌘M</kbd>. Type your note and choose <strong>Save</strong>.</p>
-        <p>Open the comments list to revisit the note or mark it <strong>Resolve</strong>. RelayBar saves the quoted passage and note on the server beside the document, leaving the report itself intact.</p>
-        <p class="aside">Remote comments need Python 3 on the host, write access for the adjacent <code>.relaybar/comments/</code> folder, and the Comments plugin enabled.</p>
+        <p>RelayBar saves your note and the quoted text in a separate file beside the report. When the author addresses your note, open the comments list and choose <strong>Resolve</strong>.</p>
+        <p class="aside">To save a comment, you need Python 3 on the server and permission to write to <code>.relaybar/comments/</code> beside the report. The Comments plugin is on by default.</p>
       </div>
       <figure class="sample">
         <div class="illustration note-example">
@@ -106,7 +107,7 @@
             <summary>Comment</summary>
             <form id="note-form" hidden>
               <label for="note-text">Note on “Release notes drafted”</label>
-              <textarea id="note-text" rows="2" maxlength="300">Which release notes should we link here?</textarea>
+              <textarea id="note-text" rows="2" maxlength="300">Could you add the upgrade instructions for Mac users?</textarea>
               <button type="submit">Save</button>
             </form>
             <noscript><p>Type your note beside the selected passage and choose Save.</p></noscript>
@@ -122,7 +123,7 @@
         <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the Mac app</a>, unzip it and move it to Applications. If a host will not open, try <code>sftp lab</code> in Terminal with your own alias. Verify the host key with your server administrator on first connection. Type <code>bye</code> to exit.</p>
       </details>
       <details><summary>Pin a folder, upload or download files</summary>
-        <p>Right-click a folder and choose <strong>Pin Folder</strong> to return to it later. Use <strong>Upload…</strong> to send a file and <strong>Download Folder…</strong> to keep a local copy. Basic browsing and transfers still work without Python on the server. The command-line SFTP client also supports individual transfers with <code>get</code> and <code>put</code>.</p>
+        <p>Right-click a folder and choose <strong>Pin Folder</strong> to return to it later. Use <strong>Upload…</strong> to send a file and <strong>Download Folder…</strong> to keep a local copy. Basic browsing and transfers work without Python on the server.</p>
       </details>
       <details><summary>Where does my saved comment go?</summary>
         <p>For <code>/srv/reports/release-checklist.md</code>, RelayBar writes the comment to <code>/srv/reports/.relaybar/comments/release-checklist.md.json</code>. The comments folder is hidden in the reader. <strong>Copy All</strong> in the comments list includes the file path and comment IDs.</p>

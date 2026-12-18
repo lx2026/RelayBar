@@ -1,0 +1,26 @@
+# RelayBar
+
+> RelayBar is a free, open-source remote file viewer, SFTP browser and SSH tunnel manager for Mac. It's especially useful for reading Markdown and HTML reports, commenting on a passage or reviewing images on a remote server.
+
+On macOS 14 or later with Homebrew installed, run
+
+```sh
+brew install --cask lx2026/tap/relaybar
+```
+
+Open RelayBar from Applications. Choose **Browse Remote Files…** or **Files** in the menu bar. If you normally connect with `ssh lab`, enter `lab` and press Return. To open a specific folder, enter a path such as `lab:/srv/reports`. RelayBar uses your Mac's SSH settings and needs a login that works without a password prompt.
+
+Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and write access beside the document. Remote image thumbnails require Python 3 and Pillow.
+
+## Guides
+
+- [Browse remote files over SSH from a Mac](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/): Read Markdown and HTML, save a comment beside the document, and transfer files.
+- [Preview ComfyUI outputs on a remote GPU server](https://lx2026.github.io/RelayBar/preview-remote-images/): Browse generated images, inspect available metadata and open sidecar files.
+- [Manage SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/): Save a forwarding command and access a remote service on localhost.
+- [Set up Mac screen sharing](https://lx2026.github.io/RelayBar/guides/mac-screen-sharing.html): Enable screen sharing on the remote Mac and connect to its desktop.
+
+## Reference
+
+- [RelayBar homepage](https://lx2026.github.io/RelayBar/): Download RelayBar or install it with Homebrew.
+- [Project README](https://raw.githubusercontent.com/lx2026/RelayBar/main/README.md): System requirements, viewer formats, server dependencies and limitations.
+- [Latest stable release](https://github.com/lx2026/RelayBar/releases/latest): Current release notes and Mac download.

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="describedby" href="/RelayBar/llms.txt">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>How do I manage SSH port forwarding from the Mac menu bar? | RelayBar</title>
@@ -23,7 +24,7 @@
     <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
     <h2>Open a remote web service on your Mac</h2>
     <ol><li>Choose an SSH host that accepts noninteractive login and permits TCP forwarding. In this example its SSH alias is <code>lab</code> and an existing web service listens on port <code>8000</code> there.</li>
-<li>Open RelayBar from the menu bar, click <strong>+</strong> and paste <code>ssh -N -L 127.0.0.1:18000:127.0.0.1:8000 lab</code> in Quick Add. Substitute your own alias and service port. Save the profile.</li>
+<li>Open RelayBar from the menu bar, click <strong>+</strong> and paste <code>ssh -N -L 127.0.0.1:18000:127.0.0.1:8000 lab</code> in Quick Add. Replace <code>lab</code> and <code>8000</code> with your SSH alias and service port. Click <strong>Import</strong>, check the port mapping, give the profile a name and click <strong>Add Profile</strong>.</li>
 <li>Turn the profile on, then open <code>http://127.0.0.1:18000</code> on your Mac. The first address is the listener on your Mac. SSH connects the other end to port 8000 on the server’s loopback interface.</li>
 <li>Turn the switch off to close the forward. If the local port is already in use, choose another unused local port and update the browser address to match.</li></ol>
     <figure>

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="describedby" href="/RelayBar/llms.txt">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>How do I browse ComfyUI outputs on a remote GPU server from my Mac? | RelayBar</title>
@@ -18,13 +19,13 @@
   </header>
   <main class="walkthrough shell" id="content">
     <h1>How do I browse ComfyUI outputs on a remote GPU server from my Mac?</h1>
-    <p class="lead">Point RelayBar’s <strong>Files</strong> window at the output directory on your GPU server. Choose <strong>Icons</strong> to scan an image batch and select an image to read any generation details saved with it. You only need access to the output files to use this workflow.</p>
+    <p class="lead">Point RelayBar’s <strong>Files</strong> window at the output directory on your GPU server. Choose <strong>Icons</strong> to scan a batch, then open a PNG to inspect its metadata.</p>
     <h2>Install RelayBar on your Mac</h2>
     <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
     <h2>Review a batch of generated images</h2>
     <ol><li>Use an SSH login that works without a password prompt. Find the actual output path on your server. For example, if your SSH alias is <code>gpu</code> and ComfyUI writes to <code>/srv/ComfyUI/output</code>, enter <code>gpu:/srv/ComfyUI/output</code> in <strong>Browse Remote Files…</strong> or <strong>Files</strong>.</li>
 <li>Choose <strong>Icons</strong> to see the folder as a grid. If the job has just finished, use <strong>Refresh</strong> on the root folder. Select a PNG and switch to <strong>Files</strong> for the image and its details.</li>
-<li>Look for the generation prompt, negative prompt and saved parameters in the details rail. If a companion such as <code>image.png.json</code> exists, open its sidecar chip. Available fields depend on what the tool saved.</li>
+<li>Check the details beside the image. RelayBar can show a prompt saved as plain text. If ComfyUI saved a workflow as JSON, you may see the source listed as ComfyUI without a readable prompt. Click the sidecar chip to open a companion file such as <code>image.png.json</code> when available.</li>
 <li>Choose <strong>Export Exact Copy…</strong> to keep the selected result and its grouped companions. Pin the output folder to use it again on the next run.</li></ol>
     <figure>
       <a href="../verification/assets/068-frame-reader/image-light.png"><img src="../verification/assets/068-frame-reader/image-light.png" alt="A sample PNG beside its generation prompt, negative prompt, seed, sampler and JSON sidecar"></a>
