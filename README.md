@@ -1,6 +1,10 @@
 # RelayBar
 
-RelayBar keeps SSH forwarding profiles in your Mac's menu bar and reads the files in a folder, on this Mac or on your server: images, video, Markdown, HTML, JSON and text, with nothing imported. It is one native macOS app; it runs the system's `/usr/bin/ssh` and `/usr/bin/sftp` directly.
+RelayBar is a free, open-source SFTP file browser and SSH tunnel manager for macOS. Browse remote folders, preview images, video, Markdown, HTML and JSON, and upload or download files. Manage port forwarding from your Mac’s menu bar. RelayBar uses your existing SSH configuration and requires no RelayBar account.
+
+**Start with a remote folder.** Choose **Browse Remote Files…** or **Files**, enter an SSH alias or `user@host`, then press Return. Select a file to preview it. You can browse before creating any tunnels.
+
+[Browse remote files over SSH](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/) · [Review ComfyUI outputs from a Mac](https://lx2026.github.io/RelayBar/preview-remote-images/) · [Set up SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/)
 
 [Download RelayBar 2.0.1 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.1/RelayBar.zip) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) · [Changelog](CHANGELOG.md)
 
