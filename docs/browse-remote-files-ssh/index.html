@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>How do I browse files on a remote SSH host from my Mac? | RelayBar</title>
+  <meta name="description" content="Use RelayBar’s SFTP file browser to open a remote folder, read a report and transfer files using an SSH alias on your Mac.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/browse-remote-files-ssh/">
+  <link rel="icon" href="../favicon.png">
+  <link rel="stylesheet" href="../styles.css?v=20261218">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary"><a href="../#download">Download for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
+  </header>
+  <main class="walkthrough shell" id="content">
+    <h1>How do I browse files on a remote SSH host from my Mac?</h1>
+    <p class="lead">Open <strong>Files</strong> in RelayBar, enter the same host you use with SSH, and press Return. Your server’s home folder opens in a Mac window. Select an image or report to preview it. You can do this before setting up any port forwards.</p>
+    <h2>Install RelayBar on your Mac</h2>
+    <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
+    <h2>Open a report on your server</h2>
+    <ol><li>In Terminal, substitute your own SSH alias for <code>lab</code> and run <code>sftp lab</code>. Confirm that the host key belongs to your server on first connection. Type <code>pwd</code> to see your home directory and <code>bye</code> to exit. RelayBar needs a login that works without an interactive password prompt.</li>
+<li>In the menu bar choose <strong>Browse Remote Files…</strong>, or <strong>Files</strong> below your tunnels. Enter <code>lab</code>. If your reports are under <code>/srv/reports</code>, enter <code>lab:/srv/reports</code> to go straight there.</li>
+<li>Select a Markdown report in the folder tree. Choose <strong>Rendered</strong> to read it and <strong>Source</strong> to inspect the text. Use <strong>On this page</strong> to jump to a heading.</li>
+<li>Right-click the folder and choose <strong>Pin Folder</strong> to return to it later. Use <strong>Upload…</strong> to send a file or <strong>Download Folder…</strong> to keep a local copy.</li></ol>
+    <figure>
+      <a href="../screenshots/reader-2.0-markdown-outline-light.png"><img src="../screenshots/reader-2.0-markdown-outline-light.png" alt="A release checklist rendered beside its folder tree and heading outline"></a>
+      <figcaption>A Markdown report in RelayBar’s reader. The folder tree stays visible while you read. Screenshot uses sample data.</figcaption>
+    </figure>
+    <h2>When is the command-line SFTP client enough?</h2>
+    <p>For a single transfer, <code>sftp</code> and its <code>get</code> or <code>put</code> commands may be all you need. RelayBar is useful when you want to see which file to transfer or read several reports first. Basic browsing and transfers work without Python 3 on the host. In that mode, search covers names in folders you have loaded, and comments, archive and host-generated thumbnails are unavailable.</p>
+    <h2>Related guides</h2>
+    <p><a href="../preview-remote-images/">How do I browse ComfyUI outputs on a remote GPU server from my Mac?</a> · <a href="../ssh-tunnel-manager-mac/">How do I manage SSH port forwarding from the Mac menu bar?</a></p>
+    <p><a href="https://github.com/lx2026/RelayBar#readme">RelayBar features and connection requirements on GitHub</a></p>
+  </main>
+</body>
+</html>

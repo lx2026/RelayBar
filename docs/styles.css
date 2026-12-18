@@ -623,3 +623,17 @@ a.build-extra:hover {
     margin-bottom: -32px;
   }
 }
+
+/* Long-form guides share the homepage palette and type. */
+.walkthrough {
+  display: block;
+  max-width: 76ch;
+  padding-block: 40px 72px;
+  overflow-wrap: anywhere;
+}
+.walkthrough h2 { margin-top: 1.6em; }
+.walkthrough :is(p, ol, figure) { margin: 1em 0; }
+.walkthrough ol { padding-inline-start: 1.5em; }
+.walkthrough li + li { margin-top: .75em; }
+.walkthrough figure img { max-width: 100%; max-height: 34rem; height: auto; }
+.walkthrough figcaption { color: var(--ink-soft); font-size: .9rem; }

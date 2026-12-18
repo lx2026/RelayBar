@@ -6,10 +6,10 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#f8f8f6" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#242526" media="(prefers-color-scheme: dark)">
-    <title>RelayBar | Your SSH tunnels, in the menu bar</title>
+    <title>RelayBar — Free SFTP File Browser &amp; SSH Tunnel Manager for Mac</title>
     <meta
       name="description"
-      content="A native macOS menu-bar app for SSH port forwarding, with a reader for folders of images, video, Markdown and HTML on your Mac or your server."
+      content="Browse remote folders over SSH, preview images and Markdown, transfer files over SFTP, and manage port forwarding from your Mac’s menu bar. Free and open source."
     >
     <link rel="canonical" href="https://lx2026.github.io/RelayBar/">
     <link rel="icon" href="./favicon.png?v=20261118">
@@ -17,33 +17,59 @@
     <link rel="stylesheet" href="./styles.css?v=20261118">
 
     <meta property="og:type" content="website">
-    <meta property="og:title" content="RelayBar | Your SSH tunnels, in the menu bar">
+    <meta property="og:title" content="RelayBar — Free SFTP File Browser &amp; SSH Tunnel Manager for Mac">
     <meta
       property="og:description"
-      content="A native macOS menu-bar app for SSH port forwarding, with a reader for folders of images, video, Markdown and HTML on your Mac or your server."
+      content="Browse remote folders over SSH, preview images and Markdown, transfer files over SFTP, and manage port forwarding from your Mac’s menu bar. Free and open source."
     >
     <meta property="og:url" content="https://lx2026.github.io/RelayBar/">
     <meta
       property="og:image"
-      content="https://lx2026.github.io/RelayBar/relaybar-social.png"
+      content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png"
     >
     <meta
       property="og:image:alt"
-      content="RelayBar. SSH tunnels, one click away."
+      content="RelayBar showing a folder tree, a rendered Markdown release checklist and its outline."
     >
-    <meta property="og:image:width" content="1729">
-    <meta property="og:image:height" content="910">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="800">
 
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="RelayBar | Your SSH tunnels, in the menu bar">
+    <meta name="twitter:title" content="RelayBar — Free SFTP File Browser &amp; SSH Tunnel Manager for Mac">
     <meta
       name="twitter:description"
-      content="A native macOS menu-bar app for SSH port forwarding, with a reader for folders of images, video, Markdown and HTML on your Mac or your server."
+      content="Browse remote folders over SSH, preview images and Markdown, transfer files over SFTP, and manage port forwarding from your Mac’s menu bar. Free and open source."
     >
     <meta
       name="twitter:image"
-      content="https://lx2026.github.io/RelayBar/relaybar-social.png"
+      content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png"
     >
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "RelayBar",
+  "url": "https://lx2026.github.io/RelayBar/",
+  "operatingSystem": "macOS 14 or later",
+  "applicationCategory": "UtilitiesApplication",
+  "description": "Browse remote folders over SSH, preview images and Markdown, transfer files over SFTP, and manage port forwarding from your Mac’s menu bar. Free and open source.",
+  "license": "https://github.com/lx2026/RelayBar/blob/main/LICENSE",
+  "downloadUrl": "https://github.com/lx2026/RelayBar/releases/latest",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "featureList": [
+    "SFTP file browsing and transfers",
+    "Remote image, video and document previews",
+    "SSH port forwarding"
+  ],
+  "sameAs": [
+    "https://github.com/lx2026/RelayBar"
+  ]
+}
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#content">Skip to content</a>
@@ -88,11 +114,13 @@
 
           <div class="stage-body">
             <div class="hero-copy">
-              <h1>Your SSH tunnels,<br>in the menu bar.</h1>
+              <h1>Browse remote files and manage SSH tunnels on Mac.</h1>
               <p class="lead">
-                Paste an <code>ssh</code> command once. After that it is a
-                switch: local, remote and SOCKS forwards over one managed
-                connection, using the SSH already on your Mac.
+                RelayBar is a free, open-source SFTP file browser and SSH tunnel
+                manager for macOS. Open a server folder to preview images, video,
+                Markdown, HTML and JSON. Upload or download files, or start a
+                port forward from the menu bar. Your existing SSH configuration
+                connects you. No RelayBar account is required.
               </p>
               <div class="actions">
                 <a
@@ -106,26 +134,18 @@
                   </svg>
                   Download for Mac
                 </a>
-                <a class="quiet-link" href="https://github.com/lx2026/RelayBar/releases/tag/v2.0.1">What’s new</a>
+                <a class="quiet-link" href="./browse-remote-files-ssh/">Browse your first remote folder</a>
               </div>
               <p class="meta">
                 Version 2.0.1 · macOS 14 or later · free and open source
               </p>
             </div>
 
-            <picture class="hero-shot">
-              <source
-                srcset="./screenshots/relaybar-2.0-popover-dark.png?v=20261118"
-                media="(prefers-color-scheme: dark)"
-              >
-              <img
-                class="shot"
-                src="./screenshots/relaybar-2.0-popover-light.png?v=20261118"
-                alt="The RelayBar popover: tunnels in two groups, each with a status mark, its ports and a switch"
-                width="760"
-                height="880"
-              >
-            </picture>
+            <div class="hero-shot">
+              <img class="shot" src="./screenshots/reader-2.0-markdown-outline-light.png"
+                alt="Release checklist open in RelayBar with a folder tree on the left and a Markdown outline on the right"
+                width="1280" height="800">
+            </div>
           </div>
         </div>
         <p class="fine-print">Screenshots use sample data.</p>
@@ -140,14 +160,14 @@
           </p>
         </div>
         <div>
-          <h2>It says what went wrong</h2>
+          <h2>Save a port forward</h2>
           <p>
-            Each tunnel shows its ports and its state. A dropped one retries
-            at a pace you set, and a failed one shows the error.
+            Paste a forwarding command once, then use its switch in the menu bar.
+            <a href="./ssh-tunnel-manager-mac/">Set up a local SSH tunnel</a>.
           </p>
         </div>
         <div>
-          <h2>Nothing leaves your Mac</h2>
+          <h2>Profiles stay on your Mac</h2>
           <p>
             No account, no analytics and no sync. Profiles and recent paths
             are stored locally.
@@ -157,12 +177,13 @@
 
       <section class="feature shell" id="remote-files">
         <div class="feature-copy">
-          <h2>Remote Files</h2>
+          <h2>Browse remote folders over SSH</h2>
           <p class="lead">
             Choose Files, enter an SSH alias or user@host and press Return
             to open your home folder.
           </p>
           <ul class="ruled">
+            <li><a href="./browse-remote-files-ssh/">Connect to your first remote folder</a>.</li>
             <li>Pin a folder or reopen a recent file in one click.</li>
             <li>Read images, video, Markdown, HTML and JSON in place.</li>
             <li>
@@ -189,10 +210,11 @@
                 <img src="./relaybar-icon.png?v=20261118" alt="" width="52" height="52">
                 New in RelayBar 2.0
               </p>
-              <h2>A reader for what is in the folder</h2>
+              <h2>Preview files from your server</h2>
               <p class="lead">
                 Images, video, Markdown and HTML, on your Mac or on your
-                server, in RelayBar's own window. Nothing is imported.
+                server, in RelayBar's own window. Review a generation prompt beside
+                its image. <a href="./preview-remote-images/">Browse ComfyUI outputs on a remote GPU server</a>.
               </p>
             </div>
             <div class="band-action">
@@ -210,6 +232,21 @@
             height="800"
             loading="lazy"
           >
+        </div>
+      </section>
+
+      <section class="facts shell" aria-label="Common questions">
+        <div>
+          <h2>Do I need a tunnel to browse files?</h2>
+          <p>No. Open Files and enter an SSH host or alias. A saved port forward is optional.</p>
+        </div>
+        <div>
+          <h2>Does the host need Python?</h2>
+          <p>Basic browsing and transfers work over SFTP without Python. Python 3 and Pillow enable image thumbnails on the host.</p>
+        </div>
+        <div>
+          <h2>Can I read a remote report?</h2>
+          <p>Select a Markdown file to read its rendered headings, code and tables. Switch to Source to see the original text.</p>
         </div>
       </section>
 
