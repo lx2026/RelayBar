@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>RelayBar FAQs — SFTP, SSH, Tailscale and Mac setup</title>
+  <meta name="description" content="Answers about RelayBar for Mac, including Tailscale, SSH keys, remote Markdown and HTML previews, Python requirements and port forwarding.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/faqs/">
+  <link rel="describedby" href="../llms.txt">
+  <link rel="stylesheet" href="../styles.css?v=20261218d">
+  <link rel="icon" href="../favicon.png">
+  <meta property="og:title" content="RelayBar FAQs — SFTP, SSH, Tailscale and Mac setup">
+  <meta property="og:description" content="Answers about RelayBar for Mac, including Tailscale, SSH keys, remote Markdown and HTML previews, Python requirements and port forwarding.">
+  <meta property="og:url" content="https://lx2026.github.io/RelayBar/faqs/">
+  <meta property="og:image" content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png">
+  <meta property="og:type" content="website">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="../get-started/">Get started</a>
+      <a href="../browse-remote-files-ssh/">Remote files</a>
+      <a href="../ssh-tunnel-manager-mac/">Tunnels</a>
+      <a href="../faqs/" aria-current="page">FAQs</a>
+      <a href="../blog/">Blog</a>
+    </nav>
+  </header>
+  <main class="walkthrough shell" id="content">
+    <h1>RelayBar FAQs</h1>
+    <p class="lead">Setting up a new computer? <a href="../get-started/">Start with the connection guide</a>.</p>
+
+    <h2 id="sftp">Can I use RelayBar as a free SFTP client?</h2>
+    <p>Yes. Browse folders, upload files, download a folder and preview Markdown, HTML, JSON, images and video on your Mac. RelayBar is open source under the MIT license.</p>
+
+    <h2 id="account">Do I need an account?</h2>
+    <p>Use your existing account on the remote computer. RelayBar needs no signup and keeps profiles and recent paths on your Mac. If you use Tailscale, sign in to it separately. <a href="https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md">Read the privacy policy</a>.</p>
+
+    <h2 id="tailscale">Do I need Tailscale?</h2>
+    <p>No. If you can already reach the server over SSH, enter your usual alias or <code>user@host</code>. For computers on different networks, we recommend <a href="../get-started/">Tailscale with your existing SSH server</a>. The separate <a href="https://tailscale.com/docs/features/tailscale-ssh">Tailscale SSH feature</a> is optional.</p>
+
+    <h2 id="login">Why does SSH work in Terminal but fail in RelayBar?</h2>
+    <p>Terminal can ask for a password or key passphrase. RelayBar needs a login that works without a prompt. In Terminal on your Mac, replace <code>alex@studio</code> with the address you entered in RelayBar.</p>
+    <pre class="command"><code>ssh -o BatchMode=yes alex@studio whoami</code></pre>
+    <p>If the login fails, check the username, confirm the host key and load your SSH key into your Mac’s SSH agent. The remote account must authorize your public key. <a href="../guides/mac-screen-sharing.html#ssh-help">See the SSH key setup steps for Macs</a>.</p>
+    <p>If the command succeeds but the folder won’t open, try <code>sftp alex@studio</code>. A working SSH shell alone doesn’t guarantee that SFTP is available. Type <code>bye</code> to exit SFTP.</p>
+
+    <h2 id="tunnel">Do I need a tunnel to browse?</h2>
+    <p>No. You can <a href="../browse-remote-files-ssh/">open files directly over SSH</a>. A port forward is useful for a live service such as Jupyter. <a href="../blog/report-or-dashboard/">Compare a saved report with a live dashboard</a>.</p>
+
+    <h2 id="forwards">Can I reuse an SSH forwarding command?</h2>
+    <p>Yes. Paste it into <strong>Quick Add</strong> to import local, remote or SOCKS forwards. Save several rules in one profile and start them together from the menu bar. <a href="../ssh-tunnel-manager-mac/">Set up a port forward</a>.</p>
+
+    <h2 id="python">Does the server need Python?</h2>
+    <p>Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and permission to write beside the document. For <a href="../preview-remote-images/">remote image thumbnails</a>, install Python 3 and Pillow on the host.</p>
+
+    <h2 id="html">Can I open a remote HTML report?</h2>
+    <p>Yes. Switch between the rendered page and its source. Only preview HTML you trust because it can run scripts and load online resources. <a href="../browse-remote-files-ssh/#html">See an HTML example</a>.</p>
+
+    <h2 id="comments">Where do my comments go?</h2>
+    <p>Select text and press <kbd>⌥⌘M</kbd>. A note on <code>report.md</code> is saved in <code>.relaybar/comments/report.md.json</code> beside that file. The original stays unchanged. <a href="../blog/first-launch/">Follow a release review</a>.</p>
+  </main>
+  <footer class="site-footer shell">
+    <a href="../">RelayBar for Mac</a>
+    <nav aria-label="Project">
+      <a href="../#download">Download</a>
+      <a href="../faqs/">FAQs</a>
+      <a href="https://github.com/lx2026/RelayBar">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Get started with RelayBar and Tailscale on Mac</title>
+  <meta name="description" content="Connect your Mac to a remote computer with Tailscale, check SSH access and open your first folder in RelayBar.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/get-started/">
+  <link rel="describedby" href="../llms.txt">
+  <link rel="stylesheet" href="../styles.css?v=20261218d">
+  <link rel="icon" href="../favicon.png">
+  <meta property="og:title" content="Get started with RelayBar and Tailscale on Mac">
+  <meta property="og:description" content="Connect your Mac to a remote computer with Tailscale, check SSH access and open your first folder in RelayBar.">
+  <meta property="og:url" content="https://lx2026.github.io/RelayBar/get-started/">
+  <meta property="og:image" content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png">
+  <meta property="og:type" content="website">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="../get-started/" aria-current="page">Get started</a>
+      <a href="../browse-remote-files-ssh/">Remote files</a>
+      <a href="../ssh-tunnel-manager-mac/">Tunnels</a>
+      <a href="../faqs/">FAQs</a>
+      <a href="../blog/">Blog</a>
+    </nav>
+  </header>
+  <main class="walkthrough shell" id="content">
+    <h1>Open your first remote folder</h1>
+    <p class="lead">If your computers are on different networks, the easiest way to get started is to connect them with Tailscale. Then open the remote computer in RelayBar using its name.</p>
+    <p class="route"><strong>Your Mac</strong> <span aria-hidden="true">→</span> Tailscale <span aria-hidden="true">→</span> <code>alex@studio</code></p>
+    <p>Already use SSH without a password prompt? <a href="#open">Skip to RelayBar</a> and use your usual SSH alias.</p>
+
+    <h2 id="tailscale">1. Connect both computers</h2>
+    <p><a href="https://tailscale.com/download">Install Tailscale</a> on your Mac and the computer that holds your files. Sign in to the same Tailscale network on both. On your Mac, find the other computer in Tailscale and copy its device name or Tailscale IP address.</p>
+    <p>In this example the computer is <code>studio</code> and the account on it is <code>alex</code>. Replace both with yours.</p>
+
+    <h2 id="ssh">2. Check your SSH login</h2>
+    <p>Tailscale connects the computers. The remote computer still needs an SSH server with SFTP enabled. On a Mac, turn on <a href="https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac">Remote Login</a> for your user. On Ubuntu, follow the <a href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/">OpenSSH server guide</a>.</p>
+    <p>In Terminal on your Mac, test the connection. On first use, confirm the host fingerprint with the computer’s owner or administrator before accepting it.</p>
+    <pre class="command"><code>ssh alex@studio whoami</code></pre>
+    <p>Now check that RelayBar can sign in without prompting you.</p>
+    <pre class="command"><code>ssh -o BatchMode=yes alex@studio whoami</code></pre>
+    <p>If you see <code>alex</code>, you’re ready. If the second command fails, <a href="../faqs/#login">check your SSH key</a>.</p>
+    <details>
+      <summary>What if Terminal can’t find the computer?</summary>
+      <p>Check that both devices are online and your network allows SSH between them. If the name doesn’t resolve, replace <code>studio</code> with the Tailscale IP in both commands and in RelayBar. See <a href="https://tailscale.com/docs/reference/ssh-over-tailscale">SSH over Tailscale</a>.</p>
+    </details>
+
+    <h2 id="open">3. Open the folder in RelayBar</h2>
+    <p>On macOS 14 or later, <a href="../#download">download RelayBar</a> or install it with Homebrew.</p>
+    <pre class="command"><code>brew install --cask lx2026/tap/relaybar</code></pre>
+    <ol>
+      <li>Launch RelayBar from Applications and click its menu bar icon.</li>
+      <li>Choose <strong>Browse Remote Files…</strong> or <strong>Files</strong>. If recent folders appear, choose <strong>Connect to Host…</strong>.</li>
+      <li>Enter <code>alex@studio</code> and press <kbd>Return</kbd>. You’ll see your remote home folder. Select a file to preview it.</li>
+    </ol>
+    <figure>
+      <a href="../screenshots/reader-2.0-markdown-outline-light.png"><img class="shot" src="../screenshots/reader-2.0-markdown-outline-light.png" width="1280" height="800" alt="RelayBar showing a Markdown release checklist beside the Studio folder tree and a heading outline" loading="lazy"></a>
+      <figcaption>A sample folder with a Markdown file open. Your own files will appear on the left.</figcaption>
+    </figure>
+    <div class="actions">
+      <a class="button" href="../browse-remote-files-ssh/#comment">Try adding a comment</a>
+      <a href="../preview-remote-images/">Browse remote images</a>
+    </div>
+  </main>
+  <footer class="site-footer shell">
+    <a href="../">RelayBar for Mac</a>
+    <nav aria-label="Project">
+      <a href="../#download">Download</a>
+      <a href="../faqs/">FAQs</a>
+      <a href="https://github.com/lx2026/RelayBar">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

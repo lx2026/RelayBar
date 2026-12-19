@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://lx2026.github.io/RelayBar/</loc></url>
+  <url><loc>https://lx2026.github.io/RelayBar/get-started/</loc></url>
+  <url><loc>https://lx2026.github.io/RelayBar/faqs/</loc></url>
   <url><loc>https://lx2026.github.io/RelayBar/guides/mac-screen-sharing.html</loc></url>
   <url><loc>https://lx2026.github.io/RelayBar/browse-remote-files-ssh/</loc></url>
   <url><loc>https://lx2026.github.io/RelayBar/preview-remote-images/</loc></url>
