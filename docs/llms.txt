@@ -1,17 +1,31 @@
 # RelayBar
 
-> RelayBar is a free, open-source SFTP file browser and SSH tunnel manager for Mac. Browse remote folders, preview images, video and Markdown, transfer files, and manage SSH port forwarding from the menu bar.
+> RelayBar is a free, open-source remote file viewer, SFTP browser and SSH tunnel manager for Mac. It's especially useful for reading Markdown and HTML reports, commenting on a passage or reviewing images on a remote server.
 
-Open Files and enter an SSH alias or user@host to browse a server with your Mac's existing SSH configuration. You can browse without setting up a port forward. Basic browsing and transfers work without Python on the host. Remote image thumbnails require Python 3 and Pillow.
+On macOS 14 or later with Homebrew installed, run
+
+```sh
+brew install --cask lx2026/tap/relaybar
+```
+
+Open RelayBar from Applications. Choose **Browse Remote Files…** or **Files** in the menu bar. If you normally connect with `ssh lab`, enter `lab` and press Return. To open a specific folder, enter a path such as `lab:/srv/reports`. RelayBar uses your Mac's SSH settings and needs a login that works without a password prompt.
+
+Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and write access beside the document. Remote image thumbnails require Python 3 and Pillow.
 
 ## Guides
 
-- [Browse remote files over SSH from a Mac](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/): Connect to a host, read a rendered Markdown report, and transfer files.
-- [Preview ComfyUI outputs on a remote GPU server](https://lx2026.github.io/RelayBar/preview-remote-images/): Review generated images, saved prompts and sidecar files.
+- [Browse remote files over SSH from a Mac](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/): Read Markdown and HTML, save a comment beside the document, and transfer files.
+- [Preview ComfyUI outputs on a remote GPU server](https://lx2026.github.io/RelayBar/preview-remote-images/): Browse generated images, inspect available metadata and open sidecar files.
 - [Manage SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/): Save a forwarding command and access a remote service on localhost.
 - [Set up Mac screen sharing](https://lx2026.github.io/RelayBar/guides/mac-screen-sharing.html): Enable screen sharing on the remote Mac and connect to its desktop.
 
-## Installation and reference
+## Blog
+
+- [The build passed. Did anyone open the app?](https://lx2026.github.io/RelayBar/blog/first-launch/): Find the missing test in a remote Markdown checklist and send the author a comment with the exact line attached.
+- [Which PNG was it?](https://lx2026.github.io/RelayBar/blog/which-png/): Pick one image from a remote ComfyUI batch and keep its prompt or JSON sidecar with the original.
+- [A report or a running dashboard?](https://lx2026.github.io/RelayBar/blog/report-or-dashboard/): Use a file path for a saved HTML report and a local SSH port forward for a live web service.
+
+## Reference
 
 - [RelayBar homepage](https://lx2026.github.io/RelayBar/): Download RelayBar or install it with Homebrew.
 - [Project README](https://raw.githubusercontent.com/lx2026/RelayBar/main/README.md): System requirements, viewer formats, server dependencies and limitations.

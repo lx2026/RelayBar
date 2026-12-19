@@ -4,9 +4,13 @@ RelayBar is a free, open-source SFTP file browser and SSH tunnel manager for mac
 
 **Start with a remote folder.** Choose **Browse Remote Files…** or **Files**, enter an SSH alias or `user@host`, then press Return. Select a file to preview it. You can browse before creating any tunnels.
 
-[Browse remote files over SSH](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/) · [Review ComfyUI outputs from a Mac](https://lx2026.github.io/RelayBar/preview-remote-images/) · [Set up SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/)
+[Visual guide: connect, read a remote report and add a comment](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/) · [Review ComfyUI outputs from a Mac](https://lx2026.github.io/RelayBar/preview-remote-images/) · [Set up SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/)
 
-[Download RelayBar 2.0.1 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.1/RelayBar.zip) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) · [Changelog](CHANGELOG.md)
+[Download RelayBar 2.0.1 for Mac](https://github.com/lx2026/RelayBar/releases/download/v2.0.1/RelayBar.zip) · [RelayBar blog](https://lx2026.github.io/RelayBar/blog/) · [Release notes](https://github.com/lx2026/RelayBar/releases/tag/v2.0.1) · [Changelog](CHANGELOG.md)
+
+<a href="https://lx2026.github.io/RelayBar/browse-remote-files-ssh/">
+  <img src="docs/screenshots/reader-2.0-markdown-outline-light.png" alt="Open the visual guide to reading and commenting on remote reports. RelayBar shows a Markdown checklist beside its folder tree and heading outline." width="720">
+</a>
 
 ## Install RelayBar
 

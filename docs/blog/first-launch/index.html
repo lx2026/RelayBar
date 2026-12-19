@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>The build passed. Did anyone open the app? | RelayBar</title>
+  <meta name="description" content="Find the missing test in a remote Markdown checklist and send the author a comment with the exact line attached.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/blog/first-launch/">
+  <link rel="describedby" href="../../llms.txt">
+  <link rel="stylesheet" href="../../styles.css?v=20261218b">
+  <link rel="stylesheet" href="../../blog/blog.css">
+  <link rel="icon" href="../../favicon.png">
+  <meta property="og:title" content="The build passed. Did anyone open the app?">
+  <meta property="og:description" content="Find the missing test in a remote Markdown checklist and send the author a comment with the exact line attached.">
+  <meta property="og:url" content="https://lx2026.github.io/RelayBar/blog/first-launch/">
+  <meta property="og:image" content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png">
+  <meta property="og:type" content="article">
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "The build passed. Did anyone open the app?",
+  "description": "Find the missing test in a remote Markdown checklist and send the author a comment with the exact line attached.",
+  "datePublished": "2026-12-18",
+  "author": {
+    "@type": "Organization",
+    "name": "RelayBar",
+    "url": "https://lx2026.github.io/RelayBar/"
+  },
+  "url": "https://lx2026.github.io/RelayBar/blog/first-launch/",
+  "image": "https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png"
+}</script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../../"><img src="../../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="../../browse-remote-files-ssh/">Remote files</a>
+      <a href="../../ssh-tunnel-manager-mac/">Tunnels</a>
+      <a href="../../blog/">Blog</a>
+      <a href="../../#download">Install for Mac</a>
+    </nav>
+  </header>
+  <main class="journal shell" id="content">
+    <article>
+      <h1>The build passed. Did anyone open the app?</h1>
+      <p class="byline">RelayBar · <time datetime="2026-12-18">December 18, 2026</time> · Mac app 2.0.1</p>
+      <p>Look at the last row of this release checklist. The signature is valid. Gatekeeper accepted the app. Nobody has recorded what happened on first launch.</p>
+      <figure>
+        <a href="../../screenshots/reader-2.0-markdown-outline-light.png"><img src="../../screenshots/reader-2.0-markdown-outline-light.png" alt="The last row in the release checklist reads First launch, Not run yet."></a>
+        <figcaption>The last row in the release checklist reads First launch, Not run yet. Sample data.</figcaption>
+      </figure>
+      <h2>Ask the question where it came up</h2>
+    <p>Say the checklist lives in <code>/srv/reports</code> on the build Mac, and you usually reach it with <code>ssh lab</code>. Open <strong>Files</strong> in RelayBar, enter <code>lab:/srv/reports</code> and press Return. If you see your recent files first, choose <strong>Connect to Host…</strong>.</p>
+    <p>Open <code>release-checklist.md</code>. Choose <strong>After the build</strong> in the outline and select “Not run yet”. Press <kbd>⌥⌘M</kbd> or click <strong>Comment</strong>.</p>
+    <blockquote>Could you open this build on a clean Mac and record what happens?</blockquote>
+    <p>Choose <strong>Save</strong>. The checklist still says “Not run yet”. The question lives alongside it, in <code>.relaybar/comments/release-checklist.md.json</code>. Remote comments need Python 3 on the host and permission to write beside the report.</p>
+    <h2>Get the question back to the author</h2>
+    <p>Open <strong>Comments</strong> and choose <strong>Copy All</strong>. Paste the open comments into the build thread. The file path and quoted text travel with the question, so the author can find the right row. If a coding agent wrote the report and has access to the folder, you can also ask it to read the comments file.</p>
+    <p>When the author adds a result, reopen the report and choose <strong>Resolve</strong> on the note.</p>
+      <div class="actions">
+        <a class="button" href="../../browse-remote-files-ssh/#comment">Try a comment on the sample checklist</a>
+        <a href="../../#download">Install RelayBar</a>
+      </div>
+      <footer>Read next · <a href="../which-png/">Which PNG was it?</a></footer>
+    </article>
+  </main>
+</body>
+</html>

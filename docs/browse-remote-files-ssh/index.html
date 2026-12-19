@@ -6,36 +6,135 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>How do I browse files on a remote SSH host from my Mac? | RelayBar</title>
-  <meta name="description" content="Use RelayBar’s SFTP file browser to open a remote folder, read a report and transfer files using an SSH alias on your Mac.">
+  <meta name="description" content="See how to connect to an SSH host from your Mac, read remote Markdown and HTML, and leave comments beside a passage in RelayBar.">
   <link rel="canonical" href="https://lx2026.github.io/RelayBar/browse-remote-files-ssh/">
   <link rel="icon" href="../favicon.png">
-  <link rel="stylesheet" href="../styles.css?v=20261218">
+  <link rel="stylesheet" href="../styles.css?v=20261218b">
+  <link rel="stylesheet" href="./guide.css">
+  <script defer src="./comment-example.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header shell">
     <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
-    <nav class="site-nav" aria-label="Primary"><a href="../#download">Download for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
+    <nav class="site-nav" aria-label="Primary"><a href="../blog/">Blog</a><a href="../#download">Install for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
   </header>
-  <main class="walkthrough shell" id="content">
-    <h1>How do I browse files on a remote SSH host from my Mac?</h1>
-    <p class="lead">Open <strong>Files</strong> in RelayBar, enter the same host you use with SSH, and press Return. Your server’s home folder opens in a Mac window. Select an image or report to preview it. You can do this before setting up any port forwards.</p>
-    <h2>Install RelayBar on your Mac</h2>
-    <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
-    <h2>Open a report on your server</h2>
-    <ol><li>In Terminal, substitute your own SSH alias for <code>lab</code> and run <code>sftp lab</code>. Confirm that the host key belongs to your server on first connection. Type <code>pwd</code> to see your home directory and <code>bye</code> to exit. RelayBar needs a login that works without an interactive password prompt.</li>
-<li>In the menu bar choose <strong>Browse Remote Files…</strong>, or <strong>Files</strong> below your tunnels. Enter <code>lab</code>. If your reports are under <code>/srv/reports</code>, enter <code>lab:/srv/reports</code> to go straight there.</li>
-<li>Select a Markdown report in the folder tree. Choose <strong>Rendered</strong> to read it and <strong>Source</strong> to inspect the text. Use <strong>On this page</strong> to jump to a heading.</li>
-<li>Right-click the folder and choose <strong>Pin Folder</strong> to return to it later. Use <strong>Upload…</strong> to send a file or <strong>Download Folder…</strong> to keep a local copy.</li></ol>
-    <figure>
-      <a href="../screenshots/reader-2.0-markdown-outline-light.png"><img src="../screenshots/reader-2.0-markdown-outline-light.png" alt="A release checklist rendered beside its folder tree and heading outline"></a>
-      <figcaption>A Markdown report in RelayBar’s reader. The folder tree stays visible while you read. Screenshot uses sample data.</figcaption>
-    </figure>
-    <h2>When is the command-line SFTP client enough?</h2>
-    <p>For a single transfer, <code>sftp</code> and its <code>get</code> or <code>put</code> commands may be all you need. RelayBar is useful when you want to see which file to transfer or read several reports first. Basic browsing and transfers work without Python 3 on the host. In that mode, search covers names in folders you have loaded, and comments, archive and host-generated thumbnails are unavailable.</p>
-    <h2>Related guides</h2>
-    <p><a href="../preview-remote-images/">How do I browse ComfyUI outputs on a remote GPU server from my Mac?</a> · <a href="../ssh-tunnel-manager-mac/">How do I manage SSH port forwarding from the Mac menu bar?</a></p>
-    <p><a href="https://github.com/lx2026/RelayBar#readme">RelayBar features and connection requirements on GitHub</a></p>
+  <main class="field-guide shell" id="content">
+    <section class="opening" aria-labelledby="guide-title">
+      <div>
+        <h1 id="guide-title">Read a report over SSH on your Mac</h1>
+        <p class="lead">If you usually type <code>ssh lab</code> in Terminal, enter <code>lab</code> in RelayBar. Open a Markdown or HTML report and leave a comment right beside the text.</p>
+        <nav aria-label="Guide steps" class="step-links">
+          <a href="#connect">Connect</a><a href="#read">Read a report</a><a href="#comment">Add a comment</a>
+        </nav>
+      </div>
+      <figure>
+        <a href="../screenshots/reader-2.0-markdown-outline-light.png">
+          <img src="../screenshots/reader-2.0-markdown-outline-light.png" width="1280" height="800" fetchpriority="high"
+               alt="RelayBar with release-checklist.md selected in the folder tree, a rendered checklist in the center and its heading outline at right">
+        </a>
+        <figcaption>The Markdown reader. Select a screenshot to see it at full size.</figcaption>
+      </figure>
+    </section>
+
+    <section class="chapter" id="connect" aria-labelledby="connect-title">
+      <div class="instructions">
+        <h2 id="connect-title">Connect to a host</h2>
+        <p>Click RelayBar in the menu bar. Choose <strong>Browse Remote Files…</strong> on first use, or <strong>Files</strong> below your tunnels. If your recent folders are showing, choose <strong>Connect to Host…</strong>.</p>
+        <p>Type your SSH alias or <code>user@host</code> and press <kbd>Return</kbd> to open your home folder. To go straight to <code>/srv/reports</code> on the same host, enter <code>lab:/srv/reports</code>.</p>
+        <p class="aside">Use a host that accepts your SSH key without a password prompt. You can browse files before creating any tunnels.</p>
+      </div>
+      <figure class="sample">
+        <div class="connection illustration">
+          <div class="sample-title">Connect to a host</div>
+          <div class="sample-address"><code>lab:/srv/reports</code></div>
+          <details>
+            <summary>Connect</summary>
+            <div class="folder-result">
+              <strong>/srv/reports</strong>
+              <a href="#markdown">release-checklist.md</a>
+              <a href="#html">weekly-summary.html</a>
+            </div>
+          </details>
+        </div>
+        <figcaption>Choose Connect to explore the sample folder in this page.</figcaption>
+      </figure>
+    </section>
+
+    <section class="chapter reading" id="read" aria-labelledby="read-title">
+      <h2 id="read-title">Read a report</h2>
+      <article class="chapter" id="markdown">
+        <div class="instructions">
+          <h3>Markdown</h3>
+          <p>Select <code>release-checklist.md</code> in the folder tree. <strong>Rendered</strong> shows the checklist, code block and results table. Choose <strong>Build and sign</strong> under <strong>On this page</strong> to jump there.</p>
+          <p>Switch to <strong>Source</strong> to inspect the original Markdown. Press <kbd>⌘F</kbd> to find a word in the open document.</p>
+        </div>
+        <figure>
+          <a href="../verification/assets/068-frame-reader/markdown-source-light.png"><img loading="lazy"
+            src="../verification/assets/068-frame-reader/markdown-source-light.png" width="1280" height="800"
+            alt="RelayBar displaying the Markdown source of release-checklist.md with heading markers, checkbox syntax and a fenced code block"></a>
+          <figcaption>The same checklist shown above, switched to Source.</figcaption>
+        </figure>
+      </article>
+      <article class="chapter" id="html">
+        <div class="instructions">
+          <h3>HTML</h3>
+          <p>Select <code>weekly-summary.html</code> in the same tree. <strong>Rendered</strong> shows the page layout. Choose <strong>Source</strong> to read the markup.</p>
+          <p class="aside">Rendered HTML can run page scripts and load online resources. Use HTML reports from a source you trust.</p>
+        </div>
+        <figure>
+          <a href="../verification/assets/068-frame-reader/html-light.png"><img loading="lazy"
+            src="../verification/assets/068-frame-reader/html-light.png" width="1280" height="800"
+            alt="weekly-summary.html selected in the folder tree, with its blue Weekly summary banner and Shipped, In progress and Blocked columns rendered in the reader"></a>
+          <figcaption>A weekly report rendered directly in the file browser.</figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <section class="chapter" id="comment" aria-labelledby="comment-title">
+      <div class="instructions">
+        <h2 id="comment-title">Comment on a passage</h2>
+        <p>Select text in a Markdown or HTML document. Click <strong>Comment</strong> beside the selection, or press <kbd>⌥⌘M</kbd>. Type your note and choose <strong>Save</strong>.</p>
+        <p>RelayBar saves your note and the quoted text in a separate file beside the report. When the author addresses your note, open the comments list and choose <strong>Resolve</strong>.</p>
+        <p class="aside">To save a comment, you need Python 3 on the server and permission to write to <code>.relaybar/comments/</code> beside the report. The Comments plugin is on by default.</p>
+      </div>
+      <figure class="sample">
+        <div class="illustration note-example">
+          <div class="doc-name">release-checklist.md</div>
+          <h3>Before the build</h3>
+          <p><span aria-hidden="true">☐ </span><mark>Release notes drafted</mark></p>
+          <details id="note-editor">
+            <summary>Comment</summary>
+            <form id="note-form" hidden>
+              <label for="note-text">Note on “Release notes drafted”</label>
+              <textarea id="note-text" rows="2" maxlength="300">Could you add the upgrade instructions for Mac users?</textarea>
+              <button type="submit">Save</button>
+            </form>
+            <noscript><p>Type your note beside the selected passage and choose Save.</p></noscript>
+          </details>
+          <p class="saved-note" id="saved-note" role="status"></p>
+        </div>
+        <figcaption>Try Comment on the highlighted passage. This example resets when you reload. <a href="../#download">Install RelayBar to review your own files</a>.</figcaption>
+      </figure>
+    </section>
+
+    <section class="reference" aria-label="Setup and file operations">
+      <details><summary>Install RelayBar and check your connection</summary>
+        <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the Mac app</a>, unzip it and move it to Applications. If a host will not open, try <code>sftp lab</code> in Terminal with your own alias. Verify the host key with your server administrator on first connection. Type <code>bye</code> to exit.</p>
+      </details>
+      <details><summary>Pin a folder, upload or download files</summary>
+        <p>Right-click a folder and choose <strong>Pin Folder</strong> to return to it later. Use <strong>Upload…</strong> to send a file and <strong>Download Folder…</strong> to keep a local copy. Basic browsing and transfers work without Python on the server.</p>
+      </details>
+      <details><summary>Where does my saved comment go?</summary>
+        <p>For <code>/srv/reports/release-checklist.md</code>, RelayBar writes the comment to <code>/srv/reports/.relaybar/comments/release-checklist.md.json</code>. The comments folder is hidden in the reader. <strong>Copy All</strong> in the comments list includes the file path and comment IDs.</p>
+      </details>
+      <p>From the blog · <a href="../blog/first-launch/">The build passed. Did anyone open the app?</a></p>
+      <nav class="related" aria-label="Related documentation">
+        <a href="../preview-remote-images/">Review remote images</a>
+        <a href="../ssh-tunnel-manager-mac/">Manage SSH tunnels</a>
+        <a href="https://github.com/lx2026/RelayBar#readme">Full README</a>
+      </nav>
+    </section>
   </main>
 </body>
 </html>

@@ -5,35 +5,37 @@
   <link rel="describedby" href="/RelayBar/llms.txt">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>How do I browse ComfyUI outputs on a remote GPU server from my Mac? | RelayBar</title>
+  <title>Browse remote ComfyUI outputs on your Mac | RelayBar</title>
   <meta name="description" content="Preview generated images over SSH, inspect saved prompts and sidecars, and find out which server tools enable thumbnails and video posters.">
   <link rel="canonical" href="https://lx2026.github.io/RelayBar/preview-remote-images/">
   <link rel="icon" href="../favicon.png">
-  <link rel="stylesheet" href="../styles.css?v=20261218">
+  <link rel="stylesheet" href="../styles.css?v=20261218b">
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header shell">
     <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
-    <nav class="site-nav" aria-label="Primary"><a href="../#download">Download for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
+    <nav class="site-nav" aria-label="Primary"><a href="../blog/">Blog</a><a href="../#download">Install for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
   </header>
   <main class="walkthrough shell" id="content">
-    <h1>How do I browse ComfyUI outputs on a remote GPU server from my Mac?</h1>
-    <p class="lead">Point RelayBar’s <strong>Files</strong> window at the output directory on your GPU server. Choose <strong>Icons</strong> to scan an image batch and select an image to read any generation details saved with it. You only need access to the output files to use this workflow.</p>
+    <h1>Browse remote ComfyUI outputs on your Mac</h1>
+    <p class="lead">Point RelayBar’s <strong>Files</strong> window at the output directory on your GPU server. Choose <strong>Icons</strong> to scan a batch, then open a PNG to inspect its metadata.</p>
+    <figure>
+      <a href="../verification/assets/068-frame-reader/image-light.png"><img src="../verification/assets/068-frame-reader/image-light.png" alt="A sample PNG beside its generation prompt, negative prompt, seed, sampler and JSON sidecar"></a>
+      <figcaption>The reader groups glass-lagoon.png with its JSON sidecar and shows the saved prompt beside the image. Screenshot uses sample data.</figcaption>
+    </figure>
     <h2>Install RelayBar on your Mac</h2>
     <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
     <h2>Review a batch of generated images</h2>
     <ol><li>Use an SSH login that works without a password prompt. Find the actual output path on your server. For example, if your SSH alias is <code>gpu</code> and ComfyUI writes to <code>/srv/ComfyUI/output</code>, enter <code>gpu:/srv/ComfyUI/output</code> in <strong>Browse Remote Files…</strong> or <strong>Files</strong>.</li>
 <li>Choose <strong>Icons</strong> to see the folder as a grid. If the job has just finished, use <strong>Refresh</strong> on the root folder. Select a PNG and switch to <strong>Files</strong> for the image and its details.</li>
-<li>Look for the generation prompt, negative prompt and saved parameters in the details rail. If a companion such as <code>image.png.json</code> exists, open its sidecar chip. Available fields depend on what the tool saved.</li>
+<li>Check the details beside the image. RelayBar can show a prompt saved as plain text. If ComfyUI saved a workflow as JSON, you may see the source listed as ComfyUI without a readable prompt. Click the sidecar chip to open a companion file such as <code>image.png.json</code> when available.</li>
 <li>Choose <strong>Export Exact Copy…</strong> to keep the selected result and its grouped companions. Pin the output folder to use it again on the next run.</li></ol>
-    <figure>
-      <a href="../verification/assets/068-frame-reader/image-light.png"><img src="../verification/assets/068-frame-reader/image-light.png" alt="A sample PNG beside its generation prompt, negative prompt, seed, sampler and JSON sidecar"></a>
-      <figcaption>The reader groups glass-lagoon.png with its JSON sidecar and shows the saved prompt beside the image. Screenshot uses sample data.</figcaption>
-    </figure>
+
     <h2>What if the grid shows file icons?</h2>
     <p>Host-generated image thumbnails need Python 3 and Pillow. Video posters use FFmpeg and ffprobe. RelayBar installs none of these tools on your server. On an SFTP host without Python, you can still open a supported image from its original. The ComfyUI interface is the place to change a workflow or queue another run. RelayBar is for reviewing the files a run has already written.</p>
     <h2>Related guides</h2>
+    <p>From the blog · <a href="../blog/which-png/">Which PNG was it?</a></p>
     <p><a href="../browse-remote-files-ssh/">How do I browse files on a remote SSH host from my Mac?</a> · <a href="../ssh-tunnel-manager-mac/">How do I manage SSH port forwarding from the Mac menu bar?</a></p>
     <p><a href="https://github.com/lx2026/RelayBar#readme">RelayBar features and connection requirements on GitHub</a></p>
   </main>

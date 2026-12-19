@@ -1,0 +1,66 @@
+.field-guide {
+  --sample-paper: #f8f7f2;
+  --sample-ink: #202824;
+  display: block;
+  padding-bottom: 4rem;
+  overflow-wrap: anywhere;
+}
+.field-guide :is(h2,h3) { font-family: var(--display); line-height: 1.15; }
+.field-guide h2 { font-size: clamp(1.7rem,3.3vw,2.55rem); }
+.field-guide h3 { margin: 0; font-size: 1.4rem; }
+.field-guide :is(.opening,.chapter) {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(1.5rem,4vw,4rem);
+  padding-block: clamp(2rem,5vw,4rem);
+}
+.field-guide .opening h1 { max-width: 13ch; }
+.field-guide .chapter, .field-guide .reference { border-top: 1px solid var(--line-strong); }
+.field-guide .reading { display: block; padding-bottom: 0; }
+.field-guide article.chapter { border: 0; padding-block: 2rem; }
+.field-guide .instructions p, .field-guide .lead { margin-top: 1em; }
+.field-guide .aside, .field-guide figcaption { color: var(--ink-soft); font-size: .92rem; }
+.field-guide figure { margin: 0; }
+.field-guide figure img { border: 1px solid var(--line-strong); border-radius: .65rem; }
+.field-guide figcaption { margin-top: .75rem; }
+.field-guide :is(.related,.step-links) { display: flex; flex-wrap: wrap; gap: .55rem 1.25rem; margin-top: 1.25rem; }
+.field-guide .illustration {
+  background: var(--sample-paper);
+  color: var(--sample-ink);
+  border: 1px solid #c8cfc5;
+  border-radius: .75rem;
+  padding: clamp(1rem,4vw,2.5rem);
+}
+.field-guide .sample-title { font-weight: 650; font-size: 1.35rem; }
+.field-guide .sample-address { margin: 1rem 0 .65rem; border: 1px solid #818e86; border-radius: .4rem; background: white; padding: .6em .9em; }
+.field-guide .illustration summary, .field-guide button {
+  display: list-item;
+  width: fit-content;
+  cursor: pointer;
+  border: 0;
+  border-radius: .45rem;
+  background: #25483c;
+  color: white;
+  font: 600 .96rem/1.4 var(--sans);
+  padding: .6em 1.1em;
+}
+.field-guide button { display: block; }
+.field-guide .folder-result { display: grid; gap: .4rem; margin-top: 1rem; }
+.field-guide .folder-result a { color: #22594a; }
+.field-guide .doc-name { margin-bottom: .9rem; font: .85rem var(--mono); }
+.field-guide .note-example p { margin-block: .8rem; }
+.field-guide mark { background: #f8e6a5; color: #28271d; padding: .12em .2em; }
+.field-guide form { margin-top: .8rem; padding: .85rem; background: white; border: 1px solid #c8cfc5; border-radius: .45rem; }
+.field-guide label { display: block; font-size: .9rem; }
+.field-guide textarea { width: 100%; margin: .5rem 0; resize: vertical; color: #202824; background: #fff; font: inherit; border: 1px solid #89948c; border-radius: .35rem; padding: .45em; }
+.field-guide .saved-note:empty { margin: 0; }
+.field-guide .saved-note:not(:empty) { border-left: .2rem solid #557965; padding-left: .75rem; }
+.field-guide .reference { padding-top: 1rem; }
+.field-guide .reference details { padding: .9rem 0; border-bottom: 1px solid var(--line); }
+.field-guide .reference summary { font-weight: 600; cursor: pointer; }
+.field-guide .reference p { margin-top: .7rem; max-width: 75ch; }
+@media (max-width: 740px) {
+  .field-guide :is(.opening,.chapter) { grid-template-columns: minmax(0,1fr); }
+  .field-guide .opening h1 { max-width: 18ch; }
+}
