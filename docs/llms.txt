@@ -24,6 +24,8 @@ The Mac release supports Apple silicon and Intel. Basic browsing and transfers w
 
 ## Guides
 
+- [Get started with Tailscale and RelayBar](https://lx2026.github.io/RelayBar/get-started/): Connect two computers on different networks, test SSH without a password prompt and open the remote home folder. Tailscale is optional if SSH already works.
+- [RelayBar FAQs](https://lx2026.github.io/RelayBar/faqs/): Check SSH keys, SFTP access, preview requirements and where comments are saved.
 - [Browse remote files over SSH from a Mac](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/): Read Markdown and HTML, save a comment beside the document, and transfer files.
 - [Preview ComfyUI outputs on a remote GPU server](https://lx2026.github.io/RelayBar/preview-remote-images/): Browse generated images, inspect available metadata and open sidecar files.
 - [Manage SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/): Save a forwarding command and access a remote service on localhost.

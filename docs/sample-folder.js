@@ -1,17 +1,17 @@
 const files = {
   md: {
     alt: "Release checklist open in RelayBar. First launch is marked Not run yet.",
-    next: "First launch is still untested. Try leaving a comment →",
+    next: "Add a comment to a report →",
     href: "./browse-remote-files-ssh/#comment"
   },
   html: {
     alt: "Weekly HTML summary with Shipped, In progress and Blocked columns.",
-    next: "When does a report need a tunnel? →",
+    next: "Open an HTML report →",
     href: "./blog/report-or-dashboard/"
   },
   png: {
     alt: "A lagoon image with its prompt, seed and JSON sidecar.",
-    next: "Find a PNG and keep its sidecar →",
+    next: "Find the prompt behind a PNG →",
     href: "./blog/which-png/"
   }
 };

@@ -16,7 +16,7 @@
     <link rel="canonical" href="https://lx2026.github.io/RelayBar/">
     <link rel="icon" href="./favicon.png?v=20261118">
     <link rel="apple-touch-icon" href="./relaybar-icon.png?v=20261118">
-    <link rel="stylesheet" href="./styles.css?v=20261218c">
+    <link rel="stylesheet" href="./styles.css?v=20261218d">
 
     <meta property="og:type" content="website">
     <meta property="og:title" content="RelayBar — Free SFTP File Browser &amp; SSH Tunnel Manager for Mac">
@@ -75,7 +75,7 @@
   ]
 }
     </script>
-    <script defer src="./sample-folder.js"></script>
+    <script defer src="./sample-folder.js?v=2"></script>
   </head>
   <body>
     <a class="skip-link" href="#content">Skip to content</a>
@@ -86,9 +86,10 @@
         RelayBar
       </a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="./get-started/">Get started</a>
         <a href="./browse-remote-files-ssh/">Remote files</a>
         <a href="./ssh-tunnel-manager-mac/">Tunnels</a>
-        <a href="./guides/mac-screen-sharing.html">Screen sharing</a>
+        <a href="./faqs/">FAQs</a>
         <a href="./blog/">Blog</a>
       </nav>
     </header>
@@ -96,16 +97,16 @@
     <main id="content">
       <section class="intro shell-wide" id="top">
         <div class="opening-copy">
-          <h1>Your server’s files, one SSH alias away.</h1>
-          <p class="lead">RelayBar is a free SFTP browser and SSH tunnel manager for Mac. Read a Markdown report, comment on a line or find the prompt behind a PNG.</p>
+          <h1>Browse remote files on your Mac.</h1>
+          <p class="lead">Read reports, preview images and manage SSH tunnels with RelayBar, a free SFTP browser for Mac.</p>
           <div class="actions">
-            <a class="button" href="#download">Install for Mac</a>
-            <a class="quiet-link" href="./browse-remote-files-ssh/">Connect to your server</a>
+            <a class="button" href="./get-started/">Get started</a>
+            <a class="quiet-link" href="#download">Install for Mac</a>
           </div>
           <p class="meta">Open source · No RelayBar account · macOS 14+</p>
         </div>
         <figure class="sample" id="remote-files">
-          <div class="picker" aria-label="Sample folder" role="group">
+          <div id="reader" class="picker" aria-label="Sample folder" role="group">
             <a href="./screenshots/reader-2.0-markdown-outline-light.png" data-file="md"><span class="filename">release-checklist.md</span><span class="kind">Markdown</span></a>
             <a href="./verification/assets/068-frame-reader/html-light.png" data-file="html"><span class="filename">weekly-summary.html</span><span class="kind">HTML</span></a>
             <a href="./verification/assets/068-frame-reader/image-light.png" data-file="png"><span class="filename">glass-lagoon.png</span><span class="kind">Image</span></a>
@@ -114,33 +115,16 @@
             <img id="preview" src="./screenshots/reader-2.0-markdown-outline-light.png" width="1280" height="800"
               fetchpriority="high" alt="Release checklist open in RelayBar. First launch is marked Not run yet.">
           </a>
-          <figcaption>Try another file above. Select the screenshot to enlarge it.</figcaption>
-          <p aria-live="polite"><a id="sample-step" href="./browse-remote-files-ssh/#comment">First launch is still untested. Try leaving a comment →</a></p>
+          <figcaption aria-live="polite"><a id="sample-step" href="./browse-remote-files-ssh/#comment">Add a comment to a report →</a></figcaption>
         </figure>
-      </section>
-
-      <section class="facts shell" aria-label="Remote file browser">
-        <div>
-          <h2>From Terminal to a folder</h2>
-          <p>If you usually type <code>ssh lab</code>, open <strong>Files</strong> in the menu bar and enter <code>lab</code>. Press Return to see your home folder.</p>
-        </div>
-        <div>
-          <h2>Comment without editing the report</h2>
-          <p>Select a passage and press <kbd>⌥⌘M</kbd>. RelayBar writes your note to a separate file beside the original. <a href="./blog/first-launch/">Follow a release review</a>.</p>
-        </div>
-        <div>
-          <h2>Find the image worth keeping</h2>
-          <p>Search a batch by prompt, inspect the seed and export the original with its companion files. <a href="./preview-remote-images/">Browse a ComfyUI batch</a>.</p>
-        </div>
       </section>
 
       <section class="tunnel-demo shell" id="tunnels">
         <div class="feature-copy">
-          <h2>Keep your SSH tunnels in the menu bar.</h2>
-          <p class="lead">Reach Jupyter on your GPU server at <code>localhost:8888</code>. Save the forward once, then turn it on from your menu bar.</p>
-          <p>For Jupyter listening on port 8888, paste <code>ssh -N -L 127.0.0.1:8888:127.0.0.1:8888 lab</code> into Quick Add. Replace <code>lab</code> with your SSH alias.</p>
-          <a href="./ssh-tunnel-manager-mac/">Set up your first port forward →</a>
-          <a href="./guides/mac-screen-sharing.html">Connect to another Mac’s desktop</a>
+          <h2>SSH tunnels in your menu bar.</h2>
+          <p class="lead">Paste a forwarding command once. Flip a switch to reconnect.</p>
+          <a href="./ssh-tunnel-manager-mac/">Set up a port forward →</a>
+          <a href="./guides/mac-screen-sharing.html">Share a Mac screen →</a>
         </div>
         <picture>
           <source srcset="./screenshots/relaybar-2.0-popover-dark.png" media="(prefers-color-scheme: dark)">
@@ -148,52 +132,8 @@
         </picture>
       </section>
 
-      <section class="stories shell" id="reader">
-        <a class="topic" href="./blog/">RelayBar blog →</a>
-        <h2>Three ways to use RelayBar</h2>
-        <div class="facts">
-          <a href="./blog/first-launch/"><span class="topic">Release reviews</span>The build passed. Did anyone open the app?</a>
-          <a href="./blog/which-png/"><span class="topic">ComfyUI</span>Which PNG was it?</a>
-          <a href="./blog/report-or-dashboard/"><span class="topic">SSH forwarding</span>A report or a running dashboard?</a>
-        </div>
-      </section>
-
-      <section class="facts shell" aria-label="Common questions">
-        <div>
-          <h2>Can I use RelayBar as a free SFTP client?</h2>
-          <p>Yes. Browse a server, upload files, download a folder or preview Markdown, HTML, JSON, images and video. RelayBar is MIT licensed.</p>
-        </div>
-        <div>
-          <h2>Do I need a tunnel to browse?</h2>
-          <p>No. Connect directly with your SSH alias or <code>user@host</code>. Your login needs to work without a password prompt.</p>
-        </div>
-        <div>
-          <h2>Does the server need Python?</h2>
-          <p>Basic browsing and transfers use SFTP. Remote comments need Python 3 and write access beside the report. Image thumbnails also need Pillow.</p>
-        </div>
-        <div>
-          <h2>Can I open a remote HTML report?</h2>
-          <p>Yes. Choose the file to see the rendered page or its source. Only preview HTML you trust. It can run scripts and load online resources. <a href="./browse-remote-files-ssh/#html">See an example</a>.</p>
-        </div>
-        <div>
-          <h2>Can I reuse an SSH command?</h2>
-          <p>Quick Add imports local, remote and SOCKS forwards. Save several rules in a single profile and start them together from the menu bar.</p>
-        </div>
-        <div>
-          <h2>Do I need an account?</h2>
-          <p>Use your existing server account. RelayBar keeps profiles and recent paths on your Mac. <a href="https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md">Privacy details</a>.</p>
-        </div>
-      </section>
-
       <section class="downloads shell" id="download">
-        <div class="downloads-head">
-          <h2>Install RelayBar</h2>
-          <p>
-            RelayBar 2.0.1 runs on Apple silicon and Intel. Download the signed,
-            notarized app or install it with Homebrew. Already have RelayBar?
-            Choose Check for Updates in Settings.
-          </p>
-        </div>
+        <h2>Install RelayBar</h2>
         <ul class="builds">
           <li>
             <span class="build-name">
@@ -211,13 +151,14 @@
             </a>
           </li>
         </ul>
-        <p>Open RelayBar in Applications. Choose <strong>Browse Remote Files…</strong>, enter your SSH alias and press Return. <a href="./browse-remote-files-ssh/">See the steps</a>.</p>
+        <p>New to SSH? <a href="./get-started/">Connect with Tailscale</a>.</p>
       </section>
     </main>
 
     <footer class="site-footer shell">
-      <p>RelayBar is open source under the MIT licence.</p>
+      <p>RelayBar · MIT license</p>
       <nav aria-label="Project">
+        <a href="./preview-remote-images/">ComfyUI guide</a>
         <a href="https://github.com/lx2026/RelayBar/blob/main/CHANGELOG.md">Changelog</a>
         <a href="https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md">Privacy</a>
         <a href="https://github.com/lx2026/RelayBar/blob/main/SECURITY.md">Security</a>
