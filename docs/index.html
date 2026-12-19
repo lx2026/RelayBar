@@ -16,7 +16,7 @@
     <link rel="canonical" href="https://lx2026.github.io/RelayBar/">
     <link rel="icon" href="./favicon.png?v=20261118">
     <link rel="apple-touch-icon" href="./relaybar-icon.png?v=20261118">
-    <link rel="stylesheet" href="./styles.css?v=20261218b">
+    <link rel="stylesheet" href="./styles.css?v=20261218c">
 
     <meta property="og:type" content="website">
     <meta property="og:title" content="RelayBar — Free SFTP File Browser &amp; SSH Tunnel Manager for Mac">
@@ -64,7 +64,10 @@
   },
   "featureList": [
     "SFTP file browsing and transfers",
-    "Remote image, video and document previews",
+    "Rendered Markdown and HTML previews over SSH",
+    "Passage comments saved beside remote reports",
+    "Image prompts, sidecar files and video previews",
+    "Search and pin remote folders",
     "SSH port forwarding"
   ],
   "sameAs": [
@@ -93,13 +96,13 @@
     <main id="content">
       <section class="intro shell-wide" id="top">
         <div class="opening-copy">
-          <h1>Open your server’s files on your Mac.</h1>
-          <p class="lead">Read reports and browse images over SSH. RelayBar combines an SFTP file browser with a menu bar for your SSH tunnels.</p>
+          <h1>Your server’s files, one SSH alias away.</h1>
+          <p class="lead">RelayBar is a free SFTP browser and SSH tunnel manager for Mac. Read a Markdown report, comment on a line or find the prompt behind a PNG.</p>
           <div class="actions">
             <a class="button" href="#download">Install for Mac</a>
             <a class="quiet-link" href="./browse-remote-files-ssh/">Connect to your server</a>
           </div>
-          <p class="meta">Free and open source · macOS 14 or later</p>
+          <p class="meta">Open source · No RelayBar account · macOS 14+</p>
         </div>
         <figure class="sample" id="remote-files">
           <div class="picker" aria-label="Sample folder" role="group">
@@ -111,31 +114,31 @@
             <img id="preview" src="./screenshots/reader-2.0-markdown-outline-light.png" width="1280" height="800"
               fetchpriority="high" alt="Release checklist open in RelayBar. First launch is marked Not run yet.">
           </a>
-          <figcaption>Sample folder · Choose a file above or open the screenshot at full size.</figcaption>
+          <figcaption>Try another file above. Select the screenshot to enlarge it.</figcaption>
           <p aria-live="polite"><a id="sample-step" href="./browse-remote-files-ssh/#comment">First launch is still untested. Try leaving a comment →</a></p>
         </figure>
       </section>
 
       <section class="facts shell" aria-label="Remote file browser">
         <div>
-          <h2>Start with your SSH alias</h2>
+          <h2>From Terminal to a folder</h2>
           <p>If you usually type <code>ssh lab</code>, open <strong>Files</strong> in the menu bar and enter <code>lab</code>. Press Return to see your home folder.</p>
         </div>
         <div>
-          <h2>Leave feedback on the server</h2>
-          <p>Select a passage and press <kbd>⌥⌘M</kbd>. RelayBar saves your note beside the document. <a href="./blog/first-launch/">Follow a release review</a>.</p>
+          <h2>Comment without editing the report</h2>
+          <p>Select a passage and press <kbd>⌥⌘M</kbd>. RelayBar writes your note to a separate file beside the original. <a href="./blog/first-launch/">Follow a release review</a>.</p>
         </div>
         <div>
-          <h2>Take just the files you need</h2>
-          <p>Preview an image, check its metadata, then export the original with its companion files. <a href="./preview-remote-images/">Browse a ComfyUI batch</a>.</p>
+          <h2>Find the image worth keeping</h2>
+          <p>Search a batch by prompt, inspect the seed and export the original with its companion files. <a href="./preview-remote-images/">Browse a ComfyUI batch</a>.</p>
         </div>
       </section>
 
       <section class="tunnel-demo shell" id="tunnels">
         <div class="feature-copy">
           <h2>Keep your SSH tunnels in the menu bar.</h2>
-          <p class="lead">Paste a forwarding command once. The next time you need that dashboard, flip its switch.</p>
-          <p>In Quick Add, import local, remote or SOCKS forwards. A profile runs its rules over one SSH connection.</p>
+          <p class="lead">Reach Jupyter on your GPU server at <code>localhost:8888</code>. Save the forward once, then turn it on from your menu bar.</p>
+          <p>For Jupyter listening on port 8888, paste <code>ssh -N -L 127.0.0.1:8888:127.0.0.1:8888 lab</code> into Quick Add. Replace <code>lab</code> with your SSH alias.</p>
           <a href="./ssh-tunnel-manager-mac/">Set up your first port forward →</a>
           <a href="./guides/mac-screen-sharing.html">Connect to another Mac’s desktop</a>
         </div>
@@ -146,15 +149,20 @@
       </section>
 
       <section class="stories shell" id="reader">
-        <h2>From the <a href="./blog/">RelayBar blog</a></h2>
+        <a class="topic" href="./blog/">RelayBar blog →</a>
+        <h2>Three ways to use RelayBar</h2>
         <div class="facts">
-          <a href="./blog/first-launch/">The build passed. Did anyone open the app?</a>
-          <a href="./blog/which-png/">Which PNG was it?</a>
-          <a href="./blog/report-or-dashboard/">A report or a running dashboard?</a>
+          <a href="./blog/first-launch/"><span class="topic">Release reviews</span>The build passed. Did anyone open the app?</a>
+          <a href="./blog/which-png/"><span class="topic">ComfyUI</span>Which PNG was it?</a>
+          <a href="./blog/report-or-dashboard/"><span class="topic">SSH forwarding</span>A report or a running dashboard?</a>
         </div>
       </section>
 
       <section class="facts shell" aria-label="Common questions">
+        <div>
+          <h2>Can I use RelayBar as a free SFTP client?</h2>
+          <p>Yes. Browse a server, upload files, download a folder or preview Markdown, HTML, JSON, images and video. RelayBar is MIT licensed.</p>
+        </div>
         <div>
           <h2>Do I need a tunnel to browse?</h2>
           <p>No. Connect directly with your SSH alias or <code>user@host</code>. Your login needs to work without a password prompt.</p>
@@ -162,6 +170,14 @@
         <div>
           <h2>Does the server need Python?</h2>
           <p>Basic browsing and transfers use SFTP. Remote comments need Python 3 and write access beside the report. Image thumbnails also need Pillow.</p>
+        </div>
+        <div>
+          <h2>Can I open a remote HTML report?</h2>
+          <p>Yes. Choose the file to see the rendered page or its source. Only preview HTML you trust. It can run scripts and load online resources. <a href="./browse-remote-files-ssh/#html">See an example</a>.</p>
+        </div>
+        <div>
+          <h2>Can I reuse an SSH command?</h2>
+          <p>Quick Add imports local, remote and SOCKS forwards. Save several rules in a single profile and start them together from the menu bar.</p>
         </div>
         <div>
           <h2>Do I need an account?</h2>

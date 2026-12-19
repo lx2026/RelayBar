@@ -54,3 +54,11 @@
 @media (max-width: 680px) {
   .posts, .story:first-child { grid-template-columns: minmax(0,1fr); }
 }
+
+.journal .lead { margin-block: 16px; max-width: 56ch; color: var(--ink-soft); }
+.journal .topic, .read { display: block; color: var(--link); font: 600 15px/1.5 var(--sans); margin-bottom: 10px; }
+.read { margin-block: 14px 0; }
+.topics { display: flex; gap: 10px 24px; flex-wrap: wrap; }
+.story { scroll-margin-top: 28px; }
+.start { border-top: 1px solid var(--line); margin-top: 42px; padding-top: 28px; }
+.start h2 { font-size: 32px; margin-bottom: 12px; }
