@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Which PNG was it? | RelayBar</title>
+  <meta name="description" content="Pick one image from a remote ComfyUI batch and keep its prompt or JSON sidecar with the original.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/blog/which-png/">
+  <link rel="describedby" href="../../llms.txt">
+  <link rel="stylesheet" href="../../styles.css?v=20261218b">
+  <link rel="stylesheet" href="../../blog/blog.css">
+  <link rel="icon" href="../../favicon.png">
+  <meta property="og:title" content="Which PNG was it?">
+  <meta property="og:description" content="Pick one image from a remote ComfyUI batch and keep its prompt or JSON sidecar with the original.">
+  <meta property="og:url" content="https://lx2026.github.io/RelayBar/blog/which-png/">
+  <meta property="og:image" content="https://lx2026.github.io/RelayBar/verification/assets/068-frame-reader/image-light.png">
+  <meta property="og:type" content="article">
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Which PNG was it?",
+  "description": "Pick one image from a remote ComfyUI batch and keep its prompt or JSON sidecar with the original.",
+  "datePublished": "2026-12-18",
+  "author": {
+    "@type": "Organization",
+    "name": "RelayBar",
+    "url": "https://lx2026.github.io/RelayBar/"
+  },
+  "url": "https://lx2026.github.io/RelayBar/blog/which-png/",
+  "image": "https://lx2026.github.io/RelayBar/verification/assets/068-frame-reader/image-light.png"
+}</script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../../"><img src="../../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="../../browse-remote-files-ssh/">Remote files</a>
+      <a href="../../ssh-tunnel-manager-mac/">Tunnels</a>
+      <a href="../../blog/">Blog</a>
+      <a href="../../#download">Install for Mac</a>
+    </nav>
+  </header>
+  <main class="journal shell" id="content">
+    <article>
+      <h1>Which PNG was it?</h1>
+      <p class="byline">RelayBar · <time datetime="2026-12-18">December 18, 2026</time> · Mac app 2.0.1</p>
+      <p>You remember the lagoon and the dark strip of shore. The filename is harder. Open the output folder on your GPU server and look for the picture first.</p>
+      <figure>
+        <a href="../../verification/assets/068-frame-reader/image-light.png"><img src="../../verification/assets/068-frame-reader/image-light.png" alt="The sample glass-lagoon.png, its saved prompt, seed 5502 and glass-lagoon.png.json."></a>
+        <figcaption>The sample glass-lagoon.png, its saved prompt, seed 5502 and glass-lagoon.png.json. Sample data.</figcaption>
+      </figure>
+      <h2>Start with the grid</h2>
+    <p>In RelayBar, choose <strong>Files</strong>. For an SSH alias of <code>gpu</code> and an output directory of <code>/srv/ComfyUI/output</code>, enter <code>gpu:/srv/ComfyUI/output</code>. Replace both parts with your own. Switch to <strong>Icons</strong> and enlarge the thumbnails until you can tell similar images apart.</p>
+    <figure><a href="../../verification/assets/068-frame-reader/icons-light.png"><img loading="lazy" src="../../verification/assets/068-frame-reader/icons-light.png" alt="RelayBar in Icons mode with a grid of sample files"></a><figcaption>Use the size slider to compare the images in the folder.</figcaption></figure>
+    <p>If a run just finished, choose <strong>Refresh</strong> on the root folder. If you see file icons instead of thumbnails, check for Python 3 and Pillow on the host. You can still open a supported image over SFTP.</p>
+    <h2>Check what the file remembers</h2>
+    <p>The sample above has a prompt, a seed and a companion file called <code>glass-lagoon.png.json</code>. Click the JSON chip to read it. If your own PNG only says “ComfyUI”, check how it was saved. RelayBar can recognize workflow JSON without turning the graph into a readable prompt.</p>
+    <p>Choose <strong>Export Exact Copy…</strong> on the image. RelayBar includes the sidecars it grouped with that image. In this example, look for both <code>glass-lagoon.png</code> and <code>glass-lagoon.png.json</code> in the destination. Open the JSON file before you leave the server to make sure it contains the settings you need.</p>
+      <div class="actions">
+        <a class="button" href="../../preview-remote-images/">Open your remote output folder</a>
+        <a href="../../#download">Install RelayBar</a>
+      </div>
+      <footer>Read next · <a href="../report-or-dashboard/">A report or a running dashboard?</a></footer>
+    </article>
+  </main>
+</body>
+</html>

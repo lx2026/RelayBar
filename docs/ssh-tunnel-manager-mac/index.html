@@ -5,21 +5,25 @@
   <link rel="describedby" href="/RelayBar/llms.txt">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>How do I manage SSH port forwarding from the Mac menu bar? | RelayBar</title>
+  <title>SSH port forwarding from the Mac menu bar | RelayBar</title>
   <meta name="description" content="Save a local SSH port forward in RelayBar, open a remote web service on localhost, and stop or restart the tunnel from the Mac menu bar.">
   <link rel="canonical" href="https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/">
   <link rel="icon" href="../favicon.png">
-  <link rel="stylesheet" href="../styles.css?v=20261218">
+  <link rel="stylesheet" href="../styles.css?v=20261218b">
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header shell">
     <a class="brand" href="../"><img src="../favicon.png" alt="" width="30" height="30">RelayBar</a>
-    <nav class="site-nav" aria-label="Primary"><a href="../#download">Download for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
+    <nav class="site-nav" aria-label="Primary"><a href="../blog/">Blog</a><a href="../#download">Install for Mac</a><a href="https://github.com/lx2026/RelayBar">GitHub</a></nav>
   </header>
   <main class="walkthrough shell" id="content">
-    <h1>How do I manage SSH port forwarding from the Mac menu bar?</h1>
+    <h1>SSH port forwarding from the Mac menu bar</h1>
     <p class="lead">Use RelayBar’s <strong>Quick Add</strong> to save a forwarding-only SSH command as a profile. Its switch starts and stops the tunnel. For example, you can open a web service that listens on your server’s loopback interface from a browser on your Mac.</p>
+    <figure>
+      <a href="../screenshots/relaybar-2.0-popover-light.png"><img src="../screenshots/relaybar-2.0-popover-light.png" alt="RelayBar menu bar showing grouped forwarding profiles, port mappings, status and on-off switches"></a>
+      <figcaption>Each saved profile has a switch. Its row shows the mapping and connection status. Screenshot uses sample data.</figcaption>
+    </figure>
     <h2>Install RelayBar on your Mac</h2>
     <p>On macOS 14 or later, run <code>brew install --cask lx2026/tap/relaybar</code>, or <a href="../#download">download the app</a>, unzip it and move it to Applications. Open RelayBar from Applications.</p>
     <h2>Open a remote web service on your Mac</h2>
@@ -27,13 +31,11 @@
 <li>Open RelayBar from the menu bar, click <strong>+</strong> and paste <code>ssh -N -L 127.0.0.1:18000:127.0.0.1:8000 lab</code> in Quick Add. Replace <code>lab</code> and <code>8000</code> with your SSH alias and service port. Click <strong>Import</strong>, check the port mapping, give the profile a name and click <strong>Add Profile</strong>.</li>
 <li>Turn the profile on, then open <code>http://127.0.0.1:18000</code> on your Mac. The first address is the listener on your Mac. SSH connects the other end to port 8000 on the server’s loopback interface.</li>
 <li>Turn the switch off to close the forward. If the local port is already in use, choose another unused local port and update the browser address to match.</li></ol>
-    <figure>
-      <a href="../screenshots/relaybar-2.0-popover-light.png"><img src="../screenshots/relaybar-2.0-popover-light.png" alt="RelayBar menu bar showing grouped forwarding profiles, port mappings, status and on-off switches"></a>
-      <figcaption>Each saved profile has a switch. Its row shows the mapping and connection status. Screenshot uses sample data.</figcaption>
-    </figure>
+
     <h2>When should I use Terminal instead?</h2>
     <p>The same <code>ssh -N -L</code> command in Terminal works for a one-off session. RelayBar keeps named profiles for repeated use and can retry dropped connections. It supports local, remote and dynamic forwarding. The example carries TCP traffic and requires the remote service to be running. To read files on that host, open <strong>Files</strong> and connect with its SSH alias.</p>
     <h2>Related guides</h2>
+    <p>From the blog · <a href="../blog/report-or-dashboard/">A report or a running dashboard?</a></p>
     <p><a href="../browse-remote-files-ssh/">How do I browse files on a remote SSH host from my Mac?</a> · <a href="../preview-remote-images/">How do I browse ComfyUI outputs on a remote GPU server from my Mac?</a></p>
     <p><a href="https://github.com/lx2026/RelayBar#readme">RelayBar features and connection requirements on GitHub</a></p>
   </main>

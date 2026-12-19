@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>A report or a running dashboard? | RelayBar</title>
+  <meta name="description" content="Use a file path for a saved HTML report and a local SSH port forward for a live web service.">
+  <link rel="canonical" href="https://lx2026.github.io/RelayBar/blog/report-or-dashboard/">
+  <link rel="describedby" href="../../llms.txt">
+  <link rel="stylesheet" href="../../styles.css?v=20261218b">
+  <link rel="stylesheet" href="../../blog/blog.css">
+  <link rel="icon" href="../../favicon.png">
+  <meta property="og:title" content="A report or a running dashboard?">
+  <meta property="og:description" content="Use a file path for a saved HTML report and a local SSH port forward for a live web service.">
+  <meta property="og:url" content="https://lx2026.github.io/RelayBar/blog/report-or-dashboard/">
+  <meta property="og:image" content="https://lx2026.github.io/RelayBar/verification/assets/068-frame-reader/html-light.png">
+  <meta property="og:type" content="article">
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A report or a running dashboard?",
+  "description": "Use a file path for a saved HTML report and a local SSH port forward for a live web service.",
+  "datePublished": "2026-12-18",
+  "author": {
+    "@type": "Organization",
+    "name": "RelayBar",
+    "url": "https://lx2026.github.io/RelayBar/"
+  },
+  "url": "https://lx2026.github.io/RelayBar/blog/report-or-dashboard/",
+  "image": "https://lx2026.github.io/RelayBar/verification/assets/068-frame-reader/html-light.png"
+}</script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../../"><img src="../../favicon.png" alt="" width="30" height="30">RelayBar</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="../../browse-remote-files-ssh/">Remote files</a>
+      <a href="../../ssh-tunnel-manager-mac/">Tunnels</a>
+      <a href="../../blog/">Blog</a>
+      <a href="../../#download">Install for Mac</a>
+    </nav>
+  </header>
+  <main class="journal shell" id="content">
+    <article>
+      <h1>A report or a running dashboard?</h1>
+      <p class="byline">RelayBar · <time datetime="2026-12-18">December 18, 2026</time> · Mac app 2.0.1</p>
+      <p>“Can you open the report on lab?” The next thing to ask for is the address. A path ending in <code>weekly-summary.html</code> and a service listening on port 8000 take different routes to your Mac.</p>
+      <figure>
+        <a href="../../verification/assets/068-frame-reader/html-light.png"><img src="../../verification/assets/068-frame-reader/html-light.png" alt="A weekly HTML report open from the same folder as the Markdown release checklist."></a>
+        <figcaption>A weekly HTML report open from the same folder as the Markdown release checklist. Sample data.</figcaption>
+      </figure>
+      <h2>You have a file path</h2>
+    <p>For <code>/srv/reports/weekly-summary.html</code>, open <strong>Files</strong>, enter <code>lab:/srv/reports</code> and select the file. Choose <strong>Rendered</strong> for the weekly summary or <strong>Source</strong> to inspect its markup. Rendered HTML can run scripts and load online resources, so open reports you trust.</p>
+    <p>A saved report shows what was known when someone wrote it. If the numbers come from a live service, ask which port it listens on and whether it is bound to localhost on the SSH host.</p>
+    <h2>You have a port</h2>
+    <p>Suppose the dashboard is already running at <code>127.0.0.1:8000</code> on <code>lab</code>. In the menu bar, click <strong>+</strong> and paste this into Quick Add.</p>
+    <pre><code>ssh -N -L 127.0.0.1:18000:127.0.0.1:8000 lab</code></pre>
+    <p>Click <strong>Import</strong>. Check that the local port is 18000, give the profile a name and click <strong>Add Profile</strong>. Turn it on, then open <code>http://127.0.0.1:18000</code> on your Mac.</p>
+    <h2>If the browser refuses the connection</h2>
+    <p>Check the profile first. A busy local port calls for a different port on your Mac and a matching change to the browser address. If the tunnel is active, check that the dashboard is running on port 8000 on the SSH host and that the server permits forwarding. The tunnel carries traffic to an existing service.</p>
+      <div class="actions">
+        <a class="button" href="../../ssh-tunnel-manager-mac/">Set up a saved port forward</a>
+        <a href="../../#download">Install RelayBar</a>
+      </div>
+      <footer>Read next · <a href="../first-launch/">The build passed. Did anyone open the app?</a></footer>
+    </article>
+  </main>
+</body>
+</html>
