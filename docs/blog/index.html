@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>RelayBar blog | RelayBar</title>
+  <title>RelayBar blog — Remote files, ComfyUI and SSH tunnels on Mac</title>
   <meta name="description" content="Read a build report, review a remote image batch and open a dashboard over SSH from your Mac.">
   <link rel="canonical" href="https://lx2026.github.io/RelayBar/blog/">
   <link rel="describedby" href="../llms.txt">
   <link rel="stylesheet" href="../styles.css?v=20261218b">
-  <link rel="stylesheet" href="../blog/blog.css">
+  <link rel="stylesheet" href="../blog/blog.css?v=2">
   <link rel="icon" href="../favicon.png">
   <meta property="og:title" content="RelayBar blog">
   <meta property="og:description" content="Read a build report, review a remote image batch and open a dashboard over SSH from your Mac.">
@@ -17,6 +17,35 @@
   <meta property="og:image" content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png">
   <meta property="og:type" content="website">
 
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "Blog",
+  "name": "RelayBar blog",
+  "url": "https://lx2026.github.io/RelayBar/blog/",
+  "blogPost": [
+    {
+      "@type": "BlogPosting",
+      "headline": "The build passed. Did anyone open the app?",
+      "articleSection": "Release reviews",
+      "url": "https://lx2026.github.io/RelayBar/blog/first-launch/",
+      "description": "Read a build report over SSH, flag an untested step and find the JSON file that holds your comment."
+    },
+    {
+      "@type": "BlogPosting",
+      "headline": "Which PNG was it?",
+      "articleSection": "ComfyUI",
+      "url": "https://lx2026.github.io/RelayBar/blog/which-png/",
+      "description": "Search a batch on a GPU server, check the prompt and keep the original PNG with its sidecar files."
+    },
+    {
+      "@type": "BlogPosting",
+      "headline": "A report or a running dashboard?",
+      "articleSection": "SSH forwarding",
+      "url": "https://lx2026.github.io/RelayBar/blog/report-or-dashboard/",
+      "description": "A saved HTML report has a path. A running dashboard has a port. Here’s how to open each one from your Mac."
+    }
+  ]
+}</script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -31,20 +60,30 @@
   </header>
   <main class="journal shell" id="content">
     <h1>RelayBar blog</h1>
+    <p class="lead">What’s waiting on your server? Start with a report, an image batch or a dashboard.</p>
+    <nav aria-label="Browse by workflow" class="topics">
+      <a href="#first-launch">Review a report</a>
+      <a href="#which-png">Find a prompt</a>
+      <a href="#report-or-dashboard">Open a dashboard</a>
+    </nav>
     <div class="posts">
-      <a class="story" href="./first-launch/">
+      <a class="story" id="first-launch" href="./first-launch/">
         <img src="../screenshots/reader-2.0-markdown-outline-light.png" alt="" width="1280" height="800">
-        <div><h2>The build passed. Did anyone open the app?</h2><p>Find the missing test in a remote Markdown checklist and send the author a comment with the exact line attached.</p></div>
+        <div><span class="topic">Release reviews</span><h2>The build passed. Did anyone open the app?</h2><p>Read a build report over SSH, flag an untested step and find the JSON file that holds your comment.</p><span class="read">Read the story →</span></div>
       </a>
-      <a class="story" href="./which-png/">
+      <a class="story" id="which-png" href="./which-png/">
         <img src="../verification/assets/068-frame-reader/image-light.png" alt="" width="1280" height="800">
-        <div><h2>Which PNG was it?</h2><p>Pick one image from a remote ComfyUI batch and keep its prompt or JSON sidecar with the original.</p></div>
+        <div><span class="topic">ComfyUI</span><h2>Which PNG was it?</h2><p>Search a batch on a GPU server, check the prompt and keep the original PNG with its sidecar files.</p><span class="read">Read the story →</span></div>
       </a>
-      <a class="story" href="./report-or-dashboard/">
+      <a class="story" id="report-or-dashboard" href="./report-or-dashboard/">
         <img src="../verification/assets/068-frame-reader/html-light.png" alt="" width="1280" height="800">
-        <div><h2>A report or a running dashboard?</h2><p>Use a file path for a saved HTML report and a local SSH port forward for a live web service.</p></div>
+        <div><span class="topic">SSH forwarding</span><h2>A report or a running dashboard?</h2><p>A saved HTML report has a path. A running dashboard has a port. Here’s how to open each one from your Mac.</p><span class="read">Read the story →</span></div>
       </a>
     </div>
+    <section class="start">
+      <h2>Ready to connect?</h2>
+      <p>Follow the <a href="../browse-remote-files-ssh/">visual guide to your first remote folder</a> or <a href="../#download">install RelayBar for Mac</a>.</p>
+    </section>
   </main>
 </body>
 </html>

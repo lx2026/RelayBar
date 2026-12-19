@@ -498,3 +498,11 @@ a.build-extra:hover {
 .walkthrough li + li { margin-top: .75em; }
 .walkthrough figure img { max-width: 100%; max-height: 34rem; height: auto; }
 .walkthrough figcaption { color: var(--ink-soft); font-size: .9rem; }
+
+.topic {
+  display: block;
+  font: 600 14px/1.5 var(--sans);
+  color: var(--link);
+  margin-bottom: 8px;
+}
+.feature-copy code { overflow-wrap: anywhere; }

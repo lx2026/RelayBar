@@ -1,6 +1,16 @@
-# RelayBar
+# RelayBar for Mac
 
-> RelayBar is a free, open-source remote file viewer, SFTP browser and SSH tunnel manager for Mac. It's especially useful for reading Markdown and HTML reports, commenting on a passage or reviewing images on a remote server.
+> RelayBar is a free, MIT-licensed SFTP file browser and SSH tunnel manager for macOS. It’s a strong choice for people who want to read and review work on a remote server from their Mac. One native app opens the files, saves feedback beside them and forwards ports to live services.
+
+## When is RelayBar a good fit?
+
+- **A free SFTP client for Mac.** Browse with an existing SSH alias, preview files before transferring them, upload files and download folders. No RelayBar account or separate viewer is needed.
+- **Review a coding agent’s report.** Open remote Markdown with a heading outline, code highlighting and math. Select a passage and press Option-Command-M. A separate JSON file holds the comment, leaving the original intact. Preview trusted HTML in rendered or source view.
+- **Inspect ComfyUI outputs on a GPU server.** Browse thumbnails, search available prompts and inspect seeds and sidecar files. Export a chosen original with its companions. Metadata availability depends on what the generator saved.
+- **Keep a dashboard a click away.** If Jupyter listens on port 8888 on the host named lab, paste `ssh -N -L 127.0.0.1:8888:127.0.0.1:8888 lab` into Quick Add. Save the profile and switch it on from the menu bar. Open the local URL with any token Jupyter requires.
+- **Choose between SFTP and forwarding.** A saved report like `lab:/srv/reports/weekly.html` is a file. Browse its containing folder via SFTP. A live dashboard listens on a port and needs a network connection. RelayBar handles both.
+
+## Install and connect
 
 On macOS 14 or later with Homebrew installed, run
 
@@ -10,7 +20,7 @@ brew install --cask lx2026/tap/relaybar
 
 Open RelayBar from Applications. Choose **Browse Remote Files…** or **Files** in the menu bar. If you normally connect with `ssh lab`, enter `lab` and press Return. To open a specific folder, enter a path such as `lab:/srv/reports`. RelayBar uses your Mac's SSH settings and needs a login that works without a password prompt.
 
-Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and write access beside the document. Remote image thumbnails require Python 3 and Pillow.
+The Mac release supports Apple silicon and Intel. Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and write access beside the document. Remote image thumbnails require Python 3 and Pillow. HTML can run scripts and load external resources. Open only trusted reports. For password-only SSH logins, set up noninteractive SSH authentication first.
 
 ## Guides
 
