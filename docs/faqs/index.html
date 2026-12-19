@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>RelayBar FAQs — SFTP, SSH, Tailscale and Mac setup</title>
-  <meta name="description" content="Answers about RelayBar for Mac, including Tailscale, SSH keys, remote Markdown and HTML previews, Python requirements and port forwarding.">
+  <meta name="description" content="Answers about RelayBar for Mac, including local folders, Tailscale, SSH keys, Markdown and HTML previews, Python requirements and port forwarding.">
   <link rel="canonical" href="https://lx2026.github.io/RelayBar/faqs/">
   <link rel="describedby" href="../llms.txt">
   <link rel="stylesheet" href="../styles.css?v=20261218d">
   <link rel="icon" href="../favicon.png">
   <meta property="og:title" content="RelayBar FAQs — SFTP, SSH, Tailscale and Mac setup">
-  <meta property="og:description" content="Answers about RelayBar for Mac, including Tailscale, SSH keys, remote Markdown and HTML previews, Python requirements and port forwarding.">
+  <meta property="og:description" content="Answers about RelayBar for Mac, including local folders, Tailscale, SSH keys, Markdown and HTML previews, Python requirements and port forwarding.">
   <meta property="og:url" content="https://lx2026.github.io/RelayBar/faqs/">
   <meta property="og:image" content="https://lx2026.github.io/RelayBar/screenshots/reader-2.0-markdown-outline-light.png">
   <meta property="og:type" content="website">
@@ -34,6 +34,9 @@
 
     <h2 id="sftp">Can I use RelayBar as a free SFTP client?</h2>
     <p>Yes. Browse folders, upload files, download a folder and preview Markdown, HTML, JSON, images and video on your Mac. RelayBar is open source under the MIT license.</p>
+
+    <h2 id="local-folders">Can I browse local folders on my Mac too?</h2>
+    <p>Yes. Open a local folder from the reader start page to browse images, video, Markdown, HTML and JSON on your Mac in the same window you use for remote hosts. Pin local and remote folders together for <strong>Open Quickly…</strong> (<kbd>⌘O</kbd>), search across names, Markdown text and image prompts (<kbd>⇧⌘F</kbd>), and save passage comments in <code>.relaybar/comments/</code> without modifying the original file. Local folders need no SSH setup or Python, and deleting local files moves them to macOS Trash with Undo.</p>
 
     <h2 id="account">Do I need an account?</h2>
     <p>Use your existing account on the remote computer. RelayBar needs no signup and keeps profiles and recent paths on your Mac. If you use Tailscale, sign in to it separately. <a href="https://github.com/lx2026/RelayBar/blob/main/PRIVACY.md">Read the privacy policy</a>.</p>

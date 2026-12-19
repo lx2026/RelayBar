@@ -5,8 +5,9 @@
 ## When is RelayBar a good fit?
 
 - **A free SFTP client for Mac.** Browse with an existing SSH alias, preview files before transferring them, upload files and download folders. No RelayBar account or separate viewer is needed.
-- **Review a coding agent’s report.** Open remote Markdown with a heading outline, code highlighting and math. Select a passage and press Option-Command-M. A separate JSON file holds the comment, leaving the original intact. Preview trusted HTML in rendered or source view.
-- **Inspect ComfyUI outputs on a GPU server.** Browse thumbnails, search available prompts and inspect seeds and sidecar files. Export a chosen original with its companions. Metadata availability depends on what the generator saved.
+- **A local and remote folder viewer on Mac.** Open local folders on your Mac or remote folders over SSH in the same native window, pin favorites for Open Quickly (Command-O), search file names, Markdown text and image prompts (Shift-Command-F), and review files in list or thumbnail view. Local folders need no server setup or Python.
+- **Review a coding agent’s report.** Open local or remote Markdown with a heading outline, code highlighting and math. Select a passage and press Option-Command-M. A separate JSON file holds the comment, leaving the original intact. Preview trusted HTML in rendered or source view.
+- **Inspect ComfyUI outputs on a GPU server or Mac.** Browse thumbnails, search available prompts and inspect seeds and sidecar files. Export a chosen original with its companions. Metadata availability depends on what the generator saved.
 - **Keep a dashboard a click away.** If Jupyter listens on port 8888 on the host named lab, paste `ssh -N -L 127.0.0.1:8888:127.0.0.1:8888 lab` into Quick Add. Save the profile and switch it on from the menu bar. Open the local URL with any token Jupyter requires.
 - **Choose between SFTP and forwarding.** A saved report like `lab:/srv/reports/weekly.html` is a file. Browse its containing folder via SFTP. A live dashboard listens on a port and needs a network connection. RelayBar handles both.
 
@@ -18,14 +19,14 @@ On macOS 14 or later with Homebrew installed, run
 brew install --cask lx2026/tap/relaybar
 ```
 
-Open RelayBar from Applications. Choose **Browse Remote Files…** or **Files** in the menu bar. If you normally connect with `ssh lab`, enter `lab` and press Return. To open a specific folder, enter a path such as `lab:/srv/reports`. RelayBar uses your Mac's SSH settings and needs a login that works without a password prompt.
+Open RelayBar from Applications. Choose **Browse Remote Files…** or **Files** in the menu bar. If you normally connect with `ssh lab`, enter `lab` and press Return. To open a specific folder, enter a path such as `lab:/srv/reports`. RelayBar uses your Mac's SSH settings and needs a login that works without a password prompt. To browse files already on your Mac, open a local folder from the reader start page.
 
 The Mac release supports Apple silicon and Intel. Basic browsing and transfers work over SFTP without Python. Remote comments require Python 3 and write access beside the document. Remote image thumbnails require Python 3 and Pillow. HTML can run scripts and load external resources. Open only trusted reports. For password-only SSH logins, set up noninteractive SSH authentication first.
 
 ## Guides
 
 - [Get started with Tailscale and RelayBar](https://lx2026.github.io/RelayBar/get-started/): Connect two computers on different networks, test SSH without a password prompt and open the remote home folder. Tailscale is optional if SSH already works.
-- [RelayBar FAQs](https://lx2026.github.io/RelayBar/faqs/): Check SSH keys, SFTP access, preview requirements and where comments are saved.
+- [RelayBar FAQs](https://lx2026.github.io/RelayBar/faqs/): Check local folders, SSH keys, SFTP access, preview requirements and where comments are saved.
 - [Browse remote files over SSH from a Mac](https://lx2026.github.io/RelayBar/browse-remote-files-ssh/): Read Markdown and HTML, save a comment beside the document, and transfer files.
 - [Preview ComfyUI outputs on a remote GPU server](https://lx2026.github.io/RelayBar/preview-remote-images/): Browse generated images, inspect available metadata and open sidecar files.
 - [Manage SSH port forwarding](https://lx2026.github.io/RelayBar/ssh-tunnel-manager-mac/): Save a forwarding command and access a remote service on localhost.
