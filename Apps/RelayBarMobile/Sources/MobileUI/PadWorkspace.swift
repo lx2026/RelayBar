@@ -166,6 +166,41 @@ struct WorkspaceSplit {
   }
 }
 
+#if os(iOS)
+/// The workspace uses its own toolbar, so iPadOS doesn't move its controls out
+/// of the way of the window buttons. Observe this scene, even on another display.
+private struct PadWindowObserver: UIViewRepresentable {
+  @Binding var windowed: Bool
+
+  final class Probe: UIView {
+    var report: ((Bool) -> Void)?
+    private var lastValue: Bool?
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      setNeedsLayout()
+    }
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard let scene = window?.windowScene, traitCollection.userInterfaceIdiom == .pad else { return }
+      let size = scene.effectiveGeometry.coordinateSpace.bounds.size
+      let display = scene.screen.bounds.size
+      let windowed = size.width < display.width || size.height < display.height
+      guard lastValue != windowed else { return }
+      lastValue = windowed
+      Task { @MainActor [weak self] in self?.report?(windowed) }
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe { Probe() }
+  func updateUIView(_ view: Probe, context: Context) {
+    view.report = { value in
+      if windowed != value { windowed = value }
+    }
+  }
+}
+#endif
+
 struct PadWorkspace<Primary: View, Secondary: View>: View {
   let workspace: HostWorkspace
   @Binding var selection: PadSelection
@@ -178,6 +213,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
   @State private var focused = false
   @State private var websitePicker: WebsitePicker.Mode?
   @State private var floatingSidebar = false
+  @State private var windowed = false
   // Changing the drag should never persist the entire navigation history.
   @GestureState private var dividerOffset: CGFloat = 0
 
@@ -227,6 +263,9 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       .animation(Motion.movement(), value: selection.beside != nil)
       .onChange(of: pinnedWidth != nil) { floatingSidebar = false }
     }
+    #if os(iOS)
+    .background { PadWindowObserver(windowed: $windowed).allowsHitTesting(false) }
+    #endif
     .background(HouseColor.paper)
     // A website can appear in both the sidebar and the picker. Only the
     // foreground copy should be available to VoiceOver until the sheet closes.
@@ -268,6 +307,11 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     let panes = split.panes(for: selection)
     let paired = panes == .both
     let across = split.axis == .horizontal
+    // Put window controls beside the tools when the row has room. In a narrow
+    // or split window keep them above the tools so neither pane loses a target.
+    let needsSpace = windowed && !pinned
+    let leading: CGFloat = needsSpace && selection.beside == nil && size.width >= 560 ? 64 : 0
+    let topInset: CGFloat = workspace.sideToolbar ? 0 : (needsSpace && leading == 0 ? MobileMetrics.target : 10)
     // Keep the covered pane mounted when the keyboard or a resized window takes
     // away split space. Changing layouts preserves the live document and browser.
     let layout = !paired ? AnyLayout(ZStackLayout())
@@ -276,7 +320,8 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
     let second = split.available - first
     let primaryWidth = paired && across ? first : size.width
     return layout {
-      primaryPane(showSidebar: pinned || floating, canPin: canPin, canSplit: split.canSplit)
+      primaryPane(showSidebar: pinned || floating, canPin: canPin, canSplit: split.canSplit, leading: leading)
+        .padding(.top, topInset)
         .environment(\.splitReader, paired)
         .environment(\.pageWidth, primaryWidth)
         .opacity(panes == .secondary ? 0 : 1)
@@ -296,7 +341,9 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       }
       if selection.beside != nil {
         let secondaryWidth = paired && across ? second : size.width
+        let secondaryInset = paired && !across ? 0 : topInset
         secondary()
+          .padding(.top, secondaryInset)
           .environment(\.padReader, true)
           .environment(\.splitReader, paired)
           .environment(\.pageWidth, secondaryWidth)
@@ -308,7 +355,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           .overlay(alignment: .topTrailing) {
             if selection.beside?.kind != "service" {
               IconButton(label: "Close second page", symbol: "xmark") { selection.closeBeside() }
-                .padding(.trailing, 12).padding(.top, 6)
+                .padding(.trailing, 12).padding(.top, secondaryInset + 6)
             }
           }
           .opacity(panes == .primary ? 0 : 1)
@@ -391,7 +438,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
         } else if floating {
           IconButton(label: "Hide sidebar", symbol: "xmark", circle: false, action: dismissSidebar)
         }
-      }.padding(.leading, 10).padding(.trailing, floating ? 0 : 10)
+      }.padding(.leading, windowed ? 60 : 10).padding(.trailing, floating ? 0 : 10)
       Hairline().padding(.vertical, 6)
       Button {
         if workspace.sideToolbar, selection.beside == nil, let current = selection.primary,
@@ -455,7 +502,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       StackedHostLabel(workspace: workspace).font(.callout.weight(.semibold))
     } else {
       HStack(spacing: 8) {
-        RelayMark(size: 26).frame(width: 20)
+        if !windowed { RelayMark(size: 26).frame(width: 20) }
         VStack(alignment: .leading, spacing: 2) {
           Text(workspace.homeHost.replacingOccurrences(of: ".", with: ".\u{200B}"))
             .font(.callout.weight(.semibold)).lineLimit(2).truncationMode(.middle)
@@ -501,7 +548,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
   private var readerOwnsBar: Bool {
     ["document", "image", "folder", "service"].contains(selection.primary?.kind ?? "")
   }
-  private func primaryPane(showSidebar: Bool, canPin: Bool, canSplit: Bool) -> some View {
+  private func primaryPane(showSidebar: Bool, canPin: Bool, canSplit: Bool, leading: CGFloat) -> some View {
     func toggleSidebar() {
       focused = false
       if canPin { selection.sidebarVisible = !showSidebar }
@@ -518,7 +565,8 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
           open: { pick(.document($0), false) },
           split: {
             websitePicker = .beside
-          }, focus: { focused.toggle() }, leadingInset: readerOwnsBar && !workspace.sideToolbar ? 44 : 0,
+          }, focus: { focused.toggle() },
+          leadingInset: readerOwnsBar && !workspace.sideToolbar ? MobileMetrics.target + leading : 0,
           canSplit: canSplit)
       )
       #if os(iOS)
@@ -531,7 +579,7 @@ struct PadWorkspace<Primary: View, Secondary: View>: View {
       }
       #endif
     let sidebarButton = IconButton(label: showSidebar ? "Hide sidebar" : "Show sidebar",
-                                   symbol: "sidebar.left", action: toggleSidebar)
+                                   symbol: "sidebar.left", action: toggleSidebar).padding(.leading, leading)
     // The Start header grows with Dynamic Type. Readers reserve their own slot for the same button.
     return VStack(spacing: 0) {
       if !workspace.sideToolbar && !readerOwnsBar {

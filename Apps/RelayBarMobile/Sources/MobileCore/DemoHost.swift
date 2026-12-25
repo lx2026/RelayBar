@@ -64,6 +64,20 @@ package struct DemoHost: RangeFiles, HostConnection {
       Self.folder + "/notes/monthly",
     ])
     files[Self.folder + "/samples/.catalog"] = Data("catalog".utf8)
+    #if targetEnvironment(simulator)
+    if CommandLine.arguments.contains("--demo-projects") {
+      let projects = Self.folder + "/projects"
+      dirs.insert(projects)
+      for name in [
+        "2026-01-desktop-workspace", "2026-02-design-library", "2026-03-release-checklist",
+        "2026-04-field-recordings", "2026-05-data-import", "2026-06-print-production",
+        "2026-07-user-research-interviews-and-accessibility-notes", "2026-08-exhibition", "Archive",
+      ] {
+        dirs.insert(projects + "/" + name)
+        files[projects + "/" + name + "/Brief.md"] = Data("# Project brief".utf8)
+      }
+    }
+    #endif
     files.merge(extra) { _, added in added }
     let notes = [
       (

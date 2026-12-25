@@ -249,6 +249,65 @@ final class FolderInteractionTests: XCTestCase {
     XCTAssertTrue(app.buttons["Close Settings"].isHittable)
   }
 
+  #if targetEnvironment(simulator)
+  private func openProjects(accessible: Bool = false) throws -> XCUIApplication {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+    continueAfterFailure = false
+    let device = XCUIDevice.shared
+    let original = device.orientation
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
+    device.orientation = .landscapeLeft
+    let app = XCUIApplication()
+    app.launchArguments = ["--demo-host", "--demo-projects"]
+    if accessible {
+      app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+    }
+    app.launch()
+    let study = app.buttons["poster-study"].firstMatch
+    XCTAssertTrue(study.wait(for: \.isHittable, toEqual: true, timeout: 20))
+    study.tap()
+    let projects = app.buttons["projects"].firstMatch
+    XCTAssertTrue(projects.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    projects.tap()
+    XCTAssertTrue(app.staticTexts["9 folders"].waitForExistence(timeout: 8))
+    return app
+  }
+
+  func testProjectFoldersOnIPad() throws {
+    let app = try openProjects()
+    let first = app.buttons["2026-01-desktop-workspace"]
+    let second = app.buttons["2026-02-design-library"]
+    let long = app.buttons["2026-07-user-research-interviews-and-accessibility-notes"]
+    XCTAssertTrue(long.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    captureWorkspace("project-grid")
+    XCTAssertGreaterThanOrEqual(first.frame.width, 232)
+    XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 1)
+    XCTAssertLessThanOrEqual(first.frame.height, 96)
+    XCTAssertEqual(first.frame.height, long.frame.height, accuracy: 1)
+    XCTAssertFalse(first.frame.intersects(second.frame))
+    XCUIDevice.shared.orientation = .portrait
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    captureWorkspace("project-grid-portrait")
+    XCTAssertGreaterThanOrEqual(first.frame.width, 232)
+    XCTAssertFalse(first.frame.intersects(second.frame))
+    reveal(long, in: app)
+    long.tap()
+    let brief = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Brief.md'")).firstMatch
+    XCTAssertTrue(brief.waitForExistence(timeout: 8))
+  }
+
+  func testAccessibleProjectFoldersOnIPad() throws {
+    let app = try openProjects(accessible: true)
+    let first = app.buttons["2026-01-desktop-workspace"]
+    let second = app.buttons["2026-02-design-library"]
+    XCTAssertTrue(second.waitForExistence(timeout: 8))
+    captureWorkspace("project-grid-accessible")
+    XCTAssertEqual(first.frame.minX, second.frame.minX, accuracy: 1)
+    XCTAssertGreaterThan(second.frame.minY, first.frame.maxY)
+    XCTAssertGreaterThan(first.frame.height, 80)
+  }
+  #endif
+
   func testExpandedFolderAlignment() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires a landscape workspace.")
     continueAfterFailure = false
@@ -624,7 +683,7 @@ final class FolderInteractionTests: XCTestCase {
     let home = app.buttons["Home folder"]
     XCTAssertTrue(home.wait(for: \.isHittable, toEqual: true, timeout: 6), app.debugDescription)
     home.tap()
-    XCTAssertTrue(app.staticTexts["0 files · 1 folder"].waitForExistence(timeout: 6), app.debugDescription)
+    XCTAssertTrue(app.staticTexts["1 folder"].waitForExistence(timeout: 6), app.debugDescription)
     XCTAssertFalse(app.buttons["Open /"].exists)
     capture("home")
   }

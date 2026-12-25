@@ -186,6 +186,7 @@ struct FolderScreen: View {
   @Environment(\.padReader) var pad
   @Environment(\.pageWidth) var width
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .callout) private var cardWidth: CGFloat = 232
   @Environment(\.readerControls) private var controls
   @Environment(\.renderingGallery) private var snapshot
   @State var listOnPad = false
@@ -224,10 +225,13 @@ struct FolderScreen: View {
       }
       PageScroll {
         if pad && !sideLayout {
-          GoPage(
-            workspace: workspace, fromHome: false, hosts: workspace.profiles.value.hosts,
-            states: workspace.states.values, canvas: AnyView(contents), heading: AnyView(header)
-          )
+          VStack(alignment: .leading, spacing: 0) {
+            if segments.count > 1 { breadcrumbTrail }
+            GoPage(
+              workspace: workspace, fromHome: false, hosts: workspace.profiles.value.hosts,
+              states: workspace.states.values, canvas: AnyView(contents), heading: AnyView(header)
+            )
+          }
           .padding(.horizontal, width < 520 ? 16 : 36)
         } else {
           VStack(alignment: .leading, spacing: 0) {
@@ -385,7 +389,7 @@ struct FolderScreen: View {
       sortChoices
     } label: {
       HStack(spacing: 4) {
-        Glyph("arrow.up.arrow.down")
+        Glyph("arrow.up.arrow.down").font(.system(size: MobileMetrics.symbol, weight: .medium))
         if pad && width >= 800 && !typeSize.isAccessibilitySize {
           Text(order == .modified ? "Date changed" : "Name").mobileFont(14)
         }
@@ -417,7 +421,7 @@ struct FolderScreen: View {
           if width < 420 { placeActions }
           Toggle("Changed only", isOn: $changedOnly)
         } label: {
-          Glyph("ellipsis.circle").frame(width: 44, height: 44)
+          Glyph("ellipsis.circle").font(.system(size: MobileMetrics.symbol, weight: .medium)).mobileControlTarget()
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(HouseColor.ink).fixedSize()
           .accessibilityLabel("Folder menu")
       }
@@ -428,7 +432,7 @@ struct FolderScreen: View {
   }
   private var header: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if sideLayout || (pad && segments.count > 1) { breadcrumbTrail }
+      if sideLayout { breadcrumbTrail }
       folderTitle
       if !pad && home == nil { toolbar.padding(.top, 8) }
       if !pad && !sideLayout {
@@ -437,8 +441,11 @@ struct FolderScreen: View {
         let rows = listing.shown
         let folders = rows.count(where: { $0.stamp.directory })
         let files = rows.count - folders
-        Text("\(files) \(files == 1 ? "file" : "files") · \(folders) \(folders == 1 ? "folder" : "folders")")
-          .secondaryText().padding(.top, 3)
+        let counts = [
+          files > 0 ? "\(files) \(files == 1 ? "file" : "files")" : nil,
+          folders > 0 ? "\(folders) \(folders == 1 ? "folder" : "folders")" : nil,
+        ].compactMap { $0 }
+        Text(counts.isEmpty ? "0 items" : counts.joined(separator: " · ")).secondaryText().padding(.top, 3)
       }
     }
   }
@@ -477,6 +484,16 @@ struct FolderScreen: View {
       }.padding(.top, 6)
     }.padding(.vertical, 28).frame(maxWidth: .infinity, alignment: .leading)
   }
+  private var columns: [GridItem] {
+    if cards {
+      // The grid receives the space left after the sidebar, split and page margins.
+      let size: GridItem.Size = typeSize.isAccessibilitySize
+        ? .flexible() : .adaptive(minimum: max(232, cardWidth))
+      return [GridItem(size, spacing: 14, alignment: .topLeading)]
+    }
+    return Array(repeating: GridItem(.flexible()), count: grid && !pad ? 2 : 1)
+  }
+
   private var contents: some View {
     VStack(alignment: .leading, spacing: 0) {
       if failure != nil { failed }
@@ -510,18 +527,14 @@ struct FolderScreen: View {
           ForEach(sections, id: \.self) { title in
             let items = sections.count == 1 ? group : group.filter { period($0) == title }
             if !items.isEmpty {
-              Text(title).secondaryText().fontWeight(.semibold).padding(.top, pad ? 18 : 22).padding(
-                .bottom, 8)
-              LazyVGrid(
-                columns: cards
-                  ? Array(
-                    repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
-                    count: typeSize.isAccessibilitySize || width < 420 ? 1 : width >= 820 ? (folders ? 5 : 3) : 2)
-                  : Array(repeating: GridItem(.flexible()), count: grid && !pad ? 2 : 1),
-                spacing: cards ? 14 : 0
-              ) {
-                ForEach(items) { row in item(row) }
+              let onlyFolders = pad && !sideLayout && folders && items.count == listing.shown.count
+              if !onlyFolders {
+                Text(title).secondaryText().fontWeight(.semibold).padding(.top, pad ? 18 : 22).padding(
+                  .bottom, 8)
               }
+              LazyVGrid(columns: columns, spacing: cards ? 14 : 0) {
+                ForEach(items) { row in item(row) }
+              }.padding(.top, onlyFolders ? 14 : 0)
             }
           }
         }
@@ -568,7 +581,7 @@ struct FolderScreen: View {
     // With no bottom location bar, identify the host here. The page title
     // already names the current folder, so only ancestors need links.
     let showHost = workspace.sideToolbar && !pad
-    let trail = segments.dropLast(sideLayout || showHost ? 1 : 0)
+    let trail = segments.dropLast(pad || sideLayout || showHost ? 1 : 0)
     return HStack(spacing: 0) {
       if showHost {
         HStack(spacing: 6) {
@@ -653,6 +666,35 @@ private struct FailureButton: View {
   }
 }
 
+private struct DirectoryCard: View {
+  let name: String
+  let detail: String
+  let open: () -> Void
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .callout) private var labelHeight: CGFloat = 60
+
+  var body: some View {
+    Button(action: open) {
+      HStack(spacing: 12) {
+        if !typeSize.isAccessibilitySize { LibraryIcon("folder", size: 26) }
+        VStack(alignment: .leading, spacing: 3) {
+          Text(verbatim: name).font(.callout.weight(.semibold))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+          Text(detail).secondaryText()
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: labelHeight, alignment: .leading)
+      }
+      .padding(.horizontal, 14).padding(.vertical, 10)
+      .card(14).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(verbatim: name))
+    .accessibilityValue(detail)
+  }
+}
+
 private struct FolderLine: View {
   @Environment(\.galleryRows) var facts
   let row: FileRow
@@ -678,8 +720,11 @@ private struct FolderLine: View {
     let excerpt =
       visit?.excerpt ?? (saver ? nil : (facts[child]?.preview ?? preview)?.excerpt)
       ?? ""
+    let folderDetail = count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
     return Group {
-      if cards && !row.stamp.directory {
+      if cards && row.stamp.directory {
+        DirectoryCard(name: row.name, detail: folderDetail, open: open)
+      } else if cards {
         Button(action: open) {
           let tile = FolderTile(child, kinds: kinds)
           if tile == .thumbnail, let img = facts[child]?.image ?? image, limit > 0 {
@@ -717,7 +762,7 @@ private struct FolderLine: View {
           icon: row.stamp.directory ? "folder" : kinds.facts(forName: child).listGlyph,
           title: title + (row.companions.isEmpty ? "" : "  { }"),
           subtitle: row.stamp.directory
-            ? count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
+            ? folderDetail
             : FileKind(child, kinds: kinds) == .document
               ? [title == row.name ? nil : row.name, excerpt.isEmpty ? size : excerpt].compactMap { $0 }.joined(
                 separator: " · ") : visit.map { _ in row.name } ?? size ?? "",
@@ -725,15 +770,8 @@ private struct FolderLine: View {
             ? nil
             : row.stamp.modified.map(modifiedTime),
           changed: visit.map { $0.stamp != row.stamp } ?? false, chevron: row.stamp.directory,
-          rule: !cards, image: limit == 0 ? nil : facts[child]?.image ?? image, action: open
+          image: limit == 0 ? nil : facts[child]?.image ?? image, action: open
         )
-        // A folder among cards is a tile: its own border, and no rule beneath it.
-        .padding(.horizontal, cards ? 8 : 0).background(
-          cards ? HouseColor.card : Color.clear, in: RoundedRectangle(cornerRadius: 12)
-        )
-        .overlay {
-          if cards { RoundedRectangle(cornerRadius: 12).strokeBorder(HouseColor.line, lineWidth: 1) }
-        }
       }
     }
     .task(
