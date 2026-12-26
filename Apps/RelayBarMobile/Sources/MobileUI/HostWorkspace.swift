@@ -59,7 +59,7 @@ struct Route: Hashable, Codable {
 
 @MainActor final class FolderMemory {
   var offsets: [String: CGFloat] = [:]
-  var lists: [String: Bool] = [:]
+  var grids: Set<String> = []
   var changedOnly: [String: Bool] = [:]
 }
 

@@ -189,14 +189,13 @@ struct FolderScreen: View {
   @ScaledMetric(relativeTo: .callout) private var cardWidth: CGFloat = 232
   @Environment(\.readerControls) private var controls
   @Environment(\.renderingGallery) private var snapshot
-  @State var listOnPad = false
-  @State private var grid = false
+  @State var grid = false
   @State private var revealed = false
   #if os(iOS)
     @State private var scroll = ScrollPosition()
   #endif
   private var showsHidden: Bool { pad ? workspace.revealedFolder == path : revealed }
-  private var cards: Bool { pad && !listOnPad }
+  private var cards: Bool { pad && grid }
   private var saver: Bool { workspace.savesData }
   private var listing: (shown: [FileRow], hidden: Int) { FolderListing.split(rows, name: \.name, revealed: showsHidden) }
   var hiddenCount: Int { listing.hidden }
@@ -275,13 +274,12 @@ struct FolderScreen: View {
     #endif
     .onAppear {
       guard pad, !snapshot else { return }
-      listOnPad = workspace.folderMemory.lists[path] ?? sideLayout
+      grid = workspace.folderMemory.grids.contains(path)
       changedOnly = workspace.folderMemory.changedOnly[path] ?? false
     }
     .onDisappear {
       revealed = false
       if pad {
-        workspace.folderMemory.lists[path] = listOnPad
         workspace.folderMemory.changedOnly[path] = changedOnly
         if workspace.revealedFolder == path { workspace.revealedFolder = nil }
       }
@@ -354,6 +352,13 @@ struct FolderScreen: View {
     }
   }
 
+  private func changeLayout() {
+    grid.toggle()
+    guard pad else { return }
+    if grid { workspace.folderMemory.grids.insert(path) }
+    else { workspace.folderMemory.grids.remove(path) }
+  }
+
   #if os(iOS)
   private var folderMenu: some View {
     Menu {
@@ -368,10 +373,8 @@ struct FolderScreen: View {
         }
       }
       Toggle("Changed only", isOn: $changedOnly)
-      let showList = pad ? cards : grid
-      Button(showList ? "Show list" : "Show grid", systemImage: showList ? "list.bullet" : "square.grid.2x2") {
-        if pad { listOnPad.toggle() } else { grid.toggle() }
-      }
+      Button(grid ? "Show list" : "Show grid", systemImage: grid ? "list.bullet" : "square.grid.2x2",
+             action: changeLayout)
       Section("Sort by") { sortChoices }
       if let controls, controls.canGoForward {
         Button("Forward", systemImage: "chevron.forward", action: controls.next)
@@ -404,9 +407,10 @@ struct FolderScreen: View {
         workspace.placeButtons(.init(path: path, directory: true), at: .folderBar(order: 0))
       }
       IconButton(
-        label: "Change layout", symbol: (pad ? cards : grid) ? "list.bullet" : "square.grid.2x2",
-        circle: false
-      ) { if pad { listOnPad.toggle() } else { grid.toggle() } }
+        label: "Change layout", symbol: grid ? "list.bullet" : "square.grid.2x2",
+        circle: false, action: changeLayout
+      ).accessibilityValue(grid ? "Grid" : "List")
+        .help(grid ? "Show list" : "Show grid")
       if !pad {
         IconButton(
           label: "Filter changed files",
@@ -666,37 +670,51 @@ private struct FailureButton: View {
   }
 }
 
-private struct DirectoryCard: View {
+private struct DirectoryButton: View {
   let name: String
   let detail: String
+  let card: Bool
   let open: () -> Void
+  @Environment(\.pageWidth) private var width
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .callout) private var labelHeight: CGFloat = 60
 
   var body: some View {
     Button(action: open) {
-      HStack(spacing: 12) {
-        if !typeSize.isAccessibilitySize { LibraryIcon("folder", size: 26) }
-        VStack(alignment: .leading, spacing: 3) {
-          Text(verbatim: name).font(.callout.weight(.semibold))
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
-          Text(detail).secondaryText()
-        }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: labelHeight, alignment: .leading)
+      if card {
+        label.padding(.horizontal, 14).padding(.vertical, 10).card(14).contentShape(Rectangle())
+      } else {
+        label.padding(.vertical, 8).frame(minHeight: MobileMetrics.row).contentShape(Rectangle())
+          .overlay(alignment: .bottom) { Hairline().padding(.leading, typeSize.isAccessibilitySize ? 0 : 52) }
       }
-      .padding(.horizontal, 14).padding(.vertical, 10)
-      .card(14).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(verbatim: name))
     .accessibilityValue(detail)
   }
+
+  private var label: some View {
+    let stacked = card || width < 460 || typeSize >= .xxxLarge
+    return HStack(spacing: 12) {
+      if !typeSize.isAccessibilitySize {
+        LibraryIcon("folder", size: card ? 26 : 24).frame(width: card ? 26 : 40)
+      }
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: name).font(.callout.weight(card ? .semibold : .medium))
+          .lineLimit(card && !typeSize.isAccessibilitySize ? 2 : nil).truncationMode(.middle)
+        if stacked { Text(detail).secondaryText() }
+      }
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, minHeight: card ? labelHeight : 0, alignment: .leading)
+      if !stacked { Text(detail).secondaryText().monospacedDigit().fixedSize() }
+    }
+  }
 }
 
 private struct FolderLine: View {
   @Environment(\.galleryRows) var facts
+  @Environment(\.padReader) private var pad
   let row: FileRow
   let child: String
   let cards, saver: Bool
@@ -722,8 +740,8 @@ private struct FolderLine: View {
       ?? ""
     let folderDetail = count.map { "\($0) " + ($0 == 1 ? "item" : "items") } ?? "Folder"
     return Group {
-      if cards && row.stamp.directory {
-        DirectoryCard(name: row.name, detail: folderDetail, open: open)
+      if pad && row.stamp.directory {
+        DirectoryButton(name: row.name, detail: folderDetail, card: cards, open: open)
       } else if cards {
         Button(action: open) {
           let tile = FolderTile(child, kinds: kinds)
@@ -770,7 +788,7 @@ private struct FolderLine: View {
             ? nil
             : row.stamp.modified.map(modifiedTime),
           changed: visit.map { $0.stamp != row.stamp } ?? false, chevron: row.stamp.directory,
-          image: limit == 0 ? nil : facts[child]?.image ?? image, action: open
+          image: limit == 0 ? nil : facts[child]?.image ?? image, inExpandedList: pad, action: open
         )
       }
     }

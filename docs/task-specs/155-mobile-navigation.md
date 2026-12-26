@@ -22,6 +22,6 @@ Apply the [mobile navigation guide](../designs/mobile-navigation.md) to iPhone, 
 
 - Open the illustrated guide and follow both device paths. Open the offline guide, return to the address and complete the demo first connection. Verify sorting and filtering from the folder menu and opening a website beside the reader.
 - Verify each placement and action in the guide on iPhone, Duo and iPad, including a split window, both appearances, right-to-left text, VoiceOver and accessibility sizes.
-- Resize an iPad window with long folder names. Check the host clears the window controls, folder cards align and larger text can wrap in one column.
+- Check long folder names in a resized iPad window. Verify List opens first, Grid stays local to the chosen folder, large text wraps and the host clears the window controls.
 - Verify cancellation preserves a live session and focus. Confirmed disconnect ends only the desktop. SSH files remain usable. Switching a service or opening the title menu starts no connection.
 - Verify the enabled button contrast and hit regions on-device, review the resulting captures, and update system behavior and parity records with the implementation.

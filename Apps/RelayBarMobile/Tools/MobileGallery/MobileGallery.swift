@@ -521,7 +521,7 @@
             workspace: workspace, path: folderPath, homePath: demo.home(),
             files: workspace.files, reader: live, limit: 2 << 20, history: data.history,
             actions: nil,
-            open: { _ in }, rows: try demo.list(folderPath), listOnPad: name == "PadFolderList")
+            open: { _ in }, rows: try demo.list(folderPath), grid: name != "PadFolderList")
           var document = reader(study, page: split ? splitShot : article, headings: outline)
           document.galleryOutline = name == "PadOutline"
           let primary: AnyView

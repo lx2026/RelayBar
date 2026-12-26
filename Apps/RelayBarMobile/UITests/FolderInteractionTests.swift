@@ -263,6 +263,8 @@ final class FolderInteractionTests: XCTestCase {
       app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
     }
     app.launch()
+    let drawer = app.buttons["Show sidebar"]
+    if drawer.exists { drawer.tap() }
     let study = app.buttons["poster-study"].firstMatch
     XCTAssertTrue(study.wait(for: \.isHittable, toEqual: true, timeout: 20))
     study.tap()
@@ -275,13 +277,42 @@ final class FolderInteractionTests: XCTestCase {
 
   func testProjectFoldersOnIPad() throws {
     let app = try openProjects()
+    let layout = app.buttons["Change layout"]
     let first = app.buttons["2026-01-desktop-workspace"]
     let second = app.buttons["2026-02-design-library"]
     let long = app.buttons["2026-07-user-research-interviews-and-accessibility-notes"]
-    XCTAssertTrue(long.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertEqual(layout.value as? String, "List")
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    XCTAssertEqual(first.frame.minX, second.frame.minX, accuracy: 1)
+    XCTAssertGreaterThanOrEqual(second.frame.minY, first.frame.maxY)
+    XCTAssertGreaterThanOrEqual(first.frame.height, 44)
+    let counted = expectation(for: NSPredicate(format: "value == '1 item'"), evaluatedWith: first)
+    wait(for: [counted], timeout: 6)
+    captureWorkspace("project-list")
+    XCUIDevice.shared.orientation = .portrait
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    XCTAssertEqual(layout.value as? String, "List")
+    captureWorkspace("project-list-portrait")
+    reveal(long, in: app)
+    long.tap()
+    let brief = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Brief.md'")).firstMatch
+    XCTAssertTrue(brief.waitForExistence(timeout: 8))
+  }
+
+  func testGridIsOptionalPerFolderOnIPad() throws {
+    let app = try openProjects()
+    let layout = app.buttons["Change layout"]
+    layout.tap()
+    XCTAssertEqual(layout.value as? String, "Grid")
+    let first = app.buttons["2026-01-desktop-workspace"]
+    let second = app.buttons["2026-02-design-library"]
+    let long = app.buttons["2026-07-user-research-interviews-and-accessibility-notes"]
+    XCTAssertTrue(long.waitForExistence(timeout: 10))
     captureWorkspace("project-grid")
     XCTAssertGreaterThanOrEqual(first.frame.width, 232)
-    XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 1)
+    if app.windows.firstMatch.frame.width >= 820 {
+      XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 1)
+    }
     XCTAssertLessThanOrEqual(first.frame.height, 96)
     XCTAssertEqual(first.frame.height, long.frame.height, accuracy: 1)
     XCTAssertFalse(first.frame.intersects(second.frame))
@@ -294,6 +325,13 @@ final class FolderInteractionTests: XCTestCase {
     long.tap()
     let brief = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Brief.md'")).firstMatch
     XCTAssertTrue(brief.waitForExistence(timeout: 8))
+    XCTAssertEqual(layout.value as? String, "List")
+    app.buttons["Back"].tap()
+    XCTAssertTrue(first.waitForExistence(timeout: 8))
+    XCTAssertEqual(layout.value as? String, "Grid")
+    layout.tap()
+    XCTAssertEqual(layout.value as? String, "List")
+    XCTAssertGreaterThanOrEqual(second.frame.minY, first.frame.maxY)
   }
 
   func testAccessibleProjectFoldersOnIPad() throws {
@@ -301,6 +339,10 @@ final class FolderInteractionTests: XCTestCase {
     let first = app.buttons["2026-01-desktop-workspace"]
     let second = app.buttons["2026-02-design-library"]
     XCTAssertTrue(second.waitForExistence(timeout: 8))
+    XCTAssertEqual(app.buttons["Change layout"].value as? String, "List")
+    captureWorkspace("project-list-accessible")
+    XCTAssertGreaterThanOrEqual(second.frame.minY, first.frame.maxY)
+    app.buttons["Change layout"].tap()
     captureWorkspace("project-grid-accessible")
     XCTAssertEqual(first.frame.minX, second.frame.minX, accuracy: 1)
     XCTAssertGreaterThan(second.frame.minY, first.frame.maxY)
@@ -326,6 +368,11 @@ final class FolderInteractionTests: XCTestCase {
     let change = app.buttons["Change layout"]
     let results = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "comparison.md")).firstMatch
     XCTAssertTrue(results.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertEqual(change.value as? String, "List")
+    XCTAssertGreaterThanOrEqual(results.frame.height, 44)
+    XCTAssertLessThan(results.frame.height, 96)
+    captureWorkspace("expanded-folder-list")
+    change.tap()
     captureWorkspace("expanded-folder")
     for tool in [pin, change, app.buttons["Forward"], app.buttons["Folder menu"], app.buttons["Switch host"]] {
       XCTAssertEqual(tool.frame.midY, sidebar.frame.midY, accuracy: 2, tool.label)

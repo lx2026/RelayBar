@@ -205,8 +205,15 @@ struct FileLine: View {
   var rule = true
   var image: CGImage? = nil
   var onHome = false
+  var inExpandedList = false
   var location: FileLocation?
   let action: () -> Void
+  private var subtitleLines: Int? {
+    if typeSize.isAccessibilitySize { return nil }
+    if onHome { return 1 }
+    return inExpandedList ? 2 : nil
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       Button(action: action) {
@@ -234,11 +241,12 @@ struct FileLine: View {
               location.secondaryText()
             } else if !subtitle.isEmpty {
               searchTitle(subtitle, query: searchQuery ?? "").secondaryText()
-                .lineLimit(onHome && !typeSize.isAccessibilitySize ? 1 : nil)
+                .lineLimit(subtitleLines)
                 .truncationMode(onHome ? .head : .tail)
             }
             if typeSize.isAccessibilitySize, let time { Text(time).secondaryText() }
-          }.padding(.vertical, onHome ? 10 : searchQuery == nil ? 0 : 7).multilineTextAlignment(.leading)
+          }.padding(.vertical, onHome ? 10 : (inExpandedList || searchQuery != nil ? 7 : 0))
+            .multilineTextAlignment(.leading)
           Spacer(minLength: onHome ? 0 : 4)
           if !typeSize.isAccessibilitySize, let time {
             Text(time).secondaryText().monospacedDigit().fixedSize(horizontal: onHome, vertical: false)
